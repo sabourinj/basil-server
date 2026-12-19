@@ -40,6 +40,31 @@ def get_all_values_by_object(db: Database, entity: str) -> dict:
 	return data
 
 
+def attach_to_userobjects(db: Database, rows: list[dict]):
+	"""Give each userobject row a `userfields` dict of its custom entity's values.
+
+	The values are stored under `userentity-<name>`, not under `userobjects`, so this looks up each row's
+	entity and makes one query per entity in the list, not one per row. Every row gets a dict holding every
+	field its entity defines (None where unset), the shape `/userfields/userentity-<name>/<id>` returns.
+	"""
+	entity_ids = {row.get('userentity_id') for row in rows}
+	names = {r['id']: r['name'] for r in db.query('SELECT id, name FROM userentities')}
+	by_entity: dict = {}
+	for entity_id in entity_ids:
+		name = names.get(entity_id)
+		if name is None:
+			by_entity[entity_id] = ({}, {})
+			continue
+		entity = 'userentity-' + name
+		fields = db.query('SELECT name FROM userfields WHERE entity = ? ORDER BY sort_number, name COLLATE NOCASE', [entity])
+		defaults = {f['name']: None for f in fields}
+		values = get_all_values_by_object(db, entity) if fields else {}
+		by_entity[entity_id] = (defaults, values)
+	for row in rows:
+		defaults, values = by_entity[row.get('userentity_id')]
+		row['userfields'] = {**defaults, **values.get(str(row.get('id')), {})}
+
+
 def set_values(db: Database, entity: str, object_id, values: dict):
 	_check(db, entity)
 	for key, value in values.items():

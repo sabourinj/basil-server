@@ -256,6 +256,9 @@ clients hide them.
   after it compacts same-day purchases into one entry, also removes the earlier purchases.
 * **Undoing a weekly chore** moves its due date back. grocy's `chores_current` view counts undone executions
   when it works out a weekly chore's next day, so there the due date stays where the undone execution put it.
+* **`/objects/userobjects` includes each row's custom-entity values** in `userfields` (every field of its
+  entity, null where unset), so a client can load a whole custom entity in one request. grocy leaves them out,
+  and clients ask `/userfields/userentity-<name>/<id>` for each row.
 * **Requests that change data run in one transaction**, so a request that fails changes nothing.
 * **Text isn't run through HTML Purifier.** grocy sanitizes request bodies for its own web UI. Clients that
   display the data should escape it (Basil does).

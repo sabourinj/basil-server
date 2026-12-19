@@ -47,6 +47,12 @@ def get_objects(entity: str, request: Request, ctx: Ctx = Depends(get_ctx)):
 
 	rows = filtered(ctx.db, entity, query_list(request.query_params))
 
+	if entity == 'userobjects':
+		# A custom entity's values live under userentity-<name>; send them along so a client gets a whole
+		# custom entity in one request instead of one /userfields request per row.
+		userfields.attach_to_userobjects(ctx.db, rows)
+		return rows
+
 	fields = userfields.get_fields(ctx.db, entity)
 	if fields:
 		values = userfields.get_all_values_by_object(ctx.db, entity)
@@ -64,6 +70,9 @@ def get_object(entity: str, object_id: str, ctx: Ctx = Depends(get_ctx)):
 	row = ctx.db.get(entity, object_id)
 	if row is None:
 		raise NotFound('Object not found')
+	if entity == 'userobjects':
+		userfields.attach_to_userobjects(ctx.db, [row])
+		return row
 	values = userfields.get_values(ctx.db, entity, row.get(_userfield_ref(entity)))
 	row['userfields'] = values or None
 	return row

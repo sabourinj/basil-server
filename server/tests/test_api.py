@@ -95,6 +95,57 @@ def test_userfields(api, product):
 	assert api.put(f"/userfields/products/{product['id']}", {'nope': 1}, expect=400)
 
 
+def _custom_entity(api, name, fields):
+	eid = api.post('/objects/userentities', {'name': name, 'caption': name.title()})['created_object_id']
+	for i, field in enumerate(fields):
+		api.post('/objects/userfields', {'entity': f'userentity-{name}', 'name': field, 'caption': field.title(),
+			'type': 'text-single-line', 'sort_number': i})
+	return eid
+
+
+def test_userobjects_come_with_their_values(api):
+	library = _custom_entity(api, 'library', ['title', 'author'])
+	plants = _custom_entity(api, 'plants', ['species'])
+	empty = _custom_entity(api, 'empty', [])
+
+	book = api.post('/objects/userobjects', {'userentity_id': library})['created_object_id']
+	api.put(f'/userfields/userentity-library/{book}', {'title': 'Dune', 'author': 'Herbert'})
+	no_values = api.post('/objects/userobjects', {'userentity_id': library})['created_object_id']
+	half = api.post('/objects/userobjects', {'userentity_id': library})['created_object_id']
+	api.put(f'/userfields/userentity-library/{half}', {'title': 'Emma'})
+	fern = api.post('/objects/userobjects', {'userentity_id': plants})['created_object_id']
+	api.put(f'/userfields/userentity-plants/{fern}', {'species': 'Fern'})
+	thing = api.post('/objects/userobjects', {'userentity_id': empty})['created_object_id']
+
+	# Filtered to one entity: every row has every field, null where unset, as /userfields returns them
+	rows = api.get(f'/objects/userobjects?query[]=userentity_id={library}&order=id:asc')
+	assert [r['id'] for r in rows] == [book, no_values, half]
+	assert [r['userfields'] for r in rows] == [
+		{'title': 'Dune', 'author': 'Herbert'},
+		{'title': None, 'author': None},
+		{'title': 'Emma', 'author': None},
+	]
+	for r in rows:
+		assert r['userfields'] == api.get(f"/userfields/userentity-library/{r['id']}")
+
+	# Unfiltered: rows of different entities each get their own entity's fields
+	by_id = {r['id']: r['userfields'] for r in api.get('/objects/userobjects')}
+	assert by_id[book] == {'title': 'Dune', 'author': 'Herbert'}
+	assert by_id[fern] == {'species': 'Fern'}
+	assert by_id[thing] == {}  # An entity with no fields still gets a userfields object
+
+	# limit and order still apply
+	assert [r['id'] for r in api.get('/objects/userobjects?order=id:desc&limit=2')] == [thing, fern]
+
+	# A single object
+	assert api.get(f'/objects/userobjects/{book}')['userfields'] == {'title': 'Dune', 'author': 'Herbert'}
+	assert api.get(f'/objects/userobjects/{no_values}')['userfields'] == {'title': None, 'author': None}
+	assert api.get(f'/objects/userobjects/{thing}')['userfields'] == {}
+
+	api.delete(f'/objects/userobjects/{half}')
+	assert half not in [r['id'] for r in api.get('/objects/userobjects')]
+
+
 # ---------------------------------------------------------------------- stock
 
 def test_purchase_consume_open_undo(api: Api, product):
