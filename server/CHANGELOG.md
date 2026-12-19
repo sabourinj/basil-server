@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.17
 
 - **The add-on's API key option and `BASIL_API_KEY` are gone.** Basil Server creates a key on its first start
   and shows it on the admin page, where keys are made and revoked. A key either of them added before stays,
