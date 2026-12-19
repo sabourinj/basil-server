@@ -261,6 +261,17 @@ It's on unless an admin turns it off under **Unknown barcodes** on the admin pag
 Basil's apps add unknown barcodes by hand when it isn't. grocy's own `/api/stock/barcodes/external-lookup` is
 separate and unchanged.
 
+### Product fields grocy doesn't have
+
+Products have three columns grocy's don't: `brand` (text), and `leftover` and `do_not_buy` (0 or 1). They're read
+and written with the rest of the product, through `/api/objects/products`. `/api/system/info` lists
+`product_brand` and `product_flags` in `server.features`, and Basil's apps use them only then: on grocy they keep
+Leftover and Do Not Buy in products custom fields, and have no brand.
+
+The update that adds them (migration 9003) copies in what those custom fields already hold, and Import from Grocy
+does the same with grocy's: a text field named or captioned Brand, and checkboxes named or captioned Leftover and
+Do Not Buy. The custom fields themselves are kept as they were.
+
 Under Home Assistant, requests that arrive through ingress (from the Supervisor's proxy at `172.30.32.2`, with an
 `X-Ingress-Path` header, and only when `SUPERVISOR_TOKEN` is set) are let in as the Home Assistant user's
 namesake in basil-server if there is one, or the first user.

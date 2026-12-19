@@ -366,6 +366,54 @@ def _copy_rows(db: Database, table: str, rows: list, notes: list, extra: dict | 
 	return len(rows)
 
 
+# basil-server's own product columns (migration 9003) that grocy kept, if at all, in products
+# custom fields: column -> (field name, field caption, field types). The migration matches them the
+# same way. A field counts when its name or caption matches (any case), the name winning.
+NATIVE_PRODUCT_FIELDS = {
+	'brand': ('brand', 'brand', ('text-single-line', 'text-multi-line')),
+	'leftover': ('leftover', 'leftover', ('checkbox',)),
+	'do_not_buy': ('do_not_buy', 'do not buy', ('checkbox',)),
+}
+TRUE_VALUES = ('1', 'true', 'yes', 'on')
+
+
+def native_field(userfields: list, column: str) -> str | None:
+	"""The name of grocy's products custom field that holds one of basil-server's own columns."""
+	name, caption, types = NATIVE_PRODUCT_FIELDS[column]
+	candidates = [f for f in userfields if f.get('entity') == 'products' and f.get('type') in types]
+	for key, wanted in (('name', name), ('caption', caption)):
+		for f in candidates:
+			if str(f.get(key) or '').strip().lower() == wanted:
+				return f['name']
+	return None
+
+
+def _fill_native_fields(db: Database, data: dict, notes: list) -> int:
+	"""Fills products.brand, .leftover and .do_not_buy (migration 9003) from grocy's custom fields.
+
+	grocy has none of these columns. The custom fields and their values are copied as well, so
+	nothing grocy had is lost.
+	"""
+	filled = 0
+	for column in NATIVE_PRODUCT_FIELDS:
+		field = native_field(data['userfields'], column)
+		if field is None:
+			continue
+		count = 0
+		for row in data['products']:
+			value = str((row.get('userfields') or {}).get(field) or '').strip()
+			if column != 'brand':
+				value = 1 if value.lower() in TRUE_VALUES else 0
+			if value:
+				db.execute(f'UPDATE products SET {quote_ident(column)} = ? WHERE id = ?', [value, row['id']])
+				count += 1
+		if count:
+			notes.append(f"{column.replace('_', ' ').capitalize()}: {count} product{'s' if count != 1 else ''} "
+				f"set from grocy's custom field {field}, which was copied too.")
+		filled += count
+	return filled
+
+
 def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: list) -> dict:
 	# grocy's triggers would add rows of their own while copying (inverse unit conversions,
 	# meal plan recipes, ...), so they're set aside and put back afterwards
@@ -446,6 +494,7 @@ def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: 
 	for entity, object_id, row_values in data['userentity_values']:
 		put(entity, object_id, row_values)
 	counts['userfield_values'] = values
+	counts['native_fields'] = _fill_native_fields(db, data, notes)
 
 	# basil-server's own keys and sessions, moved to the user of the same name
 	old_names = {u['id']: u['username'] for u in live['users']}

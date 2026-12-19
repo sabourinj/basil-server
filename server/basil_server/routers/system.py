@@ -35,7 +35,12 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 		'client': request.headers.get('user-agent', 'unknown'),
 		# basil-server's own; grocy has no such object. Clients hide what `features` doesn't list.
 		'server': {'name': 'basil-server', 'version': VERSION, 'features': [
-			f for f, on in (('gemini', gemini.available(ctx)), ('barcode_lookup', catalogs.enabled(ctx.config))) if on
+			f for f, on in (
+				('gemini', gemini.available(ctx)),
+				('barcode_lookup', catalogs.enabled(ctx.config)),
+				('product_brand', True),  # products.brand (migration 9003)
+				('product_flags', True),  # products.leftover and products.do_not_buy (migration 9003)
+			) if on
 		]},
 	}
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.13
+
+- **Products have a Brand, and Leftover and Do Not Buy are part of the product.** grocy has no brand, and the
+  Basil apps kept Leftover and Do Not Buy in custom fields. Now they're columns of their own (`brand`,
+  `leftover` and `do_not_buy` on products), and the values already in those custom fields are copied over when
+  the server updates. The custom fields stay, untouched. Barcode lookups fill in the brand. `/api/system/info`
+  lists `product_brand` and `product_flags`, and Basil for Android 3.3 and Basil Web 0.5.10 use them.
+- **Import from Grocy fills them too**, from grocy's custom fields: a text field named or captioned Brand, and
+  checkboxes named or captioned Leftover and Do Not Buy.
+
 ## 0.1.12
 
 - **Looking up unknown barcodes is a server setting.** When a Basil app scans a barcode this server doesn't

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from basil_server.app import create_app
 from basil_server.config import Config
-from basil_server.services.grocy_import import TABLES
+from basil_server.services.grocy_import import TABLES, native_field
 
 from conftest import Api
 from test_web import session_api
@@ -51,6 +51,11 @@ def grocy(tmp_path, monkeypatch):
 	api.post('/objects/product_barcodes', {'product_id': milk, 'barcode': '4006381333931'})
 	beans = api.post('/objects/products', {'name': 'Beans', 'location_id': pantry, 'qu_id_purchase': piece,
 		'qu_id_stock': piece})['created_object_id']
+	# The custom fields the Basil apps used before basil-server had columns for them
+	api.post('/objects/userfields', {'entity': 'products', 'name': 'leftover', 'caption': 'Leftover', 'type': 'checkbox'})
+	api.post('/objects/userfields', {'entity': 'products', 'name': 'do_not_buy', 'caption': 'Do Not Buy', 'type': 'checkbox'})
+	api.put(f'/userfields/products/{milk}', {'do_not_buy': '1', 'leftover': '0'})
+	api.put(f'/userfields/products/{beans}', {'leftover': '1'})
 
 	api.post(f'/stock/products/{milk}/add', {'amount': 8, 'best_before_date': '2027-01-10', 'price': 1.25})
 	api.post(f'/stock/products/{beans}/add', {'amount': 3, 'price': 0.99})
@@ -127,8 +132,11 @@ def test_import_from_grocy(grocy, client, config):
 
 	# Every copied table matches grocy's row for row, ids included: no inverse conversions or
 	# meal plan recipes added on the way by grocy's triggers
+	# (apart from basil-server's own product columns, filled from grocy's custom fields below)
+	def plain(table_rows):
+		return [{k: v for k, v in r.items() if k not in ('brand', 'leftover', 'do_not_buy')} for r in table_rows]
 	for table in TABLES:
-		assert rows(config.db_path, table) == rows(grocy['config'].db_path, table), table
+		assert plain(rows(config.db_path, table)) == plain(rows(grocy['config'].db_path, table)), table
 	# Custom field values too (grocy's API doesn't say when each was set)
 	def values(path):
 		return sorted((r['field_id'], r['object_id'], r['value']) for r in rows(path, 'userfield_values'))
@@ -141,6 +149,12 @@ def test_import_from_grocy(grocy, client, config):
 	assert details['stock_amount'] == 7
 	assert details['last_price'] is not None
 	assert api.get(f'/objects/products/{milk}')['userfields']['brand'] == 'Organic Meadow'
+	# grocy has no brand column: the Brand custom field fills basil-server's (migration 9003)
+	assert api.get(f'/objects/products/{milk}')['brand'] == 'Organic Meadow'
+	assert sorted(p['brand'] or '' for p in api.get('/objects/products')) == ['', 'Organic Meadow']
+	assert any("Brand: 1 product set from grocy's custom field brand" in n for n in job['notes'])
+	flags = {p['name']: (p['leftover'], p['do_not_buy']) for p in api.get('/objects/products')}
+	assert sorted(flags.values()) == [(0, 1), (1, 0)]
 	assert client.get('/api/files/productpictures/' + base64.b64encode(b'milk.png').decode(),
 		headers={'GROCY-API-KEY': own_key}).content == PNG
 	assert client.get('/api/files/userfiles/' + base64.b64encode(b'label.pdf').decode(),
@@ -211,3 +225,20 @@ def test_needs_a_grocy_admin_key_and_a_basil_admin(grocy, client):
 	lee = session_api(client, 'lee', 'leeleelee')
 	lee.post('/admin/grocy-import/check', {'url': 'http://grocy.test', 'api_key': grocy['key']}, expect=403)
 	lee.get('/admin/grocy-import', expect=403)
+
+
+def test_native_fields_are_found_by_name_or_caption():
+	text, box = 'text-single-line', 'checkbox'
+	assert native_field([], 'brand') is None
+	assert native_field([{'entity': 'products', 'name': 'brand', 'caption': 'x', 'type': text}], 'brand') == 'brand'
+	assert native_field([{'entity': 'products', 'name': 'maker', 'caption': 'Brand ', 'type': text}], 'brand') == 'maker'
+	assert native_field([{'entity': 'products', 'name': 'dnb', 'caption': 'Do Not Buy', 'type': box}], 'do_not_buy') == 'dnb'
+	assert native_field([{'entity': 'products', 'name': 'leftover', 'caption': 'x', 'type': box}], 'leftover') == 'leftover'
+	# only fields of the right type on products, and the name wins over a caption
+	assert native_field([{'entity': 'products', 'name': 'brand', 'caption': 'Brand', 'type': box}], 'brand') is None
+	assert native_field([{'entity': 'products', 'name': 'leftover', 'caption': 'x', 'type': text}], 'leftover') is None
+	assert native_field([{'entity': 'chores', 'name': 'brand', 'caption': 'Brand', 'type': text}], 'brand') is None
+	assert native_field([
+		{'entity': 'products', 'name': 'b1', 'caption': 'Brand', 'type': text},
+		{'entity': 'products', 'name': 'Brand', 'caption': 'Maker', 'type': 'text-multi-line'},
+	], 'brand') == 'Brand'
