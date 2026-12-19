@@ -1,0 +1,342 @@
+import base64
+import datetime as dt
+import io
+
+from PIL import Image
+
+from conftest import Api
+
+
+def b64(s: str) -> str:
+	return base64.b64encode(s.encode()).decode()
+
+
+# ---------------------------------------------------------------------- auth
+
+def test_requires_a_valid_key(client, api):
+	assert client.get('/api/system/info').status_code == 401
+	assert client.get('/api/system/info', headers={'GROCY-API-KEY': 'nope'}).status_code == 401
+	assert client.get('/api/system/info', headers={'GROCY-API-KEY': api.key}).status_code == 200
+	# grocy also accepts the key as a query parameter
+	assert client.get('/api/system/info', params={'GROCY-API-KEY': api.key}).status_code == 200
+
+
+def test_cors_preflight(client):
+	res = client.options('/api/stock')
+	assert res.status_code == 204
+	assert res.headers['access-control-allow-origin'] == '*'
+
+
+# ---------------------------------------------------------------------- system
+
+def test_system(api):
+	info = api.get('/system/info')
+	assert info['grocy_version']['Version']
+	assert info['db_version'] == 261
+	config = api.get('/system/config')
+	assert config['CURRENCY'] == 'USD'
+	assert config['FEATURE_FLAG_STOCK'] is True
+	assert 'changed_time' in api.get('/system/db-changed-time')
+	assert api.get('/system/time?offset=60')['offset'] == 60
+	assert api.get('/openapi/specification')['openapi']
+
+
+def test_not_implemented_parts_answer_501(api):
+	assert api.get('/chores', expect=501)['error_message']
+	assert api.get('/batteries', expect=501)
+
+
+# ---------------------------------------------------------------------- generic objects
+
+def test_objects_crud_and_filters(api: Api):
+	a = api.post('/objects/locations', {'name': 'Pantry'})['created_object_id']
+	b = api.post('/objects/locations', {'name': 'Freezer', 'is_freezer': 1})['created_object_id']
+
+	names = [l['name'] for l in api.get('/objects/locations?order=name:asc')]
+	assert names == sorted(names)
+
+	assert [l['id'] for l in api.get('/objects/locations?query[]=name=Pantry')] == [a]
+	assert [l['id'] for l in api.get('/objects/locations?query[]=name~eez')] == [b]
+	assert a not in [l['id'] for l in api.get('/objects/locations?query[]=name!=Pantry')]
+	assert len(api.get('/objects/locations?limit=1&order=id:desc')) == 1
+	assert api.get('/objects/locations?query[]=is_freezer=1')[0]['id'] == b
+
+	api.put(f'/objects/locations/{a}', {'description': 'Shelf'})
+	row = api.get(f'/objects/locations/{a}')
+	assert row['description'] == 'Shelf'
+	assert row['userfields'] is None  # No userfields defined for locations
+
+	api.delete(f'/objects/locations/{a}')
+	assert api.get(f'/objects/locations/{a}', expect=404)['error_message'] == 'Object not found'
+
+
+def test_object_errors(api):
+	assert api.get('/objects/nope', expect=400)['error_message'] == 'Entity does not exist or is not exposed'
+	assert api.get('/objects/api_keys', expect=400)  # Not listable
+	assert 'error_message' in api.post('/objects/locations', {'no_such_column': 1}, expect=400)
+	assert api.get('/objects/locations?order=name:sideways', expect=400)['error_message'] == 'Invalid sort order sideways'
+	assert api.get('/objects/locations?order=name;drop', expect=400)
+
+
+def test_empty_strings_read_back_as_null(api):
+	lid = api.post('/objects/locations', {'name': 'Cellar', 'description': ''})['created_object_id']
+	assert api.get(f'/objects/locations/{lid}')['description'] is None
+
+
+def test_userfields(api, product):
+	api.post('/objects/userfields', {'entity': 'products', 'name': 'brand', 'caption': 'Brand', 'type': 'text-single-line'})
+	listed = api.get('/objects/products')[0]
+	assert listed['userfields'] == {'brand': None}
+
+	api.put(f"/userfields/products/{product['id']}", {'brand': 'Acme'})
+	assert api.get(f"/userfields/products/{product['id']}") == {'brand': 'Acme'}
+	assert api.get(f"/objects/products/{product['id']}")['userfields'] == {'brand': 'Acme'}
+	assert api.get('/objects/products')[0]['userfields'] == {'brand': 'Acme'}
+	assert api.put(f"/userfields/products/{product['id']}", {'nope': 1}, expect=400)
+
+
+# ---------------------------------------------------------------------- stock
+
+def test_purchase_consume_open_undo(api: Api, product):
+	pid = product['id']
+	rows = api.post(f'/stock/products/{pid}/add', {'amount': 3, 'price': 1.5})
+	assert len(rows) == 1 and rows[0]['transaction_type'] == 'purchase'
+	expected_due = (dt.date.today() + dt.timedelta(days=7)).isoformat()
+	assert rows[0]['best_before_date'] == expected_due
+
+	details = api.get(f'/stock/products/{pid}')
+	assert details['stock_amount'] == 3
+	assert details['product']['name'] == 'Milk'
+	assert details['quantity_unit_stock']['id'] == product['qu_id']
+	assert details['location']['id'] == product['location_id']
+
+	stock = api.get('/stock')
+	assert stock[0]['product_id'] == pid and stock[0]['amount'] == 3 and stock[0]['product']['name'] == 'Milk'
+
+	opened = api.post(f'/stock/products/{pid}/open', {'amount': 1})
+	assert opened[0]['transaction_type'] == 'product-opened'
+	assert api.get(f'/stock/products/{pid}')['stock_amount_opened'] == 1
+	entries = api.get(f'/stock/products/{pid}/entries')
+	assert len(entries) == 2 and entries[0]['open'] == 1  # Opened first
+
+	consumed = api.post(f'/stock/products/{pid}/consume', {'amount': 2, 'spoiled': False})
+	assert sum(r['amount'] for r in consumed) == -2
+	assert api.get(f'/stock/products/{pid}')['stock_amount'] == 1
+
+	api.post(f"/stock/transactions/{consumed[0]['transaction_id']}/undo", expect=204)
+	assert api.get(f'/stock/products/{pid}')['stock_amount'] == 3
+	assert api.post(f"/stock/transactions/{consumed[0]['transaction_id']}/undo", expect=400)['error_message']
+
+
+def test_undoing_a_purchase_keeps_earlier_compacted_purchases(api, product):
+	# Same product, same day, same price: grocy compacts these into one stock entry
+	pid = product['id']
+	api.post(f'/stock/products/{pid}/add', {'amount': 1, 'price': 2})
+	last = api.post(f'/stock/products/{pid}/add', {'amount': 1, 'price': 2})
+	assert len(api.get(f'/stock/products/{pid}/entries')) == 1
+	api.post(f"/stock/transactions/{last[0]['transaction_id']}/undo", expect=204)
+	assert api.get(f'/stock/products/{pid}')['stock_amount'] == 1
+
+
+def test_consume_more_than_in_stock_fails_and_changes_nothing(api, product):
+	pid = product['id']
+	api.post(f'/stock/products/{pid}/add', {'amount': 1})
+	err = api.post(f'/stock/products/{pid}/consume', {'amount': 5}, expect=400)
+	assert 'cannot be >' in err['error_message']
+	assert api.get(f'/stock/products/{pid}')['stock_amount'] == 1
+
+
+def test_by_barcode_and_grocycode(api, product):
+	pid = product['id']
+	assert api.get('/stock/products/by-barcode/4006381333931')['product']['id'] == pid
+	assert api.get('/stock/products/by-barcode/0000', expect=400)['error_message'] == 'No product with barcode 0000 found'
+
+	api.post('/stock/products/by-barcode/4006381333931/add', {'amount': 1, 'best_before_date': '2030-01-01'})
+	api.post(f'/stock/products/{pid}/add', {'amount': 1, 'best_before_date': '2029-01-01', 'stock_label_type': 2})
+	later = [e for e in api.get(f'/stock/products/{pid}/entries') if e['best_before_date'] == '2030-01-01'][0]
+
+	# A stock entry's Grocycode consumes that entry, not the next one due
+	api.post(f"/stock/products/by-barcode/grcy:p:{pid}:{later['stock_id']}/consume", {'amount': 1})
+	left = api.get(f'/stock/products/{pid}/entries')
+	assert [e['best_before_date'] for e in left] == ['2029-01-01']
+	assert left[0]['stock_id'].startswith('x')  # Label per unit
+
+
+def test_transfer_and_inventory(api, product):
+	pid = product['id']
+	freezer = api.post('/objects/locations', {'name': 'Freezer', 'is_freezer': 1})['created_object_id']
+	api.post(f'/stock/products/{pid}/add', {'amount': 4})
+	moved = api.post(f'/stock/products/{pid}/transfer', {'amount': 1, 'location_id_from': product['location_id'], 'location_id_to': freezer})
+	assert {r['transaction_type'] for r in moved} == {'transfer_from', 'transfer_to'}
+	locations = {l['location_id']: l['amount'] for l in api.get(f'/stock/products/{pid}/locations')}
+	assert locations == {product['location_id']: 3, freezer: 1}
+	assert len(api.get(f'/stock/locations/{freezer}/entries')) == 1
+
+	api.post(f'/stock/products/{pid}/inventory', {'new_amount': 10})
+	assert api.get(f'/stock/products/{pid}')['stock_amount'] == 10
+	api.post(f'/stock/products/{pid}/inventory', {'new_amount': 2})
+	assert api.get(f'/stock/products/{pid}')['stock_amount'] == 2
+	assert api.post(f'/stock/products/{pid}/inventory', {'new_amount': 2}, expect=400)
+
+
+def test_edit_stock_entry_and_print_label(api, product):
+	pid = product['id']
+	api.post(f'/stock/products/{pid}/add', {'amount': 2})
+	entry = api.get(f'/stock/products/{pid}/entries')[0]
+	rows = api.put(f"/stock/entry/{entry['id']}", {'amount': 5, 'best_before_date': '2031-05-05', 'open': False,
+		'purchased_date': entry['purchased_date'], 'location_id': product['location_id']}, expect=200)
+	assert {r['transaction_type'] for r in rows} == {'stock-edit-old', 'stock-edit-new'}
+	assert api.get(f"/stock/entry/{entry['id']}")['amount'] == 5
+
+	label = api.get(f"/stock/entry/{entry['id']}/printlabel")
+	assert label['grocycode'] == f"grcy:p:{pid}:{entry['stock_id']}"
+	assert api.get(f'/stock/products/{pid}/printlabel')['grocycode'] == f'grcy:p:{pid}'
+
+
+def test_volatile_and_missing(api, product):
+	vol = api.get('/stock/volatile')
+	assert [m['id'] for m in vol['missing_products']] == [product['id']]  # min stock 2, none in stock
+	assert vol['missing_products'][0]['product']['name'] == 'Milk'
+	api.post(f"/stock/products/{product['id']}/add", {'amount': 1, 'best_before_date': '2000-01-01'})
+	vol = api.get('/stock/volatile')
+	assert [p['product_id'] for p in vol['overdue_products']] == [product['id']]
+
+
+# ---------------------------------------------------------------------- shopping list
+
+def test_shopping_list(api, product):
+	pid = product['id']
+	api.post('/stock/shoppinglist/add-product', {'product_id': pid, 'product_amount': 2}, expect=204)
+	api.post('/stock/shoppinglist/add-product', {'product_id': pid, 'product_amount': 1}, expect=204)
+	items = api.get('/objects/shopping_list')
+	assert len(items) == 1 and items[0]['amount'] == 3
+
+	api.post('/stock/shoppinglist/remove-product', {'product_id': pid, 'product_amount': 1}, expect=204)
+	assert api.get('/objects/shopping_list')[0]['amount'] == 2
+
+	api.post('/objects/shopping_list', {'note': 'Bread', 'amount': 1, 'shopping_list_id': 1, 'done': 1})
+	api.post('/stock/shoppinglist/clear', {'done_only': True}, expect=204)
+	assert [i['product_id'] for i in api.get('/objects/shopping_list')] == [pid]
+	api.post('/stock/shoppinglist/clear', expect=204)
+	assert api.get('/objects/shopping_list') == []
+
+	api.post('/stock/shoppinglist/add-missing-products', expect=204)
+	assert api.get('/objects/shopping_list')[0]['amount'] == 2
+
+
+# ---------------------------------------------------------------------- recipes, meal plan, tasks
+
+def test_recipes_and_meal_plan(api, product):
+	rid = api.post('/objects/recipes', {'name': 'Pancakes', 'base_servings': 1, 'desired_servings': 1})['created_object_id']
+	api.post('/objects/recipes_pos', {'recipe_id': rid, 'product_id': product['id'], 'amount': 2, 'qu_id': product['qu_id']})
+	ful = api.get(f'/recipes/{rid}/fulfillment')
+	assert ful['need_fulfilled'] == 0
+	assert rid in [r['recipe_id'] for r in api.get('/recipes/fulfillment')]
+
+	api.post(f'/recipes/{rid}/add-not-fulfilled-products-to-shoppinglist', expect=204)
+	assert api.get('/objects/shopping_list')[0]['amount'] == 2
+
+	api.post(f"/stock/products/{product['id']}/add", {'amount': 3})
+	assert api.get(f'/recipes/{rid}/fulfillment')['need_fulfilled'] == 1
+	api.post(f'/recipes/{rid}/consume', expect=204)
+	assert api.get(f"/stock/products/{product['id']}")['stock_amount'] == 1
+
+	section = api.post('/objects/meal_plan_sections', {'name': 'Dinner'})['created_object_id']
+	today = dt.date.today().isoformat()
+	api.post('/objects/meal_plan', {'day': today, 'type': 'recipe', 'recipe_id': rid, 'recipe_servings': 1, 'section_id': section})
+	plan = api.get(f'/objects/meal_plan?query[]=day>={today}&query[]=day<={today}')
+	assert len(plan) == 1 and plan[0]['recipe_id'] == rid
+
+
+def test_tasks(api):
+	tid = api.post('/objects/tasks', {'name': 'Clean fridge'})['created_object_id']
+	assert [t['id'] for t in api.get('/tasks')] == [tid]
+	api.post(f'/tasks/{tid}/complete', expect=204)
+	assert api.get(f'/objects/tasks/{tid}')['done'] == 1
+	api.post(f'/tasks/{tid}/undo', expect=204)
+	assert api.get(f'/objects/tasks/{tid}')['done'] == 0
+
+
+# ---------------------------------------------------------------------- files
+
+def test_files(api, client):
+	img = io.BytesIO()
+	Image.new('RGB', (400, 200), 'green').save(img, format='JPEG')
+	name = b64('milk.jpg')
+	res = client.put(f'/api/files/productpictures/{name}', content=img.getvalue(),
+		headers={'GROCY-API-KEY': api.key, 'Content-Type': 'application/octet-stream'})
+	assert res.status_code == 204
+	assert client.put(f'/api/files/productpictures/{name}', content=b'x', headers={'GROCY-API-KEY': api.key}).status_code == 400
+
+	res = client.get(f'/api/files/productpictures/{name}', headers={'GROCY-API-KEY': api.key})
+	assert res.status_code == 200 and res.headers['content-type'] == 'image/jpeg'
+	res = client.get(f'/api/files/productpictures/{name}?force_serve_as=picture&best_fit_width=100&best_fit_height=100',
+		headers={'GROCY-API-KEY': api.key})
+	assert Image.open(io.BytesIO(res.content)).size == (100, 50)
+
+	api.delete(f'/files/productpictures/{name}')
+	assert client.get(f'/api/files/productpictures/{name}', headers={'GROCY-API-KEY': api.key}).status_code == 404
+	assert api.put(f"/files/nope/{name}", expect=400)
+
+
+def test_file_names_with_slashes_in_base64(api, client):
+	# Basil Web sends btoa(name) without URL-encoding it, and base64 can contain "/"
+	name = b64('ÿÿ.png')
+	assert '/' in name
+	headers = {'GROCY-API-KEY': api.key}
+	assert client.put(f'/api/files/userfiles/{name}', content=b'x', headers=headers).status_code == 204
+	res = client.get(f'/api/files/userfiles/{name}', headers=headers)
+	assert res.status_code == 200 and res.content == b'x'
+
+
+# ---------------------------------------------------------------------- users and settings
+
+def test_user_and_settings(api):
+	me = api.get('/user')
+	assert isinstance(me, list) and me[0]['username'] == 'admin'
+	settings = api.get('/user/settings')
+	assert settings['stock_due_soon_days'] == 5
+	api.put('/user/settings/stock_due_soon_days', {'value': '3'})
+	assert api.get('/user/settings/stock_due_soon_days') == {'value': '3'}
+	api.delete('/user/settings/stock_due_soon_days')
+	assert api.get('/user/settings/stock_due_soon_days') == {'value': 5}
+
+
+def test_permissions_are_enforced(api, client, product):
+	api.post('/users', {'username': 'basil', 'password': 'secret', 'first_name': 'Basil', 'last_name': None}, expect=204)
+	uid = [u for u in api.get('/users') if u['username'] == 'basil'][0]['id']
+	stock_perm = [p for p in api.get('/objects/permission_hierarchy') if p['name'] == 'STOCK_CONSUME'][0]['id']
+	api.put(f'/users/{uid}/permissions', {'permissions': [stock_perm]})
+
+	key = api.post('/admin/api-keys', {'user_id': uid, 'description': 'Basil Web'})['api_key']
+	basil = Api(client, key)
+	assert basil.get('/user')[0]['username'] == 'basil'
+	assert basil.post(f"/stock/products/{product['id']}/add", {'amount': 1}, expect=403)['error_message'] == 'Permission missing: STOCK_PURCHASE'
+	api.post(f"/stock/products/{product['id']}/add", {'amount': 1})
+	basil.post(f"/stock/products/{product['id']}/consume", {'amount': 1})
+	# Non-admins only see their own keys
+	assert [k['user_id'] for k in basil.get('/admin/api-keys')] == [uid]
+
+
+# ---------------------------------------------------------------------- API keys
+
+def test_api_key_management(api, client):
+	created = api.post('/admin/api-keys', {'description': 'Phone'})
+	assert len(created['api_key']) == 48
+	listed = api.get('/admin/api-keys')
+	assert any(k['id'] == created['id'] and 'api_key' not in k for k in listed)
+
+	phone = Api(client, created['api_key'])
+	assert phone.get('/system/info')
+	api.delete(f"/admin/api-keys/{created['id']}")
+	phone.get('/system/info', expect=401)
+
+
+def test_env_key_is_added_on_start(tmp_path, monkeypatch):
+	from fastapi.testclient import TestClient
+	from basil_server.app import create_app
+	from basil_server.config import Config
+
+	monkeypatch.setenv('BASIL_API_KEY', 'addon-configured-key-1234')
+	with TestClient(create_app(Config(tmp_path / 'd'))) as c:
+		assert c.get('/api/system/info', headers={'GROCY-API-KEY': 'addon-configured-key-1234'}).status_code == 200

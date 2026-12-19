@@ -1,0 +1,42 @@
+"""grocy's OpenAPI specification, which also defines which entities /objects exposes."""
+
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from pathlib import Path
+
+SPEC_PATH = Path(__file__).parent / 'grocy.openapi.json'
+
+
+@lru_cache(maxsize=1)
+def spec() -> dict:
+	return json.loads(SPEC_PATH.read_text(encoding='utf-8'))
+
+
+def _enum(name: str) -> tuple[str, ...]:
+	return tuple(spec()['components']['schemas'][name]['enum'])
+
+
+def exposed_entities():
+	return _enum('ExposedEntity')
+
+
+def no_listing():
+	return _enum('ExposedEntityNoListing')
+
+
+def no_edit():
+	return _enum('ExposedEntityNoEdit')
+
+
+def no_delete():
+	return _enum('ExposedEntityNoDelete')
+
+
+def edit_requires_admin():
+	return _enum('ExposedEntityEditRequiresAdmin')
+
+
+def file_groups():
+	return _enum('FileGroups')

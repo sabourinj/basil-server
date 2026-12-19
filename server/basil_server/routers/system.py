@@ -1,0 +1,82 @@
+"""/system/... and the OpenAPI specification. Port of grocy's SystemApiController."""
+
+from __future__ import annotations
+
+import datetime as dt
+import platform
+import sqlite3
+import time
+
+from fastapi import APIRouter, Depends, Request, Response
+
+from ..config import GROCY_API_VERSION, VERSION
+from ..context import Ctx
+from ..deps import get_ctx
+from ..errors import GrocyError
+from ..spec import spec
+
+router = APIRouter()
+
+
+@router.get('/openapi/specification')
+def openapi_specification():
+	return spec()
+
+
+@router.get('/system/info')
+def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
+	return {
+		'grocy_version': GROCY_API_VERSION,
+		'php_version': 'Python ' + platform.python_version(),
+		'sqlite_version': sqlite3.sqlite_version,
+		'db_version': ctx.db.scalar('SELECT MAX(migration) FROM migrations WHERE migration < 8888'),
+		'os': f'{platform.system()} {platform.release()} {platform.version()} {platform.machine()}',
+		'client': request.headers.get('user-agent', 'unknown'),
+		'server': {'name': 'basil-server', 'version': VERSION},
+	}
+
+
+@router.get('/system/time')
+def system_time(request: Request, ctx: Ctx = Depends(get_ctx)):
+	raw = request.query_params.get('offset', '0')
+	try:
+		offset = int(raw)
+	except ValueError:
+		raise GrocyError('Query parameter "offset" is not a valid integer')
+	ts = int(time.time()) + offset
+	local = dt.datetime.fromtimestamp(ts)
+	utc = dt.datetime.fromtimestamp(ts, dt.timezone.utc)
+	with sqlite3.connect(':memory:') as mem:
+		modifier = f'+{offset} seconds' if offset > 0 else f'{offset} seconds'
+		sqlite_local = mem.execute("SELECT datetime('now', ?, 'localtime')", [modifier]).fetchone()[0]
+	return {
+		'timezone': time.tzname[time.daylight and time.localtime().tm_isdst],
+		'time_local': local.strftime('%Y-%m-%d %H:%M:%S'),
+		'time_local_sqlite3': sqlite_local,
+		'time_utc': utc.strftime('%Y-%m-%d %H:%M:%S'),
+		'timestamp': ts,
+		'offset': offset,
+	}
+
+
+@router.get('/system/db-changed-time')
+def db_changed_time(ctx: Ctx = Depends(get_ctx)):
+	return {'changed_time': dt.datetime.fromtimestamp(ctx.db.changed_time()).strftime('%Y-%m-%d %H:%M:%S')}
+
+
+@router.get('/system/config')
+def system_config(ctx: Ctx = Depends(get_ctx)):
+	config = dict(ctx.config.settings)
+	config['LOCALE'] = config.get('DEFAULT_LOCALE', 'en')
+	return config
+
+
+@router.get('/system/localization-strings')
+def localization_strings(ctx: Ctx = Depends(get_ctx)):
+	# grocy serves its gettext catalog here; this server has no UI strings to translate
+	return {}
+
+
+@router.post('/system/log-missing-localization', status_code=204)
+def log_missing_localization(ctx: Ctx = Depends(get_ctx)):
+	return Response(status_code=204)

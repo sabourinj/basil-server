@@ -1,0 +1,244 @@
+# Basil Server
+
+A back end that speaks [grocy](https://grocy.info)'s REST API. Apart from a small admin page, it has no web UI. It's meant to sit behind
+[Basil Web](https://github.com/sabourinj/basil-web) and Basil for Android, which already talk to grocy's API,
+so they work against it unchanged.
+
+* **Same database.** The schema comes from grocy's own migrations, so an existing `grocy.db` opens as-is and
+  a new one is built the same way grocy builds it. You can move between grocy and this server in either direction.
+* **Same API.** Routes, query filters (`query[]=`, `order=`, `limit=`, `offset=`), JSON shapes, error format
+  (`{"error_message": ...}`), the `GROCY-API-KEY` header and permissions all follow grocy. Stock logic (FIFO/FEFO
+  consume, open, transfer, freezing, tare weight, compaction, undo) is ported from grocy's `StockService`.
+* **HTTPS** from Let's Encrypt (or any) certificate files, with renewals picked up while running.
+* **An admin page, not grocy's UI.** Open the server's address in a browser to get the initial API key, create
+  and revoke keys, manage users and change passwords. Every key has a QR code that the Basil app scans to connect. There are also command-line tools and a key option for
+  Home Assistant.
+
+Python 3.11+, FastAPI, SQLite.
+
+## Run it
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e "server[test]"
+.venv/bin/basil-server --data ./data serve --port 9283
+```
+
+On the first start it creates `data/grocy.db`, the default `admin` user (password `admin`), and an API key.
+Open `http://<host>:9283` in a browser and sign in as `admin` to see that key and create more. The page asks you to
+change the default password. The key is also printed at startup and saved to `data/initial-api-key.txt`.
+Point Basil Web at `http://<host>:9283` with a key.
+
+To use an existing grocy install's data, stop grocy and copy its `data/grocy.db` and `data/storage/` into the
+data folder first. Any pending migrations run on start.
+
+### Docker
+
+```bash
+docker build -t basil-server server/
+docker run -d --name basil-server --restart unless-stopped -p 9283:9283 -v "$PWD/data:/data" basil-server
+```
+
+Then open `http://<host>:9283` for the admin page. `-e BASIL_API_KEY=...` is optional: it adds a key of your
+choosing at startup, useful when the key has to be known before the container starts.
+
+### Home Assistant add-on
+
+Add this repository in **Settings › Apps › App store › ⋮ › Repositories** (called Add-ons in older Home
+Assistant versions), install **Basil Server**, and start it. **Basil Server** appears in the sidebar: it opens the
+admin page through Home Assistant's ingress, already signed in as the first user, so there's no password to enter.
+Copy a key there. In Basil's app options, set the Grocy URL to the address the page shows under "From another app"
+(`http://<hostname>:9283`) and the Grocy API key to the key you copied.
+
+Setting `api_key` in the options instead adds that key at startup, as `BASIL_API_KEY` does.
+
+To bring your data over from the grocy add-on, copy `grocy.db` and the `storage` folder from the grocy add-on's
+data into this add-on's `/data` folder (for example with the Samba or SSH add-on) while both add-ons are stopped.
+
+## HTTPS with Let's Encrypt
+
+Without HTTPS, API keys and passwords cross your network in plain text. basil-server serves HTTPS itself from a
+certificate's files, on port **9443**, next to plain HTTP on 9283. HTTP stays on because Home Assistant's ingress and
+other apps on the same machine use it. Let's Encrypt renews certificates in place every couple of months, and
+basil-server checks the files every hour and switches to a renewed certificate without a restart.
+
+Let's Encrypt only issues certificates for a **domain name you control**, such as `basil.example.org`. It can't issue
+one for `192.168.1.35` or a `.local` name. It has two ways to check that the name is yours:
+
+* **DNS challenge (best for a server only reachable at home).** Your DNS provider's API proves you own the
+  domain, so nothing has to be open to the internet. certbot has plugins for Cloudflare, DuckDNS, Route 53 and
+  others. Then make the name point at the server's LAN address: either a DNS record `basil.example.org → 192.168.1.35`,
+  or a local override in your router or Pi-hole.
+* **HTTP challenge.** Port 80 on the name has to be reachable from the internet while the certificate is issued
+  and renewed.
+
+Once it's on, open `https://<your-domain>:9443`. The admin page's address field and QR codes switch to that
+address. The Basil app and Basil Web need the name, not the IP, or the certificate won't match.
+
+### Home Assistant
+
+1. Install Home Assistant's **Let's Encrypt** app (or **DuckDNS**, which gets a certificate for a free
+   `*.duckdns.org` name). It writes `fullchain.pem` and `privkey.pem` to `/ssl`. If Home Assistant already has a
+   certificate there for its own HTTPS, basil-server can use the same one.
+2. In **Basil Server**'s options, turn on `ssl`. Change `certfile` and `keyfile` only if your files are named
+   differently. Then restart the app.
+3. Use `https://<your-domain>:9443`. Basil Web, as another app on the same Home Assistant, can keep using the
+   internal `http://<hostname>:9283` address the admin page shows.
+
+### Docker
+
+Get the certificate with certbot. This example uses the DNS challenge with Cloudflare; put an API token with
+Zone:DNS:Edit permission in `cloudflare.ini` as `dns_cloudflare_api_token = ...`:
+
+```bash
+docker run --rm -v "$PWD/letsencrypt:/etc/letsencrypt" -v "$PWD/cloudflare.ini:/cloudflare.ini:ro" \
+  certbot/dns-cloudflare certonly --dns-cloudflare --dns-cloudflare-credentials /cloudflare.ini \
+  -d basil.example.org --agree-tos -m you@example.org
+```
+
+Then mount the whole `letsencrypt` folder (the files in `live/` are links into `archive/`) and point basil-server
+at them:
+
+```bash
+docker run -d --name basil-server --restart unless-stopped -p 9443:9443 -v "$PWD/data:/data" \
+  -v "$PWD/letsencrypt:/etc/letsencrypt:ro" \
+  -e BASIL_SSL_CERTFILE=/etc/letsencrypt/live/basil.example.org/fullchain.pem \
+  -e BASIL_SSL_KEYFILE=/etc/letsencrypt/live/basil.example.org/privkey.pem \
+  basil-server
+```
+
+Leaving out `-p 9283:9283` keeps plain HTTP inside the container. To renew, run the same certbot image with `renew`
+from a cron job, for example daily. basil-server picks up the new files within the hour.
+
+### Running it directly (macOS, Linux)
+
+Install certbot (`brew install certbot`, or your distribution's package) and keep its files in a folder you own, so
+basil-server can read the private key without root:
+
+```bash
+certbot certonly --manual --preferred-challenges dns -d basil.example.org \
+  --config-dir ~/letsencrypt --work-dir ~/letsencrypt/work --logs-dir ~/letsencrypt/logs
+.venv/bin/basil-server --data ./data serve \
+  --ssl-certfile ~/letsencrypt/live/basil.example.org/fullchain.pem \
+  --ssl-keyfile ~/letsencrypt/live/basil.example.org/privkey.pem
+```
+
+`--manual` has you add a DNS TXT record by hand, and has to be repeated for each renewal. A DNS plugin for your
+provider, such as `certbot-dns-cloudflare`, makes `certbot renew` work unattended.
+
+### Or a reverse proxy
+
+A proxy such as Caddy or Nginx Proxy Manager can get and renew the certificate itself and forward to
+`http://<server>:9283`. That needs no settings in basil-server. Set the admin page's address field to the proxy's
+`https://` address so the QR codes use it.
+
+**Cloudflare** works the same way:
+
+* **Cloudflare Tunnel** (`cloudflared`, or Home Assistant's Cloudflared app): point the public hostname's service
+  at `http://<server>:9283`. Cloudflare provides the HTTPS, so basil-server needs no certificate. If `cloudflared`
+  runs on the same machine as basil-server, the log shows real client addresses.
+* **Proxied DNS** (the orange cloud) to a port you forward: use SSL mode **Full (strict)** with a free Cloudflare
+  **Origin Certificate**. Save its certificate and key as two files and pass them as `--ssl-certfile` and
+  `--ssl-keyfile`, as with Let's Encrypt, then forward to port 9443. Origin certificates last up to 15 years, so
+  there is nothing to renew.
+
+Either way, the admin page is then reachable from the internet, not only from home. Give every user a strong
+password, or put a Cloudflare Access policy in front of `/`. Don't put one in front of `/api/`: the Basil app signs
+in with its API key and can't get past Access's login page.
+
+## API keys
+
+The admin page at `/` covers keys and users. Admins see and manage every user's keys; other users see their own.
+The same things from the command line:
+
+```bash
+basil-server keys list
+basil-server keys create --user admin --description "Basil Web"
+basil-server keys revoke 3
+basil-server users create basil          # asks for a password
+basil-server users password admin        # asks for a new password
+```
+
+A key in `BASIL_API_KEY` (or the add-on's `api_key` option) is added at startup if it's missing. It belongs to
+the user in `BASIL_API_KEY_USER_ID`, or the first user by default.
+
+Over HTTP, the routes the admin page uses. They accept an API key, or the session token from `login` in a
+`BASIL-SESSION` header:
+
+| Method | Path | |
+|---|---|---|
+| `POST` | `/api/admin/login` | `{"username", "password"}` → `{"token", "user"}`. Sessions last 10 days and are kept in grocy's `sessions` table |
+| `POST` | `/api/admin/logout` | End the session in `BASIL-SESSION` |
+| `GET` | `/api/admin/me` | Who's signed in, how, whether they're an admin, and whether they still have the default password |
+| `POST` | `/api/admin/password` | `{"current_password", "new_password"}`: change your own password (8+ characters) and sign out your other sessions |
+| `GET` | `/api/admin/api-keys` | Your keys (all keys for an `ADMIN`), without the secret |
+| `GET` | `/api/admin/api-keys/{id}/key` | One key's secret (your own, or any key for an `ADMIN`) |
+| `GET` | `/api/admin/api-keys/{id}/qr?url=http://host:9283` | The key as a QR code (SVG) in grocy's format, `<url>/api\|<key>`, which the Basil app scans to connect |
+| `POST` | `/api/admin/api-keys` | `{"description": "...", "user_id": 2, "expires": "2027-01-01 00:00:00"}` → the new key. Only an `ADMIN` can create keys for other users |
+| `DELETE` | `/api/admin/api-keys/{id}` | Revoke a key (your own, or any key for an `ADMIN`) |
+
+These routes are this server's addition. grocy does all this in its own web UI.
+
+Under Home Assistant, requests that arrive through ingress (from the Supervisor's proxy at `172.30.32.2`, with an
+`X-Ingress-Path` header, and only when `SUPERVISOR_TOKEN` is set) are let in as the Home Assistant user's
+namesake in basil-server if there is one, or the first user.
+
+## Configuration
+
+Settings use grocy's names. Set them as environment variables with grocy's `GROCY_` prefix (the same as grocy's
+Docker images), or in `data/config.json` without the prefix:
+
+```bash
+GROCY_CURRENCY=EUR GROCY_DEFAULT_LOCALE=de basil-server serve
+```
+
+`/api/system/config` returns them, including the `FEATURE_FLAG_*` switches Basil reads.
+
+| Variable | Default | |
+|---|---|---|
+| `BASIL_DATA_DIR` | `./data` | Holds `grocy.db` and `storage/` |
+| `BASIL_API_KEY` | | A key to make sure exists |
+| `BASIL_API_KEY_USER_ID` | first user | Who owns that key |
+| `BASIL_SSL_CERTFILE`, `BASIL_SSL_KEYFILE` | | Certificate chain and private key for HTTPS (`--ssl-certfile`, `--ssl-keyfile`) |
+| `BASIL_HTTPS_PORT` | `9443` | HTTPS port (`--https-port`) |
+| `BASIL_CERT_CHECK_SECONDS` | `3600` | How often to look for a renewed certificate |
+| `GROCY_DISABLE_AUTH` | `false` | Skip API keys and act as user 1. Only behind something that authenticates |
+| `GROCY_STOCK_BARCODE_LOOKUP_PLUGIN` | `OpenFoodFactsBarcodeLookupPlugin` | For `/stock/barcodes/external-lookup` |
+| `GROCY_FEATURE_FLAG_LABEL_PRINTER`, `GROCY_LABEL_PRINTER_WEBHOOK`, … | | The label printer webhook, as in grocy |
+
+## What's covered
+
+Implemented: `/system/*`, `/objects/{entity}` (all of grocy's exposed entities, with userfields), `/userfields`,
+`/files`, `/users`, `/user`, `/user/settings`, all of `/stock/*` (including by-barcode and Grocycodes, bookings,
+transactions and undo, merge and copy, external barcode lookup, print labels), all of `/stock/shoppinglist/*`,
+`/recipes/*`, `/tasks/*`, and `/openapi/specification`.
+
+Not yet: chores, batteries, calendar/iCal and thermal printing. Those routes answer `501`, and their feature
+flags (`FEATURE_FLAG_CHORES`, `_BATTERIES`, `_CALENDAR`) are off by default so clients hide them.
+
+### Where it differs from grocy
+
+* **Undoing a purchase** takes back only that purchase's amount. grocy deletes the whole stock entry, which,
+  after it compacts same-day purchases into one entry, also removes the earlier purchases.
+* **Requests that change data run in one transaction**, so a request that fails changes nothing.
+* **Text isn't run through HTML Purifier.** grocy sanitizes request bodies for its own web UI. Clients that
+  display the data should escape it (Basil does).
+* **API keys** record `last_used` at most once a minute, and only an `ADMIN` can delete other users' keys
+  through `/objects/api_keys`.
+* **Deleting a user** also deletes their API keys and sessions, and you can't delete yourself.
+* `/system/info` reports the grocy version whose API this follows, the Python version as `php_version`, and a
+  `server` field naming basil-server.
+* `/system/localization-strings` returns `{}`.
+
+## Tests
+
+```bash
+cd server && ../.venv/bin/pytest
+```
+
+## Licence
+
+MIT. The schema, OpenAPI specification and ported logic come from grocy (MIT, © Bernd Bestel). See [LICENSE](LICENSE).
+
+The admin page bundles Basil Web's fonts, Plus Jakarta Sans and JetBrains Mono, which are under the SIL Open Font
+License 1.1 (see `server/basil_server/web/assets/fonts/`).

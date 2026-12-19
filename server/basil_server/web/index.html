@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Basil Server</title>
+<link rel="icon" href="logo.png">
+<style>
+/* The look of Basil Capture's web admin (the displays' purples, one column of cards) in Basil Web's
+   type: Plus Jakarta Sans for text, JetBrains Mono for keys and addresses, both SIL OFL and bundled. */
+@font-face { font-family:"Plus Jakarta Sans"; src:url("assets/fonts/PlusJakartaSans.ttf") format("truetype");
+             font-weight:200 800; font-display:swap; }
+@font-face { font-family:"JetBrains Mono"; src:url("assets/fonts/JetBrainsMono.ttf") format("truetype");
+             font-weight:400 700; font-display:swap; }
+:root { color-scheme: dark;
+        --font:"Plus Jakarta Sans","Segoe UI Variable","Segoe UI",system-ui,-apple-system,sans-serif;
+        --mono:"JetBrains Mono","Cascadia Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+        /* Basil's wordmark is Roboto Bold, as in Basil Web and the Android app */
+        --wordmark:Roboto,"Segoe UI",system-ui,-apple-system,sans-serif;
+        /* The sprig's height; the wordmark's capitals stand a little shorter (caps at 0.82) */
+        --logo-h:32px; }
+body { margin:0; padding:1.5rem; font:16px/1.5 var(--font); -webkit-font-smoothing:antialiased;
+       background:#5D3A50; color:#fff; }
+main { max-width:40rem; margin:0 auto; }
+/* The name leads, the sprig follows, as the mark was drawn */
+h1 { margin:0 0 1rem; display:flex; align-items:center; gap:8px; font-family:var(--wordmark);
+     font-weight:700; font-size:calc(var(--logo-h) / .82); line-height:1; letter-spacing:0; }
+.sprig { height:var(--logo-h); width:auto; aspect-ratio:804 / 615; flex:none; user-select:none; }
+/* A card's own title: smaller and quieter than the page's. */
+h2 { font-size:.95rem; font-weight:600; letter-spacing:.03em;
+     text-transform:uppercase; color:#D3D3D3; margin:0 0 .75rem; }
+.card { background:#422939; border-radius:12px; padding:1rem 1.25rem; margin-bottom:1rem; }
+dl { display:grid; grid-template-columns:auto 1fr; gap:.25rem 1rem; margin:0; }
+dt { color:#D3D3D3; } dd { margin:0; word-break:break-word; }
+button, select, input, textarea { font:inherit; }
+button, select { padding:.6rem 1rem; border-radius:999px; border:0; }
+button { background:#fff; color:#5D3A50; font-weight:600; cursor:pointer; }
+button.secondary { background:#8E6C88; color:#fff; }
+button.small { padding:.3rem .8rem; font-size:14px; }
+button:disabled { opacity:.6; cursor:default; }
+select { flex:1 1 10rem; min-width:0; background:#5D3A50; color:#fff; }
+input { padding:.6rem; border-radius:8px; border:0; flex:1 1 10rem; min-width:0; }
+form, .row { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+form + form, .row + form, form + .row { margin-top:.75rem; }
+#flash { white-space:pre-wrap; }
+.msg { background:#A5D6A7; color:#422939; }
+.err { background:#EF9A9A; color:#422939; }
+.warn { color:#FFCC80; }
+.hint { color:#D3D3D3; font-size:14px; margin:.75rem 0 0; }
+a { color:#fff; }
+code, .secret, #address { font-family:var(--mono); }
+code { font-size:.9em; }
+/* A key, shown: one long token, so it breaks anywhere rather than pushing the page sideways. */
+.secret { display:block; background:#32202D; padding:.6rem .75rem; border-radius:8px;
+          word-break:break-all; font-size:14px; margin:.5rem 0; user-select:all; }
+.item { padding:.75rem 0; border-top:1px solid #5D3A50; }
+.item:first-child { border-top:0; padding-top:0; }
+.item .meta { color:#D3D3D3; font-size:14px; }
+.item .row { margin-top:.4rem; }
+.qr { margin:.5rem 0; }
+/* Black on white with a quiet zone, whatever the page's colours: what phone cameras read best. */
+.qr img { display:block; width:min(16rem,100%); height:auto; background:#fff; border-radius:8px; }
+.qr .meta { margin-top:.35rem; word-break:break-all; }
+#address { flex:1 1 14rem; font-size:15px; }
+.tag { font-size:12px; background:#5D3A50; border-radius:999px; padding:.05rem .5rem;
+       margin-left:.35rem; vertical-align:middle; color:#D3D3D3; }
+[hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+<h1 aria-label="Basil Server">Basil Server<img src="logo.png" class="sprig" alt="" draggable="false"></h1>
+<div id="flash" class="card" hidden></div>
+
+<!-- Signed out -->
+<section id="login" hidden>
+  <form class="card" id="login-form">
+    <input name="username" placeholder="Username" autocomplete="username" required>
+    <input name="password" type="password" placeholder="Password" autocomplete="current-password" required>
+    <button>Sign in</button>
+  </form>
+  <p class="hint" style="margin:-.25rem 0 0">A new server has one user, <code>admin</code>, with the password
+    <code>admin</code>. Sign in with it once and change it.</p>
+</section>
+
+<!-- Signed in -->
+<section id="app" hidden>
+  <div id="default-pw" class="card err" hidden>You are still using the default password. Change it under
+    Account below: anyone who can reach this page can sign in with it.</div>
+
+  <div class="card">
+    <h2>Connect Basil</h2>
+    <form id="address-form">
+      <input id="address" aria-label="Address for Basil" spellcheck="false" autocomplete="off">
+      <button class="secondary" id="address-reset" type="button" title="Go back to the address this page guessed">Reset</button>
+    </form>
+    <p class="hint" style="margin-top:.4rem">The address the Basil app uses to reach this server, as your phone
+      sees it. It goes into the QR codes below. Change it if you reach the server another way, such as through
+      a reverse proxy.</p>
+    <dl id="server" style="margin-top:.75rem"></dl>
+    <p class="hint">In the Basil app, tap Scan QR code and scan a key's QR code below. You can also type the
+      address and a key yourself. Any grocy client connects the same way.</p>
+  </div>
+
+  <div class="card">
+    <h2>API Keys</h2>
+    <div id="keys"></div>
+    <form id="key-form">
+      <input name="description" placeholder="What it's for, e.g. Kitchen tablet" maxlength="100">
+      <select name="user_id" id="key-owner" hidden title="Whose key it is"></select>
+      <button>Create key</button>
+    </form>
+    <p class="hint">A key acts as its owner, with all of their permissions. Revoke a key and anything using it
+      stops working at once.</p>
+  </div>
+
+  <div class="card" id="users-card" hidden>
+    <h2>Users</h2>
+    <div id="users"></div>
+    <form id="user-form" autocomplete="off">
+      <input name="username" placeholder="Username" required>
+      <input name="password" type="password" placeholder="Password" autocomplete="new-password" required minlength="8">
+      <button class="secondary">Add user</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Account</h2>
+    <dl><dt>Signed in as</dt><dd id="whoami"></dd></dl>
+    <form id="pw-form">
+      <input name="current_password" type="password" placeholder="Current password" autocomplete="current-password" required>
+      <input name="new_password" type="password" placeholder="New password" autocomplete="new-password" required minlength="8">
+      <button class="secondary">Change password</button>
+    </form>
+    <div class="row" id="signout-row" style="margin-top:.75rem"><button class="secondary" id="signout">Sign out</button></div>
+  </div>
+</section>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  // Relative URLs throughout: Home Assistant serves this page under its own ingress path.
+  var TOKEN = 'basil-server-session';
+  var ADDRESS = 'basil-server-address';
+  var me = null;
+  var openQr = {};  // key id -> function that redraws its QR code, for the ones on screen
+  var $ = function (id) { return document.getElementById(id); };
+
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    for (var k in attrs || {}) {
+      if (k === 'onclick') el.addEventListener('click', attrs[k]);
+      else if (k === 'text') el.textContent = attrs[k];
+      else el.setAttribute(k, attrs[k]);
+    }
+    for (var i = 2; i < arguments.length; i++) {
+      var c = arguments[i];
+      if (c != null) el.append(c);
+    }
+    return el;
+  }
+
+  function flash(text, isError) {
+    var f = $('flash');
+    f.textContent = text;
+    f.className = 'card ' + (isError ? 'err' : 'msg');
+    f.hidden = !text;
+    if (text) window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function api(method, path, body, raw) {
+    var headers = { Accept: 'application/json' };
+    var token = localStorage.getItem(TOKEN);
+    if (token) headers['BASIL-SESSION'] = token;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    var res = await fetch('api/' + path, {
+      method: method, headers: headers, cache: 'no-store',
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    if (raw && res.ok) return res;
+    var data = null;
+    if (res.status !== 204) { try { data = await res.json(); } catch (e) { /* not JSON */ } }
+    if (res.status === 401 && path !== 'admin/login') {
+      localStorage.removeItem(TOKEN);
+      showLogin();
+      throw new Error('Signed out. Please sign in again.');
+    }
+    if (!res.ok) throw new Error((data && data.error_message) || ('Request failed (' + res.status + ')'));
+    return data;
+  }
+
+  // A button that runs an async action, shows failures, and can't be double-clicked.
+  function action(fn) {
+    return async function (e) {
+      if (e && e.preventDefault) e.preventDefault();
+      var btn = e && (e.submitter || (e.currentTarget.tagName === 'BUTTON' ? e.currentTarget : null));
+      if (btn) btn.disabled = true;
+      try { await fn(e); } catch (err) { flash(err.message, true); }
+      finally { if (btn) btn.disabled = false; }
+    };
+  }
+
+  function formData(form) {
+    var out = {};
+    new FormData(form).forEach(function (v, k) { out[k] = v; });
+    return out;
+  }
+
+  // navigator.clipboard needs https or localhost; a LAN address over http has neither.
+  async function copy(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) {
+      var ta = h('textarea', { style: 'position:fixed;opacity:0' });
+      ta.value = text;
+      document.body.append(ta);
+      ta.select();
+      var ok = document.execCommand('copy');
+      ta.remove();
+      if (!ok) throw new Error('Could not copy. Select the key and copy it yourself.');
+    }
+    flash('Copied to the clipboard.');
+  }
+
+  function when(value) {
+    if (!value) return 'never';
+    if (value.indexOf('2999-') === 0) return 'never';
+    return value.slice(0, 16);
+  }
+
+  function userLabel(u) {
+    var name = [u.first_name, u.last_name].filter(Boolean).join(' ');
+    return name ? u.username + ' (' + name + ')' : u.username;
+  }
+
+  // ---------------------------------------------------------------- views
+
+  function showLogin() {
+    me = null;
+    $('app').hidden = true;
+    $('login').hidden = false;
+    $('login-form').username.focus();
+  }
+
+  async function load() {
+    me = await api('GET', 'admin/me');
+    $('login').hidden = true;
+    $('app').hidden = false;
+    $('default-pw').hidden = !me.default_password;
+    $('whoami').textContent = userLabel(me.user) + (me.is_admin ? ' · admin' : '') +
+      (me.auth === 'ingress' ? ' · through Home Assistant' : '');
+    // Through Home Assistant there is no session of ours to end
+    $('signout-row').hidden = me.auth !== 'session';
+    renderServer();
+    await Promise.all([loadKeys(), me.is_admin ? loadUsers() : null]);
+  }
+
+  // Where a phone reaches this server. The page's own address is wrong for that when it was opened
+  // at localhost, or through Home Assistant (whose ingress Basil can't use). With HTTPS on, the
+  // address has to be a name the certificate covers.
+  function certCovers(host, names) {
+    return names.some(function (n) {
+      return n === host || (n.indexOf('*.') === 0 && host.endsWith(n.slice(1)) && host.split('.').length === n.split('.').length);
+    });
+  }
+
+  function guessAddress() {
+    var https = me.https;
+    if (https) {
+      var port = https.port === 443 ? '' : ':' + https.port;
+      if (location.protocol === 'https:' && me.auth !== 'ingress' && !me.home_assistant) return location.origin;
+      if (certCovers(location.hostname, https.names)) return 'https://' + location.hostname + port;
+      var name = https.names.filter(function (n) { return n.indexOf('*') < 0; })[0];
+      if (name) return 'https://' + name + port;
+    }
+    if (me.auth === 'ingress' || me.home_assistant) return 'http://' + location.hostname + ':9283';
+    if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && me.lan_address)
+      return location.protocol + '//' + me.lan_address + (location.port ? ':' + location.port : '');
+    return location.origin;
+  }
+
+  function address() {
+    return $('address').value.trim().replace(/\/+$/, '');
+  }
+
+  function renderServer() {
+    $('address').value = localStorage.getItem(ADDRESS) || guessAddress();
+    var dl = $('server');
+    dl.replaceChildren();
+    var add = function (label, value) { dl.append(h('dt', { text: label }), h('dd', {}, value)); };
+    if (me.home_assistant && me.home_assistant.hostname)
+      add('From another app', h('code', { text: 'http://' + me.home_assistant.hostname + ':9283' }));
+    if (me.https) {
+      add('HTTPS', 'Port ' + me.https.port + ' · ' + (me.https.names.join(', ') || 'certificate loaded') +
+        (me.https.expires ? ' · expires ' + me.https.expires.replace(/ +/g, ' ') : ''));
+    } else if (location.protocol === 'https:') {
+      // Reached through a proxy, such as Cloudflare, that provides the HTTPS
+      add('HTTPS', 'Provided by the proxy in front of this server');
+    } else {
+      add('HTTPS', h('span', { class: 'warn', text: 'Off. Keys travel unencrypted over HTTP. See the README to turn it on.' }));
+    }
+    add('Version', 'basil-server ' + me.server_version + ' · grocy API ' + me.grocy_api_version);
+  }
+
+  function redrawQrs() {
+    for (var id in openQr) openQr[id]();
+  }
+
+  async function loadKeys(showQrFor) {
+    var keys = await api('GET', 'admin/api-keys');
+    var list = $('keys');
+    list.replaceChildren();
+    openQr = {};
+    if (!keys.length) list.append(h('p', { class: 'hint', style: 'margin:0', text: 'No keys yet. Create one below.' }));
+    keys.forEach(function (k) {
+      var secret = h('code', { class: 'secret', hidden: '' });
+      var show = h('button', { class: 'small secondary', text: 'Show' });
+      show.addEventListener('click', action(async function () {
+        if (secret.hidden) {
+          secret.textContent = (await api('GET', 'admin/api-keys/' + k.id + '/key')).api_key;
+          secret.hidden = false;
+          show.textContent = 'Hide';
+        } else {
+          secret.hidden = true;
+          secret.textContent = '';
+          show.textContent = 'Show';
+        }
+      }));
+      var qr = h('div', { class: 'qr', hidden: '' });
+      var qrBtn = h('button', { class: 'small', text: 'QR code' });
+      var drawQr = async function () {
+        var url = address();
+        var res = await api('GET', 'admin/api-keys/' + k.id + '/qr?url=' + encodeURIComponent(url), undefined, true);
+        var img = h('img', { alt: 'QR code for ' + (k.description || 'this key') });
+        img.src = URL.createObjectURL(await res.blob());
+        img.onload = function () { URL.revokeObjectURL(img.src); };
+        qr.replaceChildren(img, h('div', { class: 'meta', text: 'Scan with the Basil app. Connects to ' + url }));
+        qr.hidden = false;
+      };
+      qrBtn.addEventListener('click', action(async function () {
+        if (qr.hidden) {
+          await drawQr();
+          openQr[k.id] = function () { drawQr().catch(function (err) { flash(err.message, true); }); };
+          qrBtn.textContent = 'Hide QR code';
+        } else {
+          qr.hidden = true;
+          qr.replaceChildren();
+          delete openQr[k.id];
+          qrBtn.textContent = 'QR code';
+        }
+      }));
+      if (showQrFor === k.id) setTimeout(function () { qrBtn.click(); }, 0);
+      var copyBtn = h('button', { class: 'small secondary', text: 'Copy' });
+      copyBtn.addEventListener('click', action(async function () {
+        await copy((await api('GET', 'admin/api-keys/' + k.id + '/key')).api_key);
+      }));
+      var revoke = h('button', { class: 'small secondary', text: 'Revoke' });
+      revoke.addEventListener('click', action(async function () {
+        if (!confirm('Revoke "' + (k.description || 'this key') + '"? Anything using it stops working.')) return;
+        await api('DELETE', 'admin/api-keys/' + k.id);
+        flash('Key revoked.');
+        await loadKeys();
+      }));
+      var owner = me.is_admin ? ' · ' + (k.username || 'user ' + k.user_id) : '';
+      list.append(h('div', { class: 'item' },
+        h('div', {}, h('strong', { text: k.description || 'Untitled key' }),
+          k.key_type !== 'default' ? h('span', { class: 'tag', text: k.key_type }) : null),
+        h('div', { class: 'meta', text: k.api_key_preview + owner + ' · created ' + when(k.row_created_timestamp) +
+          ' · last used ' + when(k.last_used) + (k.expires && k.expires.indexOf('2999-') !== 0 ? ' · expires ' + when(k.expires) : '') }),
+        secret, qr,
+        h('div', { class: 'row' }, qrBtn, show, copyBtn, revoke)));
+    });
+  }
+
+  async function loadUsers() {
+    var users = await api('GET', 'users?order=username');
+    $('users-card').hidden = false;
+    var owner = $('key-owner');
+    owner.replaceChildren();
+    owner.hidden = users.length < 2;
+    var list = $('users');
+    list.replaceChildren();
+    users.forEach(function (u) {
+      owner.append(h('option', { value: u.id, text: 'Owner: ' + u.username }));
+      var reset = h('button', { class: 'small secondary', text: 'Set password' });
+      reset.addEventListener('click', action(async function () {
+        var pw = prompt('New password for ' + u.username + ' (at least 8 characters):');
+        if (pw === null) return;
+        if (pw.length < 8) throw new Error('The password needs at least 8 characters.');
+        await api('PUT', 'users/' + u.id, { username: u.username, first_name: u.first_name, last_name: u.last_name, password: pw });
+        flash('Password changed for ' + u.username + '.');
+        if (u.id === me.user.id) await load();
+      }));
+      var del = h('button', { class: 'small secondary', text: 'Delete' });
+      del.addEventListener('click', action(async function () {
+        if (!confirm('Delete ' + u.username + '? Their API keys stop working.')) return;
+        await api('DELETE', 'users/' + u.id);
+        flash(u.username + ' deleted.');
+        await Promise.all([loadUsers(), loadKeys()]);
+      }));
+      var self = u.id === me.user.id;
+      list.append(h('div', { class: 'item' },
+        h('div', {}, h('strong', { text: userLabel(u) }), self ? h('span', { class: 'tag', text: 'you' }) : null),
+        h('div', { class: 'row' }, reset, self ? null : del)));
+    });
+    owner.value = String(me.user.id);
+  }
+
+  // --------------------------------------------------------------- events
+
+  $('login-form').addEventListener('submit', action(async function (e) {
+    var data = await api('POST', 'admin/login', formData(e.target));
+    localStorage.setItem(TOKEN, data.token);
+    e.target.reset();
+    flash('');
+    await load();
+  }));
+
+  $('key-form').addEventListener('submit', action(async function (e) {
+    var body = formData(e.target);
+    if (!body.user_id) delete body.user_id;
+    var key = await api('POST', 'admin/api-keys', body);
+    e.target.description.value = '';
+    flash('Key created. Scan its QR code with the Basil app, or use Show or Copy. It stays listed here.');
+    await loadKeys(key.id);
+  }));
+
+  $('address').addEventListener('change', function () {
+    var value = address();
+    if (value && value !== guessAddress()) localStorage.setItem(ADDRESS, value);
+    else localStorage.removeItem(ADDRESS);
+    redrawQrs();
+  });
+  $('address-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    $('address').blur();  // fires change
+  });
+  $('address-reset').addEventListener('click', function () {
+    localStorage.removeItem(ADDRESS);
+    $('address').value = guessAddress();
+    redrawQrs();
+  });
+
+  $('user-form').addEventListener('submit', action(async function (e) {
+    var body = formData(e.target);
+    await api('POST', 'users', body);
+    e.target.reset();
+    flash(body.username + ' added.');
+    await loadUsers();
+  }));
+
+  $('pw-form').addEventListener('submit', action(async function (e) {
+    await api('POST', 'admin/password', formData(e.target));
+    e.target.reset();
+    flash('Password changed. Other browsers signed in as you have been signed out.');
+    await load();
+  }));
+
+  $('signout').addEventListener('click', action(async function () {
+    try { await api('POST', 'admin/logout'); } finally {
+      localStorage.removeItem(TOKEN);
+      flash('Signed out.');
+      showLogin();
+    }
+  }));
+
+  load().catch(function (err) {
+    if (me === null && !$('login').hidden) return;  // the 401 already showed the sign-in form
+    flash(err.message, true);
+  });
+})();
+</script>
+</body>
+</html>

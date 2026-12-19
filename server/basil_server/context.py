@@ -1,0 +1,29 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .config import Config
+from .db import Database
+from .services.users import UsersService
+
+
+@dataclass
+class Ctx:
+	"""What one authenticated request works with."""
+
+	db: Database
+	config: Config
+	user: dict
+	auth: str = 'key'  # how the caller signed in: key, session, ingress or disabled
+	users: UsersService = field(init=False)
+
+	def __post_init__(self):
+		self.users = UsersService(self.db, self.config, self.user['id'])
+		self.db.set_user_setting_resolver(self.users.get_setting)
+
+	@property
+	def user_id(self) -> int:
+		return self.user['id']
+
+	def require(self, permission: str):
+		self.users.require(permission)
