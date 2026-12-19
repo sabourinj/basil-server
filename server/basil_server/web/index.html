@@ -88,8 +88,15 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
 .msg dt, .err dt, .msg .notes, .err .notes, .msg .meta, .err .meta { color:#5D3A50; }
 /* A password field with a Show button inside it */
 .pw { position:relative; display:flex; flex:1 1 15rem; min-width:0; }
-.pw input { flex:1; width:100%; padding-right:4.5rem; box-sizing:border-box; }
-.pw .show { position:absolute; right:.3rem; top:50%; transform:translateY(-50%); padding:.2rem .65rem; font-size:13px; }
+.pw input { flex:1; width:100%; padding-right:2.6rem; box-sizing:border-box; }
+/* The eye: winking (closed) while the password is hidden, open while it shows */
+.pw .show { position:absolute; right:.35rem; top:50%; transform:translateY(-50%); background:none; padding:.3rem;
+            color:#B59AB0; line-height:0; border-radius:6px; }
+.pw .show:hover, .pw .show:focus-visible { color:#fff; }
+.pw .show svg { width:1.25rem; height:1.25rem; }
+.pw-line { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; flex-basis:100%; }
+.pw-line > button { flex:none; }
+.pair .pw { flex-basis:11rem; }
 .form-actions { display:flex; gap:.5rem; flex-wrap:wrap; flex-basis:100%; }
 .item form { margin-top:.5rem; }
 /* Database */
@@ -97,6 +104,8 @@ h3.sub { font-size:.85rem; font-weight:600; color:#D3D3D3; margin:1rem 0 .4rem; 
 dl.counts { grid-template-columns:repeat(auto-fill, 11rem 4.5rem); }
 dl.counts dd { font-variant-numeric:tabular-nums; }
 #db-summary .meta { color:#D3D3D3; font-size:14px; }
+/* A line between parts of a card, like the ones between list items */
+.sep { border-top:1px solid #5D3A50; margin-top:.75rem; padding-top:.75rem; }
 [hidden] { display:none !important; }
 </style>
 </head>
@@ -123,17 +132,19 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
 
   <div class="card">
     <h2>Connect Basil</h2>
-    <label class="label" for="public-url">Public address</label>
-    <form id="public-form">
-      <input id="public-url" type="url" placeholder="https://basil.example.org" spellcheck="false" autocomplete="off">
-      <button class="secondary" id="public-save">Save</button>
-    </form>
-    <p class="hint" style="margin-top:.4rem" id="public-hint">Where Basil reaches this server from anywhere, such
-      as your Cloudflare hostname. When it's set, the QR codes below use it. Leave it empty to use the local
-      address.</p>
-    <dl id="server" style="margin-top:.75rem"></dl>
+    <dl id="server"></dl>
     <p class="hint">In the Basil app, tap Scan QR code and scan a key's QR code below. You can also type the
       address and a key yourself. Any grocy client connects the same way.</p>
+    <div class="sep">
+      <label class="label" for="public-url">Public address</label>
+      <form id="public-form">
+        <input id="public-url" type="url" placeholder="https://basil.example.org" spellcheck="false" autocomplete="off">
+        <button class="secondary" id="public-save">Save</button>
+      </form>
+      <p class="hint" style="margin-top:.4rem" id="public-hint">Where Basil reaches this server from anywhere, such
+        as your Cloudflare hostname. When it's set, the QR codes below use it. Leave it empty to use the local
+        address.</p>
+    </div>
   </div>
 
   <div class="card">
@@ -151,11 +162,11 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
   <div class="card" id="users-card" hidden>
     <h2>Users</h2>
     <div id="users"></div>
-    <div class="row" id="new-user-row" style="margin-top:.75rem"><button type="button" id="new-user">New user</button></div>
+    <div class="row sep" id="new-user-row"><button type="button" id="new-user">New user</button></div>
     <form id="user-form" autocomplete="off" hidden>
       <input name="username" placeholder="Username" autocomplete="off" required aria-label="Username">
-      <span class="pw"><input name="password" type="password" placeholder="Password" autocomplete="new-password" required minlength="8" aria-label="Password"><button type="button" class="small secondary show" aria-label="Show password">Show</button></span>
-      <span class="pw"><input name="password2" type="password" placeholder="Repeat password" autocomplete="new-password" required minlength="8" aria-label="Repeat password"><button type="button" class="small secondary show" aria-label="Show password">Show</button></span>
+      <span class="pw"><input name="password" type="password" placeholder="Password" autocomplete="new-password" required minlength="8" aria-label="Password"><button type="button" class="show" aria-label="Show password"></button></span>
+      <span class="pw"><input name="password2" type="password" placeholder="Repeat password" autocomplete="new-password" required minlength="8" aria-label="Repeat password"><button type="button" class="show" aria-label="Show password"></button></span>
       <div class="form-actions"><button>Add user</button><button type="button" class="secondary" id="user-cancel">Cancel</button></div>
     </form>
   </div>
@@ -176,11 +187,11 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
   <div class="card">
     <h2>Account</h2>
     <dl><dt>Signed in as</dt><dd id="whoami"></dd></dl>
-    <form id="pw-form">
-      <span class="pw"><input name="current_password" type="password" placeholder="Current password" autocomplete="current-password" required aria-label="Current password"><button type="button" class="small secondary show" aria-label="Show password">Show</button></span>
-      <span class="pw"><input name="new_password" type="password" placeholder="New password" autocomplete="new-password" required minlength="8" aria-label="New password"><button type="button" class="small secondary show" aria-label="Show password">Show</button></span>
-      <span class="pw"><input name="new_password2" type="password" placeholder="Repeat new password" autocomplete="new-password" required minlength="8" aria-label="Repeat new password"><button type="button" class="small secondary show" aria-label="Show password">Show</button></span>
-      <div class="form-actions"><button class="secondary">Change password</button></div>
+    <form id="pw-form" style="margin-top:.75rem">
+      <div class="pw-line"><span class="pw"><input name="current_password" type="password" placeholder="Current password" autocomplete="current-password" required aria-label="Current password"><button type="button" class="show" aria-label="Show password"></button></span>
+        <button class="secondary">Change password</button></div>
+      <div class="pw-line pair">      <span class="pw"><input name="new_password" type="password" placeholder="New password" autocomplete="new-password" required minlength="8" aria-label="New password"><button type="button" class="show" aria-label="Show password"></button></span>
+      <span class="pw"><input name="new_password2" type="password" placeholder="Repeat new password" autocomplete="new-password" required minlength="8" aria-label="Repeat new password"><button type="button" class="show" aria-label="Show password"></button></span></div>
     </form>
     <div class="row" id="signout-row" style="margin-top:.75rem"><button class="secondary" id="signout">Sign out</button></div>
   </div>
@@ -256,17 +267,32 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
     return out;
   }
 
-  // Passwords: always typed twice into password fields, each with a Show button
+  // Passwords: always typed twice into password fields, each with an eye that shows it
+  var EYE_SHUT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+    'stroke-linejoin="round" aria-hidden="true"><path d="M3 10c2.5 3.3 5.5 5 9 5s6.5-1.7 9-5"/>' +
+    '<path d="M6.5 13.6 5 16M12 15v2.8M17.5 13.6 19 16"/></svg>';
+  var EYE_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+    'stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/>' +
+    '<circle cx="12" cy="12" r="3"/></svg>';
+
+  function setEye(btn, showing) {
+    btn.innerHTML = showing ? EYE_OPEN : EYE_SHUT;
+    btn.setAttribute('aria-label', showing ? 'Hide password' : 'Show password');
+    btn.title = showing ? 'Hide password' : 'Show password';
+    return btn;
+  }
+  document.querySelectorAll('.pw .show').forEach(function (b) { setEye(b, false); });
+
   function pwField(name, placeholder) {
     return h('span', { class: 'pw' },
       h('input', { name: name, type: 'password', placeholder: placeholder, autocomplete: 'new-password', required: '',
         minlength: '8', 'aria-label': placeholder }),
-      h('button', { type: 'button', class: 'small secondary show', 'aria-label': 'Show password', text: 'Show' }));
+      setEye(h('button', { type: 'button', class: 'show' }), false));
   }
 
   function hidePasswords(form) {
     form.querySelectorAll('.pw input').forEach(function (i) { i.type = 'password'; });
-    form.querySelectorAll('.pw .show').forEach(function (b) { b.textContent = 'Show'; b.setAttribute('aria-label', 'Show password'); });
+    form.querySelectorAll('.pw .show').forEach(function (b) { setEye(b, false); });
   }
 
   function clearForm(form) {
@@ -287,8 +313,7 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
     var input = btn.parentNode.querySelector('input');
     var showing = input.type === 'password';
     input.type = showing ? 'text' : 'password';
-    btn.textContent = showing ? 'Hide' : 'Show';
-    btn.setAttribute('aria-label', showing ? 'Hide password' : 'Show password');
+    setEye(btn, showing);
   });
   document.addEventListener('input', function (e) {
     if (e.target.closest && e.target.closest('.pw')) e.target.setCustomValidity('');

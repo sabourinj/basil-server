@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.9
+
+- **Change password** under Account: your current password sits next to the **Change password** button, with the
+  two new-password fields side by side below.
+- Password fields show an eye instead of a Show chip: winking while the password is hidden, open while it shows.
+- **Connect Basil:** the public address moved to the bottom of the card, below the addresses and version.
+- **Users:** a line now separates the list from the **New user** button.
+
 ## 0.1.8
 
 - **Database card** for admins: the database's size, pictures and files by kind, backups, free disk space, the
