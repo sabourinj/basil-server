@@ -73,6 +73,17 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
 .notes li + li { margin-top:.25rem; }
 .notes.warn { color:#FFCC80; }
 #grocy-card .meta { color:#D3D3D3; font-size:14px; }
+/* While the import wizard is open it is the only thing on the page */
+#app.wizard > :not(#grocy-card) { display:none !important; }
+.wiz .steps { color:#D3D3D3; font-size:14px; margin:0 0 .25rem; }
+.wiz .title { font-size:1.15rem; font-weight:600; margin:0 0 .5rem; }
+.wiz .hint:first-of-type { margin-top:0; }
+.wiz form { margin-top:.75rem; }
+.wiz .actions { display:flex; gap:.5rem; flex-wrap:wrap; flex-basis:100%; margin-top:1rem; }
+.wiz .error { margin:.75rem 0 0; }
+.wiz h3 { font-size:.95rem; font-weight:600; margin:1rem 0 0; }
+.wiz .check { display:flex; gap:.6rem; align-items:flex-start; margin-top:1rem; cursor:pointer; }
+.wiz .check input { flex:none; width:1.1rem; height:1.1rem; margin:.2rem 0 0; padding:0; }
 /* Inside a light box (done, failed) the grey labels and notes for dark cards would vanish */
 .msg dt, .err dt, .msg .notes, .err .notes, .msg .meta, .err .meta { color:#5D3A50; }
 [hidden] { display:none !important; }
@@ -138,19 +149,7 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
 
   <div class="card" id="grocy-card" hidden>
     <h2>Import from Grocy</h2>
-    <p class="hint" style="margin:0 0 .75rem">Copy everything from a grocy server into basil-server: products, stock
-      and its history, shopping lists, recipes, the meal plan, tasks, custom fields, users, pictures and files. This
-      replaces what basil-server has now, which is saved to a backup first.</p>
-    <form id="grocy-form" autocomplete="off">
-      <input name="url" type="url" placeholder="grocy's address" spellcheck="false" required aria-label="grocy's address">
-      <input name="api_key" type="password" placeholder="grocy API key" autocomplete="off" spellcheck="false" required
-        aria-label="grocy API key">
-      <button class="secondary">Check</button>
-    </form>
-    <p class="hint">Use a key from a grocy admin (in grocy: Settings › Manage API keys). In Home Assistant, the grocy
-      app's address is usually <code>http://a0d7b954-grocy</code>.</p>
-    <div id="grocy-preview" hidden></div>
-    <div id="grocy-progress" hidden></div>
+    <div id="grocy-wizard" class="wiz"></div>
   </div>
 
   <div class="card">
@@ -266,6 +265,11 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
 
   function showLogin() {
     me = null;
+    if (grocyPoll) clearTimeout(grocyPoll);
+    grocyPoll = null;
+    wiz.step = 'start';
+    wiz.apiKey = '';
+    $('app').classList.remove('wizard');
     $('app').hidden = true;
     $('login').hidden = false;
     $('login-form').username.focus();
@@ -478,75 +482,204 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
     return ul;
   }
 
-  function showGrocyJob(job) {
-    var box = $('grocy-progress');
-    if (!job || job.state === 'idle') { box.hidden = true; return; }
-    box.hidden = false;
-    $('grocy-form').hidden = job.state === 'running';
-    if (job.state === 'running') {
-      var pct = job.total ? Math.round(100 * job.done / job.total) : 0;
-      var bar = h('div', { class: 'bar' }, h('span', { style: 'width:' + pct + '%' }));
-      fill(box, h('strong', { text: 'Importing from grocy…' }), bar,
-        h('div', { class: 'meta', text: job.step + (job.total ? ' (' + job.done + ' of ' + job.total + ')' : '') }),
-        h('p', { class: 'hint', text: 'Keep using basil-server meanwhile if you like; changes made now are replaced when it finishes.' }));
-    } else if (job.state === 'done') {
-      fill(box, h('div', { class: 'card msg', style: 'margin:.75rem 0 0' },
-        h('strong', { text: 'Imported from grocy at ' + job.summary.url + '.' }),
-        countsList(job.summary.counts), notesList(job.notes)));
-    } else {
-      fill(box, h('div', { class: 'card err', style: 'margin:.75rem 0 0', text:
-        "The import didn't happen: " + job.error + ' basil-server is unchanged.' }), notesList(job.notes));
+  // A wizard, one step at a time: start, address, key, review, then running and done or failed.
+  // While it's open the rest of the page is hidden (#app.wizard).
+  var wiz = { step: 'start', url: '', apiKey: '', info: null, job: null, error: '' };
+
+  function setStep(step) {
+    wiz.step = step;
+    wiz.error = '';
+    $('app').classList.toggle('wizard', step !== 'start');
+    renderWizard();
+    if (step !== 'start') {
+      window.scrollTo({ top: 0 });
+      var first = $('grocy-wizard').querySelector('input');
+      if (first) first.focus();
     }
   }
+
+  function closeWizard() {
+    wiz.apiKey = '';
+    wiz.info = null;
+    setStep('start');
+  }
+
+  function button(text, onclick, cls) {
+    return h('button', { type: 'button', class: cls || 'secondary', text: text, onclick: onclick });
+  }
+
+  function stepHead(n, title) {
+    return [h('p', { class: 'steps', text: 'Step ' + n + ' of 3' }), h('p', { class: 'title', text: title })];
+  }
+
+  function wizError() {
+    return wiz.error ? h('div', { class: 'card err error', text: wiz.error }) : null;
+  }
+
+  function renderWizard() {
+    var parts = WIZARD_STEPS[wiz.step]();
+    fill.apply(null, [$('grocy-wizard')].concat(parts));
+  }
+
+  var WIZARD_STEPS = {
+    start: function () {
+      return [
+        h('p', { class: 'hint', text: 'Copy everything from a grocy server into basil-server: products, stock and its ' +
+          'history, shopping lists, recipes, the meal plan, tasks, chores, custom fields and entities, users, ' +
+          'pictures and files. It replaces what basil-server has now, which is saved to a backup first.' }),
+        h('div', { class: 'actions' }, button('Start an import', function () { setStep('address'); }, ' '))
+      ];
+    },
+
+    address: function () {
+      var input = h('input', { type: 'url', name: 'url', required: '', spellcheck: 'false', autocomplete: 'off',
+        placeholder: 'http://192.168.1.20:9283', 'aria-label': 'grocy\u2019s address' });
+      input.value = wiz.url || (me.home_assistant ? 'http://a0d7b954-grocy' : '');
+      var form = h('form', {}, input, h('div', { class: 'actions' },
+        h('button', { text: 'Next' }), button('Cancel', closeWizard)));
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        wiz.url = input.value.trim();
+        setStep('key');
+      });
+      return stepHead(1, 'Where is grocy?').concat([
+        h('p', { class: 'hint', text: 'The address grocy answers at, as this server reaches it.' + (me.home_assistant
+          ? ' The grocy app in Home Assistant is usually at http://a0d7b954-grocy (filled in), not the address of ' +
+            'its Home Assistant panel.' : '') }),
+        form
+      ]);
+    },
+
+    key: function () {
+      var input = h('input', { type: 'password', name: 'api_key', required: '', spellcheck: 'false',
+        autocomplete: 'off', placeholder: 'grocy API key', 'aria-label': 'grocy API key' });
+      input.value = wiz.apiKey;
+      var check = h('button', { text: 'Check' });
+      var form = h('form', {}, input, h('div', { class: 'actions' },
+        check, button('Back', function () { wiz.apiKey = input.value.trim(); setStep('address'); }),
+        button('Cancel', closeWizard)));
+      form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        wiz.apiKey = input.value.trim();
+        check.disabled = true;
+        check.textContent = 'Checking\u2026';
+        try {
+          wiz.info = await api('POST', 'admin/grocy-import/check', { url: wiz.url, api_key: wiz.apiKey });
+        } catch (err) {
+          wiz.error = err.message;
+          renderWizard();
+          $('grocy-wizard').querySelector('input').focus();
+          return;
+        }
+        setStep('review');
+      });
+      return stepHead(2, 'An API key from grocy').concat([
+        h('p', { class: 'hint', text: 'In grocy, open Settings \u203a Manage API keys and add a key. It has to ' +
+          'belong to a grocy admin. grocy is only read from: nothing there changes.' }),
+        h('p', { class: 'meta', text: 'grocy at ' + wiz.url }),
+        wizError(), form
+      ]);
+    },
+
+    review: function () {
+      var info = wiz.info;
+      var agree = h('input', { type: 'checkbox' });
+      var go = h('button', { text: 'Import' });
+      go.disabled = true;
+      agree.addEventListener('change', function () { go.disabled = !agree.checked; });
+      go.addEventListener('click', action(async function () {
+        var job;
+        try {
+          job = await api('POST', 'admin/grocy-import', { url: wiz.url, api_key: wiz.apiKey });
+        } catch (err) {
+          wiz.error = err.message;
+          renderWizard();
+          return;
+        }
+        wiz.apiKey = '';
+        wiz.job = job;
+        setStep('running');
+        grocyPoll = 0;
+        await pollGrocyImport();
+      }));
+      return stepHead(3, 'Check what will be imported').concat([
+        h('p', { class: 'meta', text: 'grocy ' + info.grocy_version + ' at ' + info.url + ', using ' + info.user +
+          '\u2019s key.' }),
+        countsList(info.counts), notesList(info.warnings, 'warn'),
+        h('h3', { text: 'What happens' }),
+        notesList([
+          'Everything basil-server has now is replaced with grocy\u2019s data. It\u2019s saved to a backup in ' +
+            'basil-server\u2019s data folder first.',
+          'Users whose name already exists here keep their password. The others need one set afterwards: grocy ' +
+            'doesn\u2019t reveal passwords.',
+          'basil-server\u2019s API keys keep working. Apps that use one of grocy\u2019s keys need a new key from ' +
+            'this page.',
+          'grocy itself isn\u2019t changed.'
+        ]),
+        h('label', { class: 'check' }, agree, h('span', { text: 'Replace basil-server\u2019s data with grocy\u2019s' })),
+        wizError(),
+        h('div', { class: 'actions' }, go, button('Back', function () { setStep('key'); }), button('Cancel', closeWizard))
+      ]);
+    },
+
+    running: function () {
+      var job = wiz.job || {};
+      var pct = job.total ? Math.round(100 * job.done / job.total) : 0;
+      return [
+        h('p', { class: 'title', text: 'Importing from grocy\u2026' }),
+        h('div', { class: 'bar' }, h('span', { style: 'width:' + pct + '%' })),
+        h('div', { class: 'meta', text: (job.step || 'Starting') + (job.total ? ' (' + job.done + ' of ' + job.total + ')' : '') }),
+        h('p', { class: 'hint', text: 'With many pictures this takes a few minutes. You can close this page: the ' +
+          'import carries on, and the page picks it up again when you come back.' })
+      ];
+    },
+
+    done: function () {
+      var job = wiz.job;
+      return [
+        h('p', { class: 'title', text: 'Import finished' }),
+        h('div', { class: 'card msg', style: 'margin:.5rem 0 0' },
+          h('strong', { text: 'Imported from grocy at ' + job.summary.url + '.' }),
+          countsList(job.summary.counts), notesList(job.notes)),
+        h('div', { class: 'actions' }, button('Done', action(async function () {
+          closeWizard();
+          await load();
+          flash('Imported from grocy. Everything on this page is now grocy\u2019s data.');
+        }), ' '))
+      ];
+    },
+
+    failed: function () {
+      var job = wiz.job;
+      return [
+        h('p', { class: 'title', text: 'The import didn\u2019t happen' }),
+        h('div', { class: 'card err', style: 'margin:.5rem 0 0', text: job.error + ' basil-server is unchanged.' }),
+        notesList(job.notes),
+        h('div', { class: 'actions' }, button('Try again', function () { setStep('key'); }, ' '),
+          button('Cancel', closeWizard))
+      ];
+    }
+  };
 
   async function pollGrocyImport() {
     var job = await api('GET', 'admin/grocy-import');
-    showGrocyJob(job);
+    wiz.job = job;
     if (job.state === 'running') {
+      if (wiz.step !== 'running') setStep('running'); else renderWizard();
       grocyPoll = setTimeout(function () { pollGrocyImport().catch(function (err) { flash(err.message, true); }); }, 1000);
-    } else if (grocyPoll !== null) {
-      grocyPoll = null;
-      // Users, keys and everything else just changed
-      if (job.state === 'done') {
-        flash('Imported from grocy. Everything below is now grocy\u2019s data.');
-        await load();
-      }
+      return;
     }
+    grocyPoll = null;
+    setStep(job.state === 'done' ? 'done' : job.state === 'failed' ? 'failed' : 'start');
   }
 
+  // On page load: pick up an import that's still going; otherwise show the start
   async function loadGrocyImport() {
     if (grocyPoll !== null) return;
     var job = await api('GET', 'admin/grocy-import');
-    showGrocyJob(job);
     if (job.state === 'running') { grocyPoll = 0; await pollGrocyImport(); }
+    else if (wiz.step === 'start') renderWizard();
   }
-
-  $('grocy-form').addEventListener('submit', action(async function (e) {
-    var body = formData(e.target);
-    $('grocy-progress').hidden = true;
-    var preview = $('grocy-preview');
-    preview.hidden = true;
-    var info = await api('POST', 'admin/grocy-import/check', body);
-    var go = h('button', { text: 'Import, replacing basil-server\u2019s data' });
-    go.addEventListener('click', action(async function () {
-      if (!confirm('Replace everything in basil-server with the data from grocy at ' + info.url + '?\n\n' +
-        'What basil-server has now is saved to a backup in its data folder first.')) return;
-      var job = await api('POST', 'admin/grocy-import', body);
-      preview.hidden = true;
-      e.target.api_key.value = '';
-      grocyPoll = 0;
-      showGrocyJob(job);
-      await pollGrocyImport();
-    }));
-    var cancel = h('button', { class: 'secondary', type: 'button', text: 'Cancel' });
-    cancel.addEventListener('click', function () { preview.hidden = true; });
-    fill(preview, 
-      h('div', { style: 'margin-top:1rem' }, h('strong', { text: 'grocy ' + info.grocy_version + ' at ' + info.url }),
-        h('div', { class: 'meta', text: 'Using ' + info.user + '\u2019s key. This would be copied:' })),
-      countsList(info.counts), notesList(info.warnings, 'warn'),
-      h('div', { class: 'row', style: 'margin-top:.75rem' }, go, cancel));
-    preview.hidden = false;
-  }));
 
   // --------------------------------------------------------------- events
 

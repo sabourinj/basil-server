@@ -59,8 +59,16 @@ To bring your data over from the grocy app, use **Import from Grocy** on the adm
 ## Import from Grocy
 
 The admin page's **Import from Grocy** card copies everything from a running grocy server, over grocy's API.
-Enter grocy's address and an API key that belongs to a grocy admin, then press **Check**. It shows grocy's version
-and how much it holds; nothing has changed yet. **Import, replacing basil-server's data** then copies:
+**Start an import** opens a short wizard that hides the rest of the page until you finish or cancel:
+
+1. **Where is grocy?** grocy's address as basil-server reaches it. Under Home Assistant it's filled in with
+   `http://a0d7b954-grocy`.
+2. **An API key from grocy.** It has to belong to a grocy admin. **Check** connects to grocy; nothing changes yet.
+3. **Check what will be imported.** grocy's version, how much it holds, and what the import does. Tick
+   **Replace basil-server's data with grocy's** to enable **Import**.
+
+Then a progress bar runs to the result. You can close the page meanwhile: the import carries on, and the page
+picks it up again when you come back. The import copies:
 
 * every table: products, barcodes, units and conversions, locations, stock and its history, shopping lists,
   recipes, the meal plan, tasks, equipment, chores, batteries, custom fields and custom entities. grocy's ids are

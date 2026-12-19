@@ -1,0 +1,48 @@
+# Changelog
+
+## 0.1.7
+
+- **Import from Grocy is now a step-by-step wizard.** Press **Start an import**, then give grocy's address (filled
+  in for you under Home Assistant) and an API key, and review what will be copied before anything changes. The
+  rest of the admin page is hidden until you finish or cancel.
+- A checkbox on the review step replaces the browser's confirm dialog: tick **Replace basil-server's data with
+  grocy's** to enable **Import**.
+- You can close the page while an import runs: it carries on, and the page picks it up again when you come back.
+
+## 0.1.6
+
+- `/objects/userobjects` includes each row's custom-entity values in `userfields` (every field of its entity, null
+  where unset), so a client can load a whole custom entity in one request.
+
+## 0.1.5
+
+- **Chores.** `/chores` shows what's due and whose turn it is. Track, skip and undo executions, and recalculate
+  assignments. Chores are now turned on for clients. Still to come: chore labels and merging chores.
+
+## 0.1.4
+
+- Switch from Grocy is now called **Import from Grocy**.
+- The import's tests cover custom entities: their rows, field values and pictures.
+
+## 0.1.3
+
+- The import's result is readable: labels and notes in the green and red boxes were light grey and hard to see.
+- The import's preview no longer shows a stray "null" when grocy has no warnings.
+
+## 0.1.2
+
+- **Switch from Grocy** on the admin page: enter a grocy server's address and an admin API key, check what it
+  holds, then copy everything over grocy's API, including custom field values, pictures, files and users.
+  basil-server's data is saved to `data/backups/` first, its API keys keep working, and passwords carry over
+  for users with the same name.
+
+## 0.1.1
+
+- **Public address.** Admins can set the address Basil reaches this server from (such as a Cloudflare hostname).
+  QR codes use it, and each QR code can switch to the local address instead.
+
+## 0.1.0
+
+- First release: a grocy-compatible API server for Basil, with an admin page to get the initial API key, create
+  and revoke keys with QR codes the Basil app scans, and manage users. Runs on its own, in Docker or as a Home
+  Assistant app, with optional HTTPS.
