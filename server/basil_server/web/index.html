@@ -73,6 +73,8 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
 .notes li + li { margin-top:.25rem; }
 .notes.warn { color:#FFCC80; }
 #grocy-card .meta { color:#D3D3D3; font-size:14px; }
+/* Inside a light box (done, failed) the grey labels and notes for dark cards would vanish */
+.msg dt, .err dt, .msg .notes, .err .notes, .msg .meta, .err .meta { color:#5D3A50; }
 [hidden] { display:none !important; }
 </style>
 </head>
@@ -456,6 +458,11 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
     ['userfield_values', 'Custom field values'], ['files', 'Pictures and files']];
   var grocyPoll = null;
 
+  // replaceChildren, skipping parts that came back empty (it would print them as "null")
+  function fill(el) {
+    el.replaceChildren.apply(el, Array.prototype.slice.call(arguments, 1).filter(function (c) { return c != null; }));
+  }
+
   function countsList(counts) {
     var dl = h('dl', { style: 'margin:.5rem 0' });
     GROCY_COUNTS.forEach(function (c) {
@@ -479,16 +486,15 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
     if (job.state === 'running') {
       var pct = job.total ? Math.round(100 * job.done / job.total) : 0;
       var bar = h('div', { class: 'bar' }, h('span', { style: 'width:' + pct + '%' }));
-      box.replaceChildren(h('strong', { text: 'Switching from grocy…' }), bar,
+      fill(box, h('strong', { text: 'Switching from grocy…' }), bar,
         h('div', { class: 'meta', text: job.step + (job.total ? ' (' + job.done + ' of ' + job.total + ')' : '') }),
         h('p', { class: 'hint', text: 'Keep using basil-server meanwhile if you like; changes made now are replaced when it finishes.' }));
     } else if (job.state === 'done') {
-      box.replaceChildren(h('div', { class: 'card msg', style: 'margin:.75rem 0 0' },
+      fill(box, h('div', { class: 'card msg', style: 'margin:.75rem 0 0' },
         h('strong', { text: 'Switched from grocy at ' + job.summary.url + '.' }),
         countsList(job.summary.counts), notesList(job.notes)));
-      box.querySelectorAll('.notes').forEach(function (n) { n.style.color = '#422939'; });
     } else {
-      box.replaceChildren(h('div', { class: 'card err', style: 'margin:.75rem 0 0', text:
+      fill(box, h('div', { class: 'card err', style: 'margin:.75rem 0 0', text:
         "The switch didn't happen: " + job.error + ' basil-server is unchanged.' }), notesList(job.notes));
     }
   }
@@ -534,7 +540,7 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
     }));
     var cancel = h('button', { class: 'secondary', type: 'button', text: 'Cancel' });
     cancel.addEventListener('click', function () { preview.hidden = true; });
-    preview.replaceChildren(
+    fill(preview, 
       h('div', { style: 'margin-top:1rem' }, h('strong', { text: 'grocy ' + info.grocy_version + ' at ' + info.url }),
         h('div', { class: 'meta', text: 'Using ' + info.user + '\u2019s key. This would be copied:' })),
       countsList(info.counts), notesList(info.warnings, 'warn'),
