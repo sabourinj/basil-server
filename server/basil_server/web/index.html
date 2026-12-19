@@ -104,6 +104,20 @@ h3.sub { font-size:.85rem; font-weight:600; color:#D3D3D3; margin:1rem 0 .4rem; 
 dl.counts { grid-template-columns:repeat(auto-fill, 11rem 4.5rem); }
 dl.counts dd { font-variant-numeric:tabular-nums; }
 #db-summary .meta { color:#D3D3D3; font-size:14px; }
+/* Collapsible cards: the title is the header; a chevron says open or closed */
+details.fold > summary { display:flex; align-items:center; gap:.6rem; cursor:pointer; list-style:none;
+  margin:-1rem -1.25rem; padding:1rem 1.25rem; border-radius:12px; user-select:none; }
+details.fold > summary::-webkit-details-marker { display:none; }
+details.fold > summary h2 { margin:0; }
+details.fold > summary .sum { color:#D3D3D3; font-size:14px; flex:1; text-align:right; white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis; }
+details.fold > summary::after { content:''; flex:none; width:.5rem; height:.5rem; margin:0 .2rem 0 .1rem;
+  border-right:2px solid #D3D3D3; border-bottom:2px solid #D3D3D3; transform:translateY(-25%) rotate(45deg);
+  transition:transform .15s; }
+details.fold[open] > summary::after { transform:translateY(25%) rotate(-135deg); }
+details.fold[open] > summary { margin-bottom:-.25rem; }
+details.fold > summary:hover h2, details.fold > summary:focus-visible h2 { color:#fff; }
+details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset:-2px; }
 /* A line between parts of a card, like the ones between list items */
 .sep { border-top:1px solid #5D3A50; margin-top:.75rem; padding-top:.75rem; }
 [hidden] { display:none !important; }
@@ -133,7 +147,7 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
   <div class="card">
     <h2>Connect Basil</h2>
     <dl id="server"></dl>
-    <p class="hint">In the Basil app, tap Scan QR code and scan a key's QR code below. You can also type the
+    <p class="hint">In the Basil app, tap Scan QR code and scan a key's QR code (open API Keys below). You can also type the
       address and a key yourself. Any grocy client connects the same way.</p>
     <div class="sep">
       <label class="label" for="public-url">Public address</label>
@@ -147,8 +161,8 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
     </div>
   </div>
 
-  <div class="card">
-    <h2>API Keys</h2>
+  <details class="card fold" id="keys-card" data-fold="keys">
+    <summary><h2>API Keys</h2><span class="sum" id="keys-sum"></span></summary>
     <div id="keys"></div>
     <form id="key-form">
       <input name="description" placeholder="What it's for, e.g. Kitchen tablet" maxlength="100">
@@ -157,10 +171,10 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
     </form>
     <p class="hint">A key acts as its owner, with all of their permissions. Revoke a key and anything using it
       stops working at once.</p>
-  </div>
+  </details>
 
-  <div class="card" id="users-card" hidden>
-    <h2>Users</h2>
+  <details class="card fold" id="users-card" data-fold="users" hidden>
+    <summary><h2>Users</h2><span class="sum" id="users-sum"></span></summary>
     <div id="users"></div>
     <div class="row sep" id="new-user-row"><button type="button" id="new-user">New user</button></div>
     <form id="user-form" autocomplete="off" hidden>
@@ -169,23 +183,23 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
       <span class="pw"><input name="password2" type="password" placeholder="Repeat password" autocomplete="new-password" required minlength="8" aria-label="Repeat password"><button type="button" class="show" aria-label="Show password"></button></span>
       <div class="form-actions"><button>Add user</button><button type="button" class="secondary" id="user-cancel">Cancel</button></div>
     </form>
-  </div>
+  </details>
 
-  <div class="card" id="db-card" hidden>
-    <h2>Database</h2>
+  <details class="card fold" id="db-card" data-fold="db" hidden>
+    <summary><h2>Database</h2><span class="sum" id="db-sum"></span></summary>
     <dl id="db-summary"></dl>
     <h3 class="sub">Rows</h3>
     <dl id="db-tables" class="counts"></dl>
     <div class="row" style="margin-top:.75rem"><button type="button" class="small secondary" id="db-refresh">Refresh</button></div>
-  </div>
+  </details>
 
-  <div class="card" id="grocy-card" hidden>
-    <h2>Import from Grocy</h2>
+  <details class="card fold" id="grocy-card" data-fold="grocy" hidden>
+    <summary><h2>Import from Grocy</h2><span class="sum" id="grocy-sum"></span></summary>
     <div id="grocy-wizard" class="wiz"></div>
-  </div>
+  </details>
 
-  <div class="card">
-    <h2>Account</h2>
+  <details class="card fold" id="account-card" data-fold="account">
+    <summary><h2>Account</h2><span class="sum" id="account-sum"></span></summary>
     <dl><dt>Signed in as</dt><dd id="whoami"></dd></dl>
     <form id="pw-form" style="margin-top:.75rem">
       <div class="pw-line"><span class="pw"><input name="current_password" type="password" placeholder="Current password" autocomplete="current-password" required aria-label="Current password"><button type="button" class="show" aria-label="Show password"></button></span>
@@ -194,7 +208,7 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
       <span class="pw"><input name="new_password2" type="password" placeholder="Repeat new password" autocomplete="new-password" required minlength="8" aria-label="Repeat new password"><button type="button" class="show" aria-label="Show password"></button></span></div>
     </form>
     <div class="row" id="signout-row" style="margin-top:.75rem"><button class="secondary" id="signout">Sign out</button></div>
-  </div>
+  </details>
 </section>
 </main>
 
@@ -346,6 +360,39 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
     return name ? u.username + ' (' + name + ')' : u.username;
   }
 
+  // ---------------------------------------------------------------- folds
+
+  var FOLDS = 'basil-server-folds';
+
+  function savedFolds() {
+    try { return JSON.parse(localStorage.getItem(FOLDS)) || {}; } catch (e) { return {}; }
+  }
+
+  function applyFolds() {
+    var saved = savedFolds();
+    document.querySelectorAll('details.fold').forEach(function (d) {
+      d.open = saved[d.dataset.fold] === true;
+    });
+  }
+
+  document.querySelectorAll('details.fold > summary').forEach(function (summary) {
+    summary.addEventListener('click', function () {
+      var d = summary.parentNode;
+      // The click toggles the card after this handler runs
+      setTimeout(function () {
+        var saved = savedFolds();
+        saved[d.dataset.fold] = d.open;
+        localStorage.setItem(FOLDS, JSON.stringify(saved));
+      }, 0);
+    });
+  });
+
+  function openFold(id) { $(id).open = true; }
+
+  function summarize(name, text) { $(name + '-sum').textContent = text || ''; }
+
+  function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+
   // ---------------------------------------------------------------- views
 
   function showLogin() {
@@ -365,6 +412,8 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
     $('login').hidden = true;
     $('app').hidden = false;
     $('default-pw').hidden = !me.default_password;
+    if (me.default_password) openFold('account-card');
+    summarize('account', me.user.username);
     $('whoami').textContent = userLabel(me.user) + (me.is_admin ? ' · admin' : '') +
       (me.auth === 'ingress' ? ' · through Home Assistant' : '');
     // Through Home Assistant there is no session of ours to end
@@ -434,6 +483,7 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
 
   async function loadKeys(showQrFor) {
     var keys = await api('GET', 'admin/api-keys');
+    summarize('keys', plural(keys.length, 'key'));
     var list = $('keys');
     list.replaceChildren();
     openQr = {};
@@ -508,6 +558,7 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
 
   async function loadUsers() {
     var users = await api('GET', 'users?order=username');
+    summarize('users', plural(users.length, 'user'));
     $('users-card').hidden = false;
     var owner = $('key-owner');
     owner.replaceChildren();
@@ -586,6 +637,7 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
       dl.append(h('dt', { text: label }), h.apply(null, ['dd', {}].concat(Array.prototype.slice.call(arguments, 1))));
     };
     var d = m.database;
+    summarize('db', bytes(d.size));
     add('Database', bytes(d.size) + (d.free ? ' (' + bytes(d.free) + ' unused)' : ''),
       h('div', { class: 'meta', text: 'Last changed ' + d.changed }));
     var groups = Object.keys(m.storage.groups).filter(function (g) { return m.storage.groups[g].files; })
@@ -645,6 +697,7 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
     wiz.step = step;
     wiz.error = '';
     $('app').classList.toggle('wizard', step !== 'start');
+    if (step !== 'start') openFold('grocy-card');
     renderWizard();
     if (step !== 'start') {
       window.scrollTo({ top: 0 });
@@ -902,6 +955,7 @@ dl.counts dd { font-variant-numeric:tabular-nums; }
   }));
 
   localStorage.removeItem('basil-server-address');  // replaced by the public address saved on the server
+  applyFolds();
   load().catch(function (err) {
     if (me === null && !$('login').hidden) return;  // the 401 already showed the sign-in form
     flash(err.message, true);

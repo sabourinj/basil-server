@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.10
+
+- **Collapsible cards.** API Keys, Users, Database, Import from Grocy and Account fold up under their titles,
+  with a short summary in the header (how many keys and users, the database's size, who you're signed in as).
+  Connect Basil stays open. Each browser remembers which cards you opened.
+- Account opens by itself while the default password is still in use, and Import from Grocy opens while an
+  import is running.
+
 ## 0.1.9
 
 - **Change password** under Account: your current password sits next to the **Change password** button, with the
