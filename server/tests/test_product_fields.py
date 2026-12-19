@@ -24,6 +24,12 @@ def test_products_have_brand_and_flags(api, product):
 	assert api.get(f'/objects/products/{made}')['leftover'] == 1
 
 
+def run_9003_updates(con):
+	"""9003 after its ALTERs, which have already run on the test database."""
+	sql = (MIGRATIONS_DIR / '9003.sql').read_text(encoding='utf-8')
+	con.executescript(sql[sql.index('DROP TRIGGER'):])
+
+
 def test_migration_copies_the_custom_fields(config, client):
 	"""What 9003 does on a server whose apps kept these in custom fields: the values move over."""
 	con = sqlite3.connect(config.db_path)
@@ -49,9 +55,7 @@ def test_migration_copies_the_custom_fields(config, client):
 			con.execute('INSERT INTO userfield_values (field_id, object_id, value) VALUES (?, ?, ?)',
 				[field_id, str(product_id), value])
 
-		# 9003's UPDATEs (its ALTERs have already run)
-		sql = (MIGRATIONS_DIR / '9003.sql').read_text(encoding='utf-8')
-		con.executescript(sql[sql.index('UPDATE products'):])
+		run_9003_updates(con)
 		rows = {r[0]: r[1:] for r in con.execute(
 			f"SELECT id, brand, leftover, do_not_buy FROM products WHERE id IN ({','.join('?' * 4)})", ids)}
 	finally:
@@ -62,3 +66,39 @@ def test_migration_copies_the_custom_fields(config, client):
 		soda: (None, 0, 1),
 		beans: (None, 0, 0),
 	}
+
+
+def test_migration_survives_a_product_nested_two_levels(config, client):
+	"""grocy checks nesting only on UPDATE, so a database can hold Pantry > Beans > Black beans. 9003 must
+	still run, even when the middle product has a value to copy, and leave grocy's check in place."""
+	con = sqlite3.connect(config.db_path)
+	try:
+		loc = con.execute('SELECT id FROM locations LIMIT 1').fetchone()[0]
+		qu = con.execute('SELECT id FROM quantity_units LIMIT 1').fetchone()[0]
+
+		def product(name, parent=None):
+			return con.execute('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, parent_product_id) '
+				'VALUES (?, ?, ?, ?, ?)', [name, loc, qu, qu, parent]).lastrowid
+
+		top = product('Pantry')
+		middle = product('Beans', top)
+		bottom = product('Black beans', middle)
+		brand = con.execute("INSERT INTO userfields (entity, name, caption, type) VALUES ('products', 'brand', 'Brand', "
+			"'text-single-line')").lastrowid
+		flag = con.execute("INSERT INTO userfields (entity, name, caption, type) VALUES ('products', 'do_not_buy', "
+			"'Do not buy', 'checkbox')").lastrowid
+		con.execute('INSERT INTO userfield_values (field_id, object_id, value) VALUES (?, ?, ?)', [brand, str(middle), 'Goya'])
+		con.execute('INSERT INTO userfield_values (field_id, object_id, value) VALUES (?, ?, ?)', [flag, str(middle), '1'])
+		con.commit()
+
+		run_9003_updates(con)
+		assert con.execute('SELECT brand, do_not_buy FROM products WHERE id = ?', [middle]).fetchone() == ('Goya', 1)
+		assert con.execute('SELECT parent_product_id FROM products WHERE id = ?', [bottom]).fetchone() == (middle,)
+		try:
+			con.execute('UPDATE products SET name = name WHERE id = ?', [middle])
+		except sqlite3.IntegrityError as ex:
+			assert 'nesting level' in str(ex)
+		else:
+			raise AssertionError("grocy's nesting check is gone")
+	finally:
+		con.close()

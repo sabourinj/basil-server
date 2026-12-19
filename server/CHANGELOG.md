@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.14
+
+- **Fixes 0.1.13 not starting on some databases.** Its update stopped with "Unsupported product nesting level
+  detected" when a product was nested two levels deep (grocy only checks nesting when a product is saved, so
+  older data can have it), and the server then didn't start. The update now runs on such data, and touches only
+  the products that have a brand, Leftover or Do Not Buy to copy. Nothing had changed in the database: the
+  failed update was undone.
+
 ## 0.1.13
 
 - **Products have a Brand, and Leftover and Do Not Buy are part of the product.** grocy has no brand, and the
