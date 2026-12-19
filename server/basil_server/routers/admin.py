@@ -8,7 +8,9 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	GET    /api/admin/api-keys            the caller's keys (all keys for ADMIN), without the secret
 	GET    /api/admin/api-keys/{id}/key   one key's secret (own keys, or any key for ADMIN)
 	GET    /api/admin/api-keys/{id}/qr?url=http://host:9283
-	                                      grocy's key QR code (`<url>/api|<key>`, as an SVG), which Basil scans
+	                                      grocy's key QR code (`<url>/api|<key>`, as an SVG), which Basil scans;
+	                                      without url, it uses the public address
+	PUT    /api/admin/settings            {"public_url": "https://basil.example.org"} (ADMIN; "" clears it)
 	POST   /api/admin/api-keys            {"description": "...", "user_id": 2?, "expires": "..."?} -> the new key
 	DELETE /api/admin/api-keys/{id}       revoke (own keys, or any key for ADMIN)
 """
@@ -58,6 +60,17 @@ def _own_key(ctx: Ctx, key_id: int) -> dict:
 	return row
 
 
+def _clean_url(url: str | None) -> str:
+	"""A server address like https://basil.example.org or http://192.168.1.10:9283, without /api."""
+	url = (url or '').strip().rstrip('/')
+	if url.endswith('/api'):
+		url = url[:-4]
+	if not url.lower().startswith(('http://', 'https://')) or len(url) <= len('https://') or '|' in url \
+			or len(url) > 300 or any(c.isspace() for c in url):
+		raise GrocyError('The address must look like https://basil.example.org or http://192.168.1.10:9283')
+	return url
+
+
 def _public_user(user: dict) -> dict:
 	return {k: user.get(k) for k in ('id', 'username', 'first_name', 'last_name', 'display_name')}
 
@@ -104,7 +117,17 @@ def me(request: Request, ctx: Ctx = Depends(get_ctx)):
 		# Running as a Home Assistant app: other apps reach it by its container's hostname
 		'home_assistant': {'hostname': socket.gethostname()} if os.environ.get('SUPERVISOR_TOKEN') else None,
 		'lan_address': _lan_address(),
+		'public_url': ctx.config.public_url,
 	}
+
+
+@router.put('/settings', status_code=204)
+def save_settings(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	if 'public_url' in body:
+		raw = body.get('public_url')
+		ctx.config.save_server_settings({'public_url': _clean_url(raw) if (raw or '').strip() else None})
+	return Response(status_code=204)
 
 
 @router.post('/password', status_code=204)
@@ -140,13 +163,12 @@ def reveal_key(key_id: int, ctx: Ctx = Depends(get_ctx)):
 def key_qr(key_id: int, url: str = '', ctx: Ctx = Depends(get_ctx)):
 	"""The same QR code grocy's Manage API keys page shows: `<server>/api|<key>`."""
 	row = _own_key(ctx, key_id)
-	url = url.strip().rstrip('/')
-	if not url.lower().startswith(('http://', 'https://')) or '|' in url or len(url) > 300 or any(c.isspace() for c in url):
-		raise GrocyError('url must be the server address, like http://192.168.1.10:9283')
-	if not url.endswith('/api'):
-		url += '/api'
+	url = url.strip() or ctx.config.public_url
+	if not url:
+		raise GrocyError('No address given, and no public address is set')
+	url = _clean_url(url)
 	out = io.BytesIO()
-	segno.make(f"{url}|{row['api_key']}", error='m').save(out, kind='svg', scale=6, border=4,
+	segno.make(f"{url}/api|{row['api_key']}", error='m').save(out, kind='svg', scale=6, border=4,
 		dark='#000', light='#fff', xmldecl=False, svgns=True)
 	return Response(out.getvalue(), media_type='image/svg+xml', headers={'Cache-Control': 'no-store'})
 

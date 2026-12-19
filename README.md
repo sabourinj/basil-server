@@ -72,7 +72,7 @@ one for `192.168.1.35` or a `.local` name. It has two ways to check that the nam
 * **HTTP challenge.** Port 80 on the name has to be reachable from the internet while the certificate is issued
   and renewed.
 
-Once it's on, open `https://<your-domain>:9443`. The admin page's address field and QR codes switch to that
+Once it's on, open `https://<your-domain>:9443`. The admin page's local address and QR codes switch to that
 address. The Basil app and Basil Web need the name, not the IP, or the certificate won't match.
 
 ### Home Assistant
@@ -129,8 +129,8 @@ provider, such as `certbot-dns-cloudflare`, makes `certbot renew` work unattende
 ### Or a reverse proxy
 
 A proxy such as Caddy or Nginx Proxy Manager can get and renew the certificate itself and forward to
-`http://<server>:9283`. That needs no settings in basil-server. Set the admin page's address field to the proxy's
-`https://` address so the QR codes use it.
+`http://<server>:9283`. That needs no settings in basil-server. Enter the proxy's `https://` address as the admin
+page's **Public address** so the QR codes use it.
 
 **Cloudflare** works the same way:
 
@@ -173,7 +173,8 @@ Over HTTP, the routes the admin page uses. They accept an API key, or the sessio
 | `POST` | `/api/admin/password` | `{"current_password", "new_password"}`: change your own password (8+ characters) and sign out your other sessions |
 | `GET` | `/api/admin/api-keys` | Your keys (all keys for an `ADMIN`), without the secret |
 | `GET` | `/api/admin/api-keys/{id}/key` | One key's secret (your own, or any key for an `ADMIN`) |
-| `GET` | `/api/admin/api-keys/{id}/qr?url=http://host:9283` | The key as a QR code (SVG) in grocy's format, `<url>/api\|<key>`, which the Basil app scans to connect |
+| `GET` | `/api/admin/api-keys/{id}/qr?url=http://host:9283` | The key as a QR code (SVG) in grocy's format, `<url>/api\|<key>`, which the Basil app scans to connect. Without `url`, the public address |
+| `PUT` | `/api/admin/settings` | `{"public_url": "https://basil.example.org"}`: the public address QR codes use (`ADMIN` only; `""` clears it). Kept in `data/basil-settings.json` |
 | `POST` | `/api/admin/api-keys` | `{"description": "...", "user_id": 2, "expires": "2027-01-01 00:00:00"}` → the new key. Only an `ADMIN` can create keys for other users |
 | `DELETE` | `/api/admin/api-keys/{id}` | Revoke a key (your own, or any key for an `ADMIN`) |
 
@@ -202,6 +203,7 @@ GROCY_CURRENCY=EUR GROCY_DEFAULT_LOCALE=de basil-server serve
 | `BASIL_SSL_CERTFILE`, `BASIL_SSL_KEYFILE` | | Certificate chain and private key for HTTPS (`--ssl-certfile`, `--ssl-keyfile`) |
 | `BASIL_HTTPS_PORT` | `9443` | HTTPS port (`--https-port`) |
 | `BASIL_CERT_CHECK_SECONDS` | `3600` | How often to look for a renewed certificate |
+| `BASIL_PUBLIC_URL` | | Public address for QR codes, used when none is saved from the admin page |
 | `GROCY_DISABLE_AUTH` | `false` | Skip API keys and act as user 1. Only behind something that authenticates |
 | `GROCY_STOCK_BARCODE_LOOKUP_PLUGIN` | `OpenFoodFactsBarcodeLookupPlugin` | For `/stock/barcodes/external-lookup` |
 | `GROCY_FEATURE_FLAG_LABEL_PRINTER`, `GROCY_LABEL_PRINTER_WEBHOOK`, … | | The label printer webhook, as in grocy |

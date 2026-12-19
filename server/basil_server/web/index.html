@@ -48,7 +48,7 @@ form + form, .row + form, form + .row { margin-top:.75rem; }
 .warn { color:#FFCC80; }
 .hint { color:#D3D3D3; font-size:14px; margin:.75rem 0 0; }
 a { color:#fff; }
-code, .secret, #address { font-family:var(--mono); }
+code, .secret, #public-url { font-family:var(--mono); }
 code { font-size:.9em; }
 /* A key, shown: one long token, so it breaks anywhere rather than pushing the page sideways. */
 .secret { display:block; background:#32202D; padding:.6rem .75rem; border-radius:8px;
@@ -61,7 +61,9 @@ code { font-size:.9em; }
 /* Black on white with a quiet zone, whatever the page's colours: what phone cameras read best. */
 .qr img { display:block; width:min(16rem,100%); height:auto; background:#fff; border-radius:8px; }
 .qr .meta { margin-top:.35rem; word-break:break-all; }
-#address { flex:1 1 14rem; font-size:15px; }
+#public-url { flex:1 1 14rem; font-size:15px; }
+.label { display:block; color:#D3D3D3; font-size:14px; margin:0 0 .35rem; }
+button.link { background:none; color:#fff; padding:0; font-weight:600; text-decoration:underline; font-size:14px; }
 .tag { font-size:12px; background:#5D3A50; border-radius:999px; padding:.05rem .5rem;
        margin-left:.35rem; vertical-align:middle; color:#D3D3D3; }
 [hidden] { display:none !important; }
@@ -90,13 +92,14 @@ code { font-size:.9em; }
 
   <div class="card">
     <h2>Connect Basil</h2>
-    <form id="address-form">
-      <input id="address" aria-label="Address for Basil" spellcheck="false" autocomplete="off">
-      <button class="secondary" id="address-reset" type="button" title="Go back to the address this page guessed">Reset</button>
+    <label class="label" for="public-url">Public address</label>
+    <form id="public-form">
+      <input id="public-url" type="url" placeholder="https://basil.example.org" spellcheck="false" autocomplete="off">
+      <button class="secondary" id="public-save">Save</button>
     </form>
-    <p class="hint" style="margin-top:.4rem">The address the Basil app uses to reach this server, as your phone
-      sees it. It goes into the QR codes below. Change it if you reach the server another way, such as through
-      a reverse proxy.</p>
+    <p class="hint" style="margin-top:.4rem" id="public-hint">Where Basil reaches this server from anywhere, such
+      as your Cloudflare hostname. When it's set, the QR codes below use it. Leave it empty to use the local
+      address.</p>
     <dl id="server" style="margin-top:.75rem"></dl>
     <p class="hint">In the Basil app, tap Scan QR code and scan a key's QR code below. You can also type the
       address and a key yourself. Any grocy client connects the same way.</p>
@@ -142,7 +145,6 @@ code { font-size:.9em; }
   'use strict';
   // Relative URLs throughout: Home Assistant serves this page under its own ingress path.
   var TOKEN = 'basil-server-session';
-  var ADDRESS = 'basil-server-address';
   var me = null;
   var openQr = {};  // key id -> function that redraws its QR code, for the ones on screen
   var $ = function (id) { return document.getElementById(id); };
@@ -265,7 +267,7 @@ code { font-size:.9em; }
     });
   }
 
-  function guessAddress() {
+  function localAddress() {
     var https = me.https;
     if (https) {
       var port = https.port === 443 ? '' : ':' + https.port;
@@ -280,15 +282,20 @@ code { font-size:.9em; }
     return location.origin;
   }
 
-  function address() {
-    return $('address').value.trim().replace(/\/+$/, '');
+  // What the QR codes carry: the public address when one is saved, else the local one
+  function qrAddress() {
+    return me.public_url || localAddress();
   }
 
   function renderServer() {
-    $('address').value = localStorage.getItem(ADDRESS) || guessAddress();
+    $('public-url').value = me.public_url || '';
+    $('public-url').readOnly = !me.is_admin;
+    $('public-save').hidden = !me.is_admin;
+    if (!me.is_admin) $('public-hint').textContent = 'Where Basil reaches this server from anywhere. An admin sets it.';
     var dl = $('server');
     dl.replaceChildren();
     var add = function (label, value) { dl.append(h('dt', { text: label }), h('dd', {}, value)); };
+    add('Local address', h('code', { text: localAddress() }));
     if (me.home_assistant && me.home_assistant.hostname)
       add('From another app', h('code', { text: 'http://' + me.home_assistant.hostname + ':9283' }));
     if (me.https) {
@@ -329,13 +336,21 @@ code { font-size:.9em; }
       }));
       var qr = h('div', { class: 'qr', hidden: '' });
       var qrBtn = h('button', { class: 'small', text: 'QR code' });
+      var useLocal = false;  // a QR for the local address, even with a public one saved
       var drawQr = async function () {
-        var url = address();
+        var url = useLocal ? localAddress() : qrAddress();
         var res = await api('GET', 'admin/api-keys/' + k.id + '/qr?url=' + encodeURIComponent(url), undefined, true);
         var img = h('img', { alt: 'QR code for ' + (k.description || 'this key') });
         img.src = URL.createObjectURL(await res.blob());
         img.onload = function () { URL.revokeObjectURL(img.src); };
-        qr.replaceChildren(img, h('div', { class: 'meta', text: 'Scan with the Basil app. Connects to ' + url }));
+        var meta = h('div', { class: 'meta', text: 'Scan with the Basil app. Connects to ' + url + ' ' });
+        if (me.public_url) {
+          var swap = h('button', { class: 'link', type: 'button',
+            text: useLocal ? 'Use the public address' : 'Use the local address instead' });
+          swap.addEventListener('click', action(async function () { useLocal = !useLocal; await drawQr(); }));
+          meta.append(swap);
+        }
+        qr.replaceChildren(img, meta);
         qr.hidden = false;
       };
       qrBtn.addEventListener('click', action(async function () {
@@ -426,21 +441,15 @@ code { font-size:.9em; }
     await loadKeys(key.id);
   }));
 
-  $('address').addEventListener('change', function () {
-    var value = address();
-    if (value && value !== guessAddress()) localStorage.setItem(ADDRESS, value);
-    else localStorage.removeItem(ADDRESS);
+  $('public-form').addEventListener('submit', action(async function () {
+    var value = $('public-url').value.trim();
+    await api('PUT', 'admin/settings', { public_url: value });
+    me = await api('GET', 'admin/me');
+    renderServer();
     redrawQrs();
-  });
-  $('address-form').addEventListener('submit', function (e) {
-    e.preventDefault();
-    $('address').blur();  // fires change
-  });
-  $('address-reset').addEventListener('click', function () {
-    localStorage.removeItem(ADDRESS);
-    $('address').value = guessAddress();
-    redrawQrs();
-  });
+    flash(me.public_url ? 'Public address saved. QR codes now use ' + me.public_url + '.'
+      : 'Public address cleared. QR codes use the local address.');
+  }));
 
   $('user-form').addEventListener('submit', action(async function (e) {
     var body = formData(e.target);
@@ -465,6 +474,7 @@ code { font-size:.9em; }
     }
   }));
 
+  localStorage.removeItem('basil-server-address');  // replaced by the public address saved on the server
   load().catch(function (err) {
     if (me === null && !$('login').hidden) return;  // the 401 already showed the sign-in form
     flash(err.message, true);

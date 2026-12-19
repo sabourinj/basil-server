@@ -11,7 +11,7 @@ import json
 import os
 from pathlib import Path
 
-VERSION = '0.1.0'
+VERSION = '0.1.1'
 # What /api/system/info reports as grocy_version. Clients use it to check compatibility,
 # so it names the grocy release whose API this server follows.
 GROCY_API_VERSION = {'Version': '4.7.1', 'ReleaseDate': '2026-09-04'}
@@ -190,6 +190,30 @@ class Config:
 	@property
 	def https_port(self) -> int:
 		return int(os.environ.get('BASIL_HTTPS_PORT') or 9443)
+
+	# Settings changed from the admin page, kept beside the database (grocy's schema has no place for them)
+	@property
+	def server_settings_path(self) -> Path:
+		return self.data_dir / 'basil-settings.json'
+
+	def server_settings(self) -> dict:
+		try:
+			return json.loads(self.server_settings_path.read_text())
+		except (OSError, ValueError):
+			return {}
+
+	def save_server_settings(self, values: dict):
+		settings = {**self.server_settings(), **values}
+		settings = {k: v for k, v in settings.items() if v not in (None, '')}
+		self.data_dir.mkdir(parents=True, exist_ok=True)
+		tmp = self.server_settings_path.with_suffix('.tmp')
+		tmp.write_text(json.dumps(settings, indent=2) + '\n')
+		os.replace(tmp, self.server_settings_path)
+
+	@property
+	def public_url(self) -> str | None:
+		"""The address clients reach the server at from outside, e.g. through Cloudflare. QR codes use it."""
+		return self.server_settings().get('public_url') or os.environ.get('BASIL_PUBLIC_URL') or None
 
 	@property
 	def storage_path(self) -> Path:

@@ -1,5 +1,10 @@
 """The admin page and the routes behind it: sign-in, sessions, key reveal, passwords."""
 
+import io
+import json
+
+import segno
+
 from fastapi.testclient import TestClient
 
 from basil_server.app import create_app
@@ -147,3 +152,38 @@ def test_key_qr_code(client, config):
 def test_me_reports_a_lan_address(client):
 	me = session_api(client).get('/admin/me')
 	assert 'lan_address' in me
+
+
+def test_public_address_setting(client, config):
+	initial = (config.data_dir / 'initial-api-key.txt').read_text().strip()
+	api = session_api(client)
+	key_id = api.get('/admin/api-keys')[0]['id']
+	assert api.get('/admin/me')['public_url'] is None
+	# Without an address and with no public address saved, there's nothing to put in the QR code
+	api._call('GET', f'/admin/api-keys/{key_id}/qr', expect=400)
+
+	api.put('/admin/settings', {'public_url': ' https://basil.example.org/api/ '})
+	assert api.get('/admin/me')['public_url'] == 'https://basil.example.org'
+	assert json.loads((config.data_dir / 'basil-settings.json').read_text()) == {'public_url': 'https://basil.example.org'}
+
+	# The QR code falls back to it
+	qr = api._call('GET', f'/admin/api-keys/{key_id}/qr', expect=200).content
+	expected = io.BytesIO()
+	segno.make(f'https://basil.example.org/api|{initial}', error='m').save(expected, kind='svg', scale=6, border=4,
+		dark='#000', light='#fff', xmldecl=False, svgns=True)
+	assert qr == expected.getvalue()
+
+	for bad in ('basil.example.org', 'https://', 'https://a b', 'ftp://x'):
+		api.put('/admin/settings', {'public_url': bad}, expect=400)
+	assert api.get('/admin/me')['public_url'] == 'https://basil.example.org'
+
+	# Only admins change it
+	api.post('/users', {'username': 'kim', 'password': 'kimkimkim'}, expect=204)
+	kim_id = next(u['id'] for u in api.get('/users') if u['username'] == 'kim')
+	api.put(f'/users/{kim_id}/permissions', {'permissions': []})
+	kim = session_api(client, 'kim', 'kimkimkim')
+	kim.put('/admin/settings', {'public_url': 'https://evil.example'}, expect=403)
+	assert kim.get('/admin/me')['public_url'] == 'https://basil.example.org'
+
+	api.put('/admin/settings', {'public_url': ''})
+	assert api.get('/admin/me')['public_url'] is None
