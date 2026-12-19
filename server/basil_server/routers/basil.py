@@ -7,6 +7,13 @@
 	GET  /api/basil/barcode-lookup/{barcode}                      what Open Food Facts, Open Products Facts or
 	                                                              UPCitemdb know about a barcode
 	                                                              (feature "barcode_lookup"; see services/catalogs.py)
+	POST /api/basil/devices/pair                                  {"code", "hostname", "hardware_id", "version"}, no key:
+	                                                              pair a device with a code from the admin page; returns
+	                                                              its API key and config (feature "device_pairing")
+	GET  /api/basil/devices/me/config                             the calling device's settings and MQTT broker
+	POST /api/basil/devices/me/heartbeat                          {"version", "scanner_connected", "queue_depth",
+	                                                              "last_scan", "last_result", "uptime_sec"} -> config_version
+	(see services/devices.py)
 """
 
 from __future__ import annotations
@@ -18,8 +25,10 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 
 from ..context import Ctx
-from ..deps import get_ctx
-from ..services import catalogs, gemini
+from ..db import Database
+from ..deps import API_KEY_HEADER, get_ctx, json_body
+from ..errors import GrocyError
+from ..services import catalogs, devices, gemini
 
 log = logging.getLogger('basil_server')
 
@@ -34,6 +43,40 @@ async def raw_body(request: Request) -> bytes:
 
 def _error(status: int, message: str) -> JSONResponse:
 	return JSONResponse({'error_message': message}, status)
+
+
+@router.post('/devices/pair')
+def pair_device(request: Request, body: dict = Depends(json_body)):
+	# No key: the pairing code is what lets the device in
+	config = request.app.state.config
+	pending = devices.take_code(body.get('code'), request.client.host if request.client else '')
+	db = Database(config.db_path)
+	try:
+		with db.transaction():
+			device, key = devices.pair(db, pending, body)
+		return {'api_key': key, **devices.config_for(config, db, device)}
+	finally:
+		db.close()
+
+
+def _this_device(request: Request, ctx: Ctx) -> dict:
+	device = devices.device_for_key(ctx.db, request.headers.get(API_KEY_HEADER) or request.query_params.get(API_KEY_HEADER))
+	if device is None:
+		raise GrocyError("This API key doesn't belong to a paired device", 404)
+	return device
+
+
+@router.get('/devices/me/config')
+def device_config(request: Request, ctx: Ctx = Depends(get_ctx)):
+	return devices.config_for(ctx.config, ctx.db, _this_device(request, ctx))
+
+
+@router.post('/devices/me/heartbeat')
+def device_heartbeat(request: Request, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	device = _this_device(request, ctx)
+	with ctx.db.transaction():
+		devices.heartbeat(ctx.db, device, body)
+	return {'config_version': device['config_version']}
 
 
 @router.get('/barcode-lookup/{barcode}')

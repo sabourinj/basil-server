@@ -40,6 +40,7 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('barcode_lookup', catalogs.enabled(ctx.config)),
 				('product_brand', True),  # products.brand (migration 9003)
 				('product_flags', True),  # products.leftover and products.do_not_buy (migration 9003)
+				('device_pairing', True),  # /api/basil/devices (migration 9004)
 			) if on
 		]},
 	}

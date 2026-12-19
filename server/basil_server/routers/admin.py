@@ -20,6 +20,15 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	POST   /api/admin/grocy-import        {"url", "api_key"}: replace everything with grocy's data, in the background (ADMIN)
 	GET    /api/admin/grocy-import        how that's going (ADMIN)
 	GET    /api/admin/database            database and storage sizes, row counts, backups and disk space (ADMIN)
+	GET    /api/admin/mqtt                the MQTT broker Capture devices use, without its password (ADMIN)
+	PUT    /api/admin/mqtt                {"host", "port", "username", "password"?, "tls"}: set it; leave password
+	                                      out to keep it, an empty host clears everything (ADMIN)
+	POST   /api/admin/mqtt/test           connect to the broker with these settings (or the saved ones) (ADMIN)
+	GET    /api/admin/devices             paired devices, with their status (ADMIN)
+	POST   /api/admin/devices/pairing-code  {"url": "http://192.168.1.10:9283"?} -> a code good for 10 minutes,
+	                                      and its QR code (`basilpair:<url>/<code>`) for a Capture to scan (ADMIN)
+	PUT    /api/admin/devices/{id}        {"name", "user_id", "topic_prefix", "settings": {...}}, any of them (ADMIN)
+	DELETE /api/admin/devices/{id}        remove a device and revoke its key (ADMIN)
 	POST   /api/admin/api-keys            {"description": "...", "user_id": 2?, "expires": "..."?} -> the new key
 	DELETE /api/admin/api-keys/{id}       revoke (own keys, or any key for ADMIN)
 """
@@ -41,7 +50,7 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import SESSION_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import apikeys, catalogs, gemini, grocy_import, labels, sessions
+from ..services import apikeys, catalogs, devices, gemini, grocy_import, labels, mqtt, sessions
 from ..services.common import is_iso_datetime
 from ..services.users import verify_password
 
@@ -269,6 +278,70 @@ def revoke_key(key_id: int, ctx: Ctx = Depends(get_ctx)):
 		ctx.require('ADMIN')
 	with ctx.db.transaction():
 		apikeys.revoke_key(ctx.db, key_id)
+	return Response(status_code=204)
+
+
+# ------------------------------------------------------------------ MQTT broker and devices
+
+@router.get('/mqtt')
+def mqtt_settings(ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	return {'broker': mqtt.public(ctx.config)}
+
+
+@router.put('/mqtt', status_code=204)
+def save_mqtt(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	ctx.config.save_server_settings({'mqtt': mqtt.clean(body, mqtt.settings(ctx.config))})
+	with ctx.db.transaction():
+		devices.bump_all(ctx.db)  # every device gets the broker: have them refetch
+	return Response(status_code=204)
+
+
+@router.post('/mqtt/test')
+def test_mqtt(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	s = mqtt.clean(body, mqtt.settings(ctx.config)) if body.get('host') else mqtt.settings(ctx.config)
+	if s is None:
+		raise GrocyError('No broker is set')
+	mqtt.test(s)
+	return {'ok': True, 'host': s['host'], 'port': s['port']}
+
+
+@router.get('/devices')
+def list_devices(ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	return devices.list_devices(ctx.db)
+
+
+@router.post('/devices/pairing-code')
+def pairing_code(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	url = str(body.get('url') or '').strip() or ctx.config.public_url
+	if not url:
+		raise GrocyError('No address given, and no public address is set')
+	url = _clean_url(url)
+	code = devices.new_code(ctx.user_id, str(body.get('kind') or 'capture'))
+	payload = f"basilpair:{url}/{code['code']}"
+	out = io.BytesIO()
+	segno.make(payload, error='m').save(out, kind='svg', scale=6, border=4, dark='#000', light='#fff',
+		xmldecl=False, svgns=True)
+	return {**code, 'url': url, 'payload': payload, 'qr_svg': out.getvalue().decode()}
+
+
+@router.put('/devices/{device_id}')
+def update_device(device_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	with ctx.db.transaction():
+		return devices.update(ctx.db, device_id, body)
+
+
+@router.delete('/devices/{device_id}', status_code=204)
+def remove_device(device_id: int, ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	with ctx.db.transaction():
+		if not devices.remove(ctx.db, device_id):
+			raise GrocyError('Device does not exist', 404)
 	return Response(status_code=204)
 
 

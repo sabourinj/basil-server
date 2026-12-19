@@ -20,10 +20,11 @@
 body { margin:0; padding:1.5rem; font:16px/1.5 var(--font); -webkit-font-smoothing:antialiased;
        background:#5D3A50; color:#fff; }
 main { max-width:110rem; margin:0 auto; }
-h1 { margin:0 0 1rem; display:flex; align-items:center; gap:8px; font-family:var(--wordmark);
+/* As on the admin page and in the READMEs' headers: Basil, the sprig, then this page, lighter */
+h1 { margin:0 0 1rem; display:flex; align-items:center; gap:.25em; font-family:var(--wordmark);
      font-weight:700; font-size:calc(var(--logo-h) / .82); line-height:1; letter-spacing:0; }
 #browse-title .name { text-transform:none; letter-spacing:0; color:#fff; font-family:var(--mono); }
-h1 .page { font-family:var(--font); font-weight:600; font-size:1.1rem; color:#D3D3D3; margin-left:.5rem; }
+h1 .page { font-weight:300; color:#D3D3D3; }
 .sprig { height:var(--logo-h); width:auto; aspect-ratio:804 / 615; flex:none; user-select:none; }
 h2 { font-size:.95rem; font-weight:600; letter-spacing:.03em; text-transform:uppercase; color:#D3D3D3; margin:0 0 .75rem; }
 .card { background:#422939; border-radius:12px; padding:1rem 1.25rem; margin-bottom:1rem; min-width:0; }
@@ -80,7 +81,7 @@ tr:hover td { background:#422939; }
 </head>
 <body>
 <main>
-<h1>Basil<img class="sprig" src="logo.png" alt=""><span class="page">Database</span></h1>
+<h1 aria-label="Basil Database"><span>Basil</span><img class="sprig" src="logo.png" alt="" draggable="false"><span class="page">Database</span></h1>
 <div id="flash" class="card" hidden></div>
 
 <div id="denied" class="card" hidden>

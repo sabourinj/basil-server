@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.0
+
+- **Basil Capture devices pair with the server.** The admin page has a **Capture devices** card: **Add a
+  Capture** shows a QR code and an 8-character code, good once for 10 minutes. A Capture scans it with its own
+  barcode scanner (or its owner types the code on its web page) and gets its own API key, its settings and the
+  MQTT broker. Each device's settings (which user it acts as, its MQTT topic prefix, the amount per scan, the
+  shopping list, timings) are changed on the card, and it picks changes up within a minute. The card shows
+  whether each device is online, its version, its last scan and any scans waiting. **Remove** revokes its key at
+  once. The first Capture keeps today's `basil/capture` topics; later ones get `basil/<name>`. Capture's side of
+  pairing comes in a Capture update.
+- **An MQTT broker card.** The broker stays your own (Home Assistant's Mosquitto add-on, or any other): give its
+  address and a user for Basil once, here, and paired devices get them from the server. The password is never
+  shown again. **Test connection** logs in to the broker and says what went wrong, if anything.
+- **Paired devices survive an Import from Grocy,** like Basil Server's own API keys.
+- **The admin page and the database viewer have the README's header:** Basil, the leaf, then the page's name.
+- For app developers: the device routes are `/api/basil/devices/...`, listed as `device_pairing` in
+  `server.features`. The new table is `basil_devices` (migration 9004).
+
 ## 0.1.17
 
 - **The add-on's API key option and `BASIL_API_KEY` are gone.** Basil Server creates a key on its first start

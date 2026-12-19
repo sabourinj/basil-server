@@ -22,9 +22,10 @@
 body { margin:0; padding:1.5rem; font:16px/1.5 var(--font); -webkit-font-smoothing:antialiased;
        background:#5D3A50; color:#fff; }
 main { max-width:40rem; margin:0 auto; }
-/* The name leads, the sprig follows, as the mark was drawn */
-h1 { margin:0 0 1rem; display:flex; align-items:center; gap:8px; font-family:var(--wordmark);
+/* As in the READMEs' headers: Basil, the sprig, then what this part of Basil is, lighter */
+h1 { margin:0 0 1rem; display:flex; align-items:center; gap:.25em; font-family:var(--wordmark);
      font-weight:700; font-size:calc(var(--logo-h) / .82); line-height:1; letter-spacing:0; }
+h1 .module { font-weight:300; color:#D3D3D3; }
 .sprig { height:var(--logo-h); width:auto; aspect-ratio:804 / 615; flex:none; user-select:none; }
 /* A card's own title: smaller and quieter than the page's. */
 h2 { font-size:.95rem; font-weight:600; letter-spacing:.03em;
@@ -102,6 +103,11 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
 .pair .pw { flex-basis:11rem; }
 .form-actions { display:flex; gap:.5rem; flex-wrap:wrap; flex-basis:100%; }
 .item form { margin-top:.5rem; }
+#devices { margin-top:.75rem; }
+form.dev { display:grid; grid-template-columns:repeat(auto-fill, minmax(13rem, 1fr)); gap:.6rem 1rem; align-items:end; }
+form.dev .field { display:flex; flex-direction:column; gap:.3rem; font-size:14px; color:#D3D3D3; }
+form.dev .field input, form.dev .field select { flex:none; width:100%; box-sizing:border-box; }
+form.dev .check, form.dev .form-actions { grid-column:1 / -1; }
 /* Database */
 h3.sub { font-size:.85rem; font-weight:600; color:#D3D3D3; margin:1rem 0 .4rem; }
 dl.counts { grid-template-columns:repeat(auto-fill, 11rem 4.5rem); }
@@ -129,7 +135,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 </head>
 <body>
 <main>
-<h1 aria-label="Basil Server">Basil Server<img src="logo.png" class="sprig" alt="" draggable="false"></h1>
+<h1 aria-label="Basil Server"><span>Basil</span><img src="logo.png" class="sprig" alt="" draggable="false"><span class="module">Server</span></h1>
 <div id="flash" class="card" hidden></div>
 
 <!-- Signed out -->
@@ -213,6 +219,35 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     <div class="row"><button type="button" class="small secondary" id="printer-addon" hidden>Use the Brother QL add-on</button>
       <button type="button" class="small secondary" id="printer-test">Print a test label</button></div>
     <p class="hint" id="printer-status"></p>
+  </details>
+
+  <details class="card fold" id="mqtt-card" data-fold="mqtt" hidden>
+    <summary><h2>MQTT broker</h2><span class="sum" id="mqtt-sum"></span></summary>
+    <p class="hint" style="margin-top:0">Basil Capture's scanners and their screens talk over MQTT, through a broker you
+      run yourself, such as Home Assistant's Mosquitto add-on. Give its address on your home network and a user for
+      Basil. Paired Capture devices get these from this server, so you only enter them here.</p>
+    <form id="mqtt-form" autocomplete="off">
+      <input id="mqtt-host" placeholder="Broker address, e.g. 192.168.1.10" spellcheck="false" aria-label="Broker address">
+      <input id="mqtt-port" type="number" min="1" max="65535" placeholder="1883" aria-label="Port" style="flex:0 1 6rem">
+      <input id="mqtt-user" placeholder="Username" spellcheck="false" autocomplete="off" aria-label="Username">
+      <span class="pw"><input id="mqtt-pass" type="password" placeholder="Password" autocomplete="new-password"
+        aria-label="Password"><button type="button" class="show" aria-label="Show password"></button></span>
+      <label class="check"><input type="checkbox" id="mqtt-tls"> TLS</label>
+      <div class="form-actions"><button class="secondary">Save</button>
+        <button type="button" class="secondary" id="mqtt-test">Test connection</button>
+        <button type="button" class="secondary" id="mqtt-clear" hidden>Remove</button></div>
+    </form>
+    <p class="hint" id="mqtt-status"></p>
+  </details>
+
+  <details class="card fold" id="devices-card" data-fold="devices" hidden>
+    <summary><h2>Capture devices</h2><span class="sum" id="devices-sum"></span></summary>
+    <p class="hint" style="margin-top:0">Basil Capture scanners pair with this server. Add one, then scan the pairing
+      code with its barcode scanner, or type the code on its web page (port 8088). Each device gets its own key and
+      its own MQTT topics, and you change its settings here. Remove a device and it stops working at once.</p>
+    <div id="devices"></div>
+    <div class="row sep"><button type="button" id="pair-new">Add a Capture</button></div>
+    <div id="pair-box" class="qr" hidden></div>
   </details>
 
   <details class="card fold" id="users-card" data-fold="users" hidden>
@@ -469,9 +504,11 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     showLookup(me.barcode_lookup);
     $('printer-card').hidden = !me.is_admin;
     showPrinter(me.label_printer);
+    $('mqtt-card').hidden = !me.is_admin;
+    $('devices-card').hidden = !me.is_admin;
     if (me.is_admin) await loadGemini();
     await Promise.all([loadKeys(), me.is_admin ? loadUsers() : null, me.is_admin ? loadGrocyImport() : null,
-      me.is_admin ? loadDatabase() : null]);
+      me.is_admin ? loadDatabase() : null, me.is_admin ? loadMqtt() : null, me.is_admin ? loadDevices() : null]);
   }
 
   // Where a phone reaches this server. The page's own address is wrong for that when it was opened
@@ -667,6 +704,181 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   $('printer-test').addEventListener('click', action(async function () {
     await api('POST', 'admin/label-printer/test', {});
     flash('Test label sent to the printer.');
+  }));
+
+  // ------------------------------------------------------------ MQTT broker
+
+  var broker = null;
+
+  async function loadMqtt() {
+    broker = (await api('GET', 'admin/mqtt')).broker;
+    summarize('mqtt', broker ? broker.host + ':' + broker.port : 'None');
+    $('mqtt-host').value = broker ? broker.host : '';
+    $('mqtt-port').value = broker ? broker.port : '';
+    $('mqtt-user').value = broker && broker.username || '';
+    $('mqtt-pass').value = '';
+    $('mqtt-pass').placeholder = broker && broker.password_set ? 'Password (saved; type to change)' : 'Password';
+    $('mqtt-tls').checked = !!(broker && broker.tls);
+    $('mqtt-clear').hidden = !broker;
+    $('mqtt-status').textContent = broker ? '' : 'No broker: paired devices get no MQTT settings, so they keep their own.';
+  }
+
+  // The form's values. A password left empty keeps the saved one.
+  function mqttForm() {
+    var body = { host: $('mqtt-host').value.trim(), username: $('mqtt-user').value.trim(), tls: $('mqtt-tls').checked };
+    if ($('mqtt-port').value) body.port = parseInt($('mqtt-port').value, 10);
+    if ($('mqtt-pass').value) body.password = $('mqtt-pass').value;
+    return body;
+  }
+
+  $('mqtt-form').addEventListener('submit', action(async function () {
+    var body = mqttForm();
+    if (!body.host) throw new Error('Give the broker’s address, or Remove to clear it.');
+    await api('PUT', 'admin/mqtt', body);
+    await loadMqtt();
+    flash('MQTT broker saved. Paired devices pick it up within a minute.');
+  }));
+
+  $('mqtt-test').addEventListener('click', action(async function () {
+    var body = mqttForm();
+    $('mqtt-status').textContent = 'Connecting…';
+    try {
+      var r = await api('POST', 'admin/mqtt/test', body.host ? body : {});
+      $('mqtt-status').textContent = 'Connected to ' + r.host + ':' + r.port + '.';
+    } catch (e) {
+      $('mqtt-status').textContent = e.message;
+    }
+  }));
+
+  $('mqtt-clear').addEventListener('click', action(async function () {
+    if (!confirm('Remove the MQTT broker? Paired devices lose their MQTT settings.')) return;
+    await api('PUT', 'admin/mqtt', { host: '' });
+    await loadMqtt();
+    flash('MQTT broker removed.');
+  }));
+
+  // ------------------------------------------------------------ Capture devices
+
+  var pairWatch = null;
+
+  function ago(value) {
+    if (!value) return 'never';
+    var s = (Date.now() - new Date(value.replace(' ', 'T')).getTime()) / 1000;
+    if (s < 90) return 'just now';
+    if (s < 3600) return Math.round(s / 60) + ' min ago';
+    return when(value);
+  }
+
+  async function loadDevices() {
+    var results = await Promise.all([api('GET', 'admin/devices'), api('GET', 'users?order=username')]);
+    var devices = results[0], users = results[1];
+    var online = devices.filter(function (d) { return d.online; }).length;
+    summarize('devices', devices.length ? plural(devices.length, 'device') + ' · ' + online + ' online' : 'None');
+    var list = $('devices');
+    list.replaceChildren();
+    if (!devices.length) list.append(h('p', { class: 'hint', style: 'margin:0', text: 'No devices yet.' }));
+    devices.forEach(function (d) { list.append(deviceItem(d, users)); });
+    return devices;
+  }
+
+  function deviceItem(d, users) {
+    var st = d.status || {};
+    var bits = ['topics ' + d.topic_prefix + '/…', 'acts as ' + (d.username || 'user ' + d.user_id),
+      d.version ? 'version ' + d.version : null, 'seen ' + ago(d.last_seen)];
+    if (st.scanner_connected === false) bits.push('scanner unplugged');
+    if (st.queue_depth) bits.push(plural(st.queue_depth, 'scan') + ' waiting');
+    if (st.last_scan) bits.push('last scan ' + ago(st.last_scan) + (st.last_result ? ' (' + st.last_result + ')' : ''));
+
+    var form = h('form', { class: 'dev', hidden: '', autocomplete: 'off' });
+    var field = function (label, input) { return h('label', { class: 'field' }, label, input); };
+    var name = h('input', { value: d.name, maxlength: '100', 'aria-label': 'Name' });
+    var prefix = h('input', { value: d.topic_prefix, spellcheck: 'false', 'aria-label': 'MQTT topic prefix' });
+    var user = h('select', { 'aria-label': 'Acts as' });
+    users.forEach(function (u) {
+      var o = h('option', { value: u.id, text: userLabel(u) });
+      if (u.id === d.user_id) o.selected = true;
+      user.append(o);
+    });
+    var s = d.settings;
+    var num = function (key, step) { return h('input', { type: 'number', min: step, step: step, value: s[key], 'data-key': key }); };
+    var consume = num('consume_amount', 'any'), list = num('shopping_list_id', '1'),
+      listAmount = num('shopping_list_amount', 'any'), result = num('result_display_sec', 'any'),
+      timeout = num('consume_timeout_sec', 'any');
+    var spoil = h('input', { type: 'checkbox' });
+    spoil.checked = !!s.spoil_on_consume;
+    form.append(
+      field('Name', name), field('Acts as', user), field('MQTT topic prefix', prefix),
+      field('Amount per scan', consume), field('Shopping list id', list), field('Amount added to the list', listAmount),
+      field('Result screen seconds', result), field('Seconds to wait for the server', timeout),
+      h('label', { class: 'check' }, spoil, ' Mark consumed items as spoiled'),
+      h('div', { class: 'form-actions' }, h('button', { text: 'Save' }),
+        h('button', { type: 'button', class: 'secondary', text: 'Cancel', onclick: function () { form.hidden = true; } })));
+    form.addEventListener('submit', action(async function () {
+      var settings = { spoil_on_consume: spoil.checked };
+      [consume, listAmount, result, timeout].forEach(function (i) { settings[i.dataset.key] = parseFloat(i.value); });
+      settings.shopping_list_id = parseInt(list.value, 10);
+      await api('PUT', 'admin/devices/' + d.id, { name: name.value.trim(), user_id: parseInt(user.value, 10),
+        topic_prefix: prefix.value.trim(), settings: settings });
+      flash('Saved. ' + d.name + ' picks it up within a minute.');
+      await loadDevices();
+    }));
+
+    // Its Indicator finds it by the topic prefix, compiled into the firmware
+    var display = h('div', { hidden: '' },
+      h('p', { class: 'hint', text: 'In this device’s Indicator config (ESPHome), then install it:' }),
+      h('code', { class: 'secret', text: 'substitutions:\n  topic_prefix: ' + d.topic_prefix }));
+    display.querySelector('code').style.whiteSpace = 'pre';
+
+    return h('div', { class: 'item' },
+      h('div', {}, h('strong', { text: d.name }), h('span', { class: 'tag', text: d.online ? 'online' : 'offline' })),
+      h('div', { class: 'meta', text: bits.filter(Boolean).join(' · ') }),
+      form, display,
+      h('div', { class: 'row' },
+        h('button', { class: 'small', text: 'Settings', onclick: function () { form.hidden = !form.hidden; } }),
+        h('button', { class: 'small secondary', text: 'Display', onclick: function () { display.hidden = !display.hidden; } }),
+        h('button', { class: 'small secondary', text: 'Remove', onclick: action(async function () {
+          if (!confirm('Remove "' + d.name + '"? It stops working until it pairs again.')) return;
+          await api('DELETE', 'admin/devices/' + d.id);
+          flash(d.name + ' removed.');
+          await loadDevices();
+        }) })));
+  }
+
+  function stopPairWatch() {
+    if (pairWatch) clearInterval(pairWatch);
+    pairWatch = null;
+  }
+
+  $('pair-new').addEventListener('click', action(async function () {
+    // The Pi is on the home network, so the local address comes first
+    var url = localAddress() || me.public_url;
+    if (!url) throw new Error('Open this page on your home network, or save a public address: the code needs an address the device can reach.');
+    var code = await api('POST', 'admin/devices/pairing-code', { url: url });
+    var img = h('img', { alt: 'Pairing code' });
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(code.qr_svg);
+    var box = $('pair-box');
+    box.replaceChildren(img,
+      h('div', { class: 'meta', text: 'Scan this with the Capture’s barcode scanner, or type ' }),
+      h('code', { class: 'secret', text: code.code.slice(0, 4) + '-' + code.code.slice(4) }),
+      h('div', { class: 'meta', text: 'on its web page. Good for 10 minutes, once. The device connects to ' + code.url + '.' }));
+    box.hidden = false;
+    stopPairWatch();
+    var before = (await api('GET', 'admin/devices')).length, until = Date.now() + code.expires_in * 1000;
+    pairWatch = setInterval(async function () {
+      if (Date.now() > until || $('app').hidden) {
+        stopPairWatch();
+        box.hidden = true;
+        return;
+      }
+      try {
+        var devices = await loadDevices();
+        if (devices.length > before) {
+          stopPairWatch();
+          box.hidden = true;
+          flash(devices[devices.length - 1].name + ' is paired.');
+        }
+      } catch (e) { stopPairWatch(); }
+    }, 4000);
   }));
 
   // ------------------------------------------------------------ gemini

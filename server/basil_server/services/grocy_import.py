@@ -505,6 +505,10 @@ def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: 
 		if user_id is not None:
 			db.insert('sessions', {**s, 'user_id': user_id})
 	counts['api_keys'] = len(live['api_keys'])
+	# ...and its paired devices (grocy has none), whose keys were just kept with the same ids
+	for d in live.get('basil_devices', []):
+		db.insert('basil_devices', {**d, 'user_id': id_by_name.get(old_names.get(d['user_id']), importer_id)})
+	counts['devices'] = len(live.get('basil_devices', []))
 	counts['users'] = db.scalar('SELECT COUNT(*) FROM users')
 
 	for t in triggers:
@@ -533,6 +537,7 @@ def run(config, source: GrocySource, importer: dict, job: Job | None = None) -> 
 				'users': live_db.query('SELECT * FROM users'),
 				'api_keys': live_db.query('SELECT * FROM api_keys'),
 				'sessions': live_db.query('SELECT * FROM sessions'),
+				'basil_devices': live_db.query('SELECT * FROM basil_devices'),
 			}
 		finally:
 			live_db.close()
@@ -576,6 +581,9 @@ def run(config, source: GrocySource, importer: dict, job: Job | None = None) -> 
 	if counts.get('api_keys'):
 		notes.append("basil-server's API keys were kept, so apps already connected to it keep working. "
 			"Apps that used grocy's keys need a key from this page.")
+	if counts.get('devices'):
+		notes.append(f"basil-server's {counts['devices']} paired device{'s' if counts['devices'] != 1 else ''} "
+			"stayed paired.")
 	return {'url': source.url, 'counts': {**{t: counts.get(t, 0) for t in SUMMARY_TABLES},
 		'users': counts['users'], 'userfield_values': counts['userfield_values'], 'files': saved},
 		'backup': str(backup)}

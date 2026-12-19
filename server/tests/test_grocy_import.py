@@ -118,6 +118,10 @@ def test_import_from_grocy(grocy, client, config):
 	admin.put(f"/admin/users/{admin.get('/admin/me')['user']['id']}/ai", {'allowed': False})
 	own_key = (config.data_dir / 'initial-api-key.txt').read_text().strip()
 	body = {'url': 'http://grocy.test/', 'api_key': grocy['key']}
+	# A paired Capture (migration 9004)
+	code = admin.post('/admin/devices/pairing-code', {'url': 'http://basil.test:9283'})['code']
+	device = client.post('/api/basil/devices/pair', json={'code': code, 'hostname': 'pantry-pi'}).json()
+	admin.put(f"/admin/devices/{device['device']['id']}", {'settings': {'consume_amount': 2}}, expect=200)
 
 	info = admin.post('/admin/grocy-import/check', body)
 	assert info['url'] == 'http://grocy.test'
@@ -143,6 +147,11 @@ def test_import_from_grocy(grocy, client, config):
 
 	# ...and it works through the API: stock, custom fields, caches, pictures and files
 	api = Api(client, own_key)  # basil-server's own key still works
+	# grocy has no devices: basil-server's stay paired, with their keys and settings
+	paired = Api(client, device['api_key']).get('/basil/devices/me/config')
+	assert paired['device']['name'] == 'pantry-pi' and paired['settings']['consume_amount'] == 2
+	assert paired['user']['username'] == 'admin'
+	assert any('1 paired device stayed paired' in n for n in job['notes'])
 	milk = grocy['milk']
 	details = api.get(f'/stock/products/{milk}')
 	assert details['stock_amount'] == 7
