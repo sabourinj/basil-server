@@ -40,6 +40,9 @@ button.small { padding:.3rem .8rem; font-size:14px; }
 button:disabled { opacity:.6; cursor:default; }
 select { flex:1 1 10rem; min-width:0; background:#5D3A50; color:#fff; }
 input { padding:.6rem; border-radius:8px; border:0; flex:1 1 10rem; min-width:0; }
+.check { display:flex; align-items:center; gap:.5rem; cursor:pointer; }
+.check input { flex:none; width:1.1rem; height:1.1rem; margin:0; padding:0; accent-color:#A5D6A7; }
+.item .check { margin-top:.4rem; }
 form, .row { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
 form + form, .row + form, form + .row { margin-top:.75rem; }
 #flash { white-space:pre-wrap; }
@@ -171,6 +174,21 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     </form>
     <p class="hint">A key acts as its owner, with all of their permissions. Revoke a key and anything using it
       stops working at once.</p>
+  </details>
+
+  <details class="card fold" id="ai-card" data-fold="ai" hidden>
+    <summary><h2>Gemini</h2><span class="sum" id="ai-sum"></span></summary>
+    <p class="hint" style="margin-top:0">Basil's AI features (filling in new products, shelf life, prices, meal ideas)
+      use Google Gemini. With a key here, every Basil app with AI turned on uses it, so phones and browsers don't
+      need their own. The key stays on this server. Choose who may use it under Users.</p>
+    <form id="ai-form" autocomplete="off">
+      <span class="pw"><input id="ai-key" type="password" placeholder="Gemini API key, from aistudio.google.com"
+        autocomplete="off" spellcheck="false" aria-label="Gemini API key"><button type="button" class="show"
+        aria-label="Show key"></button></span>
+      <button class="secondary">Save</button>
+    </form>
+    <div class="row" id="ai-remove-row" hidden><button type="button" class="small secondary" id="ai-remove">Remove key</button></div>
+    <p class="hint" id="ai-status"></p>
   </details>
 
   <details class="card fold" id="users-card" data-fold="users" hidden>
@@ -421,6 +439,8 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     renderServer();
     $('grocy-card').hidden = !me.is_admin;
     $('db-card').hidden = !me.is_admin;
+    $('ai-card').hidden = !me.is_admin;
+    if (me.is_admin) await loadGemini();
     await Promise.all([loadKeys(), me.is_admin ? loadUsers() : null, me.is_admin ? loadGrocyImport() : null,
       me.is_admin ? loadDatabase() : null]);
   }
@@ -556,6 +576,43 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     });
   }
 
+  // ------------------------------------------------------------ gemini
+
+  var gemini = { configured: false, allowed_user_ids: [] };
+
+  async function loadGemini() {
+    gemini = await api('GET', 'admin/gemini');
+    summarize('ai', gemini.configured ? 'Key set' : 'No key');
+    $('ai-remove-row').hidden = gemini.source !== 'settings';
+    $('ai-key').placeholder = gemini.configured ? 'Replace the key (' + gemini.hint + ')'
+      : 'Gemini API key, from aistudio.google.com';
+    $('ai-status').textContent = !gemini.configured ? 'No key: Basil apps use their own, if they have one.'
+      : gemini.source === 'environment' ? 'The key ending ' + gemini.hint + ' comes from BASIL_GEMINI_API_KEY. ' +
+        'A key saved here takes its place.'
+      : 'The key ending ' + gemini.hint + ' is in use.';
+  }
+
+  async function saveGeminiKey(key) {
+    await api('PUT', 'admin/settings', { gemini_api_key: key });
+    $('ai-key').value = '';
+    await loadGemini();
+    await loadUsers();
+  }
+
+  $('ai-form').addEventListener('submit', action(async function () {
+    var key = $('ai-key').value.trim();
+    if (!key) return;
+    await saveGeminiKey(key);
+    hidePasswords($('ai-form'));
+    flash('Gemini key saved. Basil apps pick it up the next time they connect.');
+  }));
+
+  $('ai-remove').addEventListener('click', action(async function () {
+    if (!confirm('Remove the Gemini key? Basil apps without their own key lose their AI features.')) return;
+    await saveGeminiKey('');
+    flash('Gemini key removed.');
+  }));
+
   async function loadUsers() {
     var users = await api('GET', 'users?order=username');
     summarize('users', plural(users.length, 'user'));
@@ -599,11 +656,22 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
         flash(u.username + ' deleted.');
         await Promise.all([loadUsers(), loadKeys()]);
       }));
+      var ai = h('input', { type: 'checkbox' });
+      ai.checked = gemini.allowed_user_ids.indexOf(u.id) >= 0;
+      ai.addEventListener('change', action(async function () {
+        try {
+          await api('PUT', 'admin/users/' + u.id + '/ai', { allowed: ai.checked });
+        } catch (err) { ai.checked = !ai.checked; throw err; }
+        gemini.allowed_user_ids = ai.checked ? gemini.allowed_user_ids.concat([u.id])
+          : gemini.allowed_user_ids.filter(function (id) { return id !== u.id; });
+        flash(u.username + (ai.checked ? ' may use' : ' may no longer use') + ' the Gemini key.');
+      }));
+      var aiRow = gemini.configured ? h('label', { class: 'meta check' }, ai, 'May use the Gemini key') : null;
       list.append(h('div', { class: 'item' },
         h('div', {}, h('strong', { text: userLabel(u) }), self ? h('span', { class: 'tag', text: 'you' }) : null),
         self ? h('div', { class: 'meta', text: 'Change your own password under Account.' })
           : h('div', { class: 'row' }, reset, del),
-        pwForm));
+        aiRow, pwForm));
     });
     owner.value = String(me.user.id);
   }

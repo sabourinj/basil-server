@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.11
+
+- **Gemini for every Basil app.** Save a Gemini API key on the new **Gemini** card, and Basil for Android and
+  Basil Web use it for their AI features (new products, shelf life, prices, meal ideas) without a key of their
+  own. The key stays on this server: apps reach Gemini through it, and the page only shows the key's last four
+  characters. `BASIL_GEMINI_API_KEY` works too, for Docker.
+- **Users:** a **May use the Gemini key** checkbox for each user. Everyone may until you untick it. Import from
+  Grocy keeps the setting for users who already exist here.
+
 ## 0.1.10
 
 - **Collapsible cards.** API Keys, Users, Database, Import from Grocy and Account fold up under their titles,

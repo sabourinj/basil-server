@@ -378,16 +378,19 @@ def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: 
 
 	counts = {table: _copy_rows(db, table, data[table], notes) for table in TABLES}
 
-	# Users: grocy's ids, and basil-server's password for a name both have
+	# Users: grocy's ids, and basil-server's password and AI permission for a name both have.
+	# grocy has no ai_allowed: anyone new gets the column's default (allowed).
 	hashes = {u['username']: u['password'] for u in live['users']}
+	ai_allowed = {u['username']: u['ai_allowed'] for u in live['users'] if 'ai_allowed' in u}
 	unusable = hash_password(secrets.token_urlsafe(32))
 	no_password = []
 
 	def password(obj):
+		basil_only = {'ai_allowed': ai_allowed[obj['username']]} if obj['username'] in ai_allowed else {}
 		if obj['username'] in hashes:
-			return {'password': hashes[obj['username']]}
+			return {'password': hashes[obj['username']], **basil_only}
 		no_password.append(obj['username'])
-		return {'password': unusable}
+		return {'password': unusable, **basil_only}
 
 	_copy_rows(db, 'users', data['users'], notes, extra=password)
 	id_by_name = {u['username']: u['id'] for u in data['users']}

@@ -13,6 +13,7 @@ from ..config import GROCY_API_VERSION, VERSION
 from ..context import Ctx
 from ..deps import get_ctx
 from ..errors import GrocyError
+from ..services import gemini
 from ..spec import spec
 
 router = APIRouter()
@@ -32,7 +33,8 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 		'db_version': ctx.db.scalar('SELECT MAX(migration) FROM migrations WHERE migration < 8888'),
 		'os': f'{platform.system()} {platform.release()} {platform.version()} {platform.machine()}',
 		'client': request.headers.get('user-agent', 'unknown'),
-		'server': {'name': 'basil-server', 'version': VERSION},
+		# basil-server's own; grocy has no such object. Clients hide what `features` doesn't list.
+		'server': {'name': 'basil-server', 'version': VERSION, 'features': ['gemini'] if gemini.available(ctx) else []},
 	}
 
 

@@ -111,6 +111,7 @@ def wait_for(api, timeout=30):
 def test_import_from_grocy(grocy, client, config):
 	client.app.state.grocy_http_client = grocy['client']
 	admin = session_api(client)
+	admin.put(f"/admin/users/{admin.get('/admin/me')['user']['id']}/ai", {'allowed': False})
 	own_key = (config.data_dir / 'initial-api-key.txt').read_text().strip()
 	body = {'url': 'http://grocy.test/', 'api_key': grocy['key']}
 
@@ -165,6 +166,9 @@ def test_import_from_grocy(grocy, client, config):
 	assert client.post('/api/admin/login', json={'username': 'kim', 'password': 'kimkimkim'}).status_code == 401
 	assert admin.get('/admin/me')['user']['username'] == 'admin'  # still signed in
 	assert any('kim' in n for n in job['notes'])
+	# grocy has no ai_allowed: admin keeps basil-server's (off), kim gets the default (on)
+	users = {u['username']: u['id'] for u in api.get('/users')}
+	assert admin.get('/admin/gemini')['allowed_user_ids'] == [users['kim']]
 	assert admin.get('/user/settings/stock_due_soon_days')['value'] in (3, '3')
 
 	# The data from before is in the backup

@@ -221,11 +221,22 @@ Over HTTP, the routes the admin page uses. They accept an API key, or the sessio
 | `POST` | `/api/admin/grocy-import` | `{"url", "api_key"}`: replace everything with grocy's data, in the background (`ADMIN` only) |
 | `GET` | `/api/admin/grocy-import` | How the import is going: `state` (`running`, `done`, `failed`), `step`, `done` of `total`, `notes`, `summary` |
 | `GET` | `/api/admin/database` | `database` (size, unused space, last change, journal mode, SQLite version, migrations), `storage` (size and files per group), `tables` (row counts), `backups`, `disk` (free and total) (`ADMIN` only) |
-| `PUT` | `/api/admin/settings` | `{"public_url": "https://basil.example.org"}`: the public address QR codes use (`ADMIN` only; `""` clears it). Kept in `data/basil-settings.json` |
+| `PUT` | `/api/admin/settings` | `{"public_url": "https://basil.example.org", "gemini_api_key": "..."}`: the public address QR codes use, and the Gemini key Basil's apps share (`ADMIN` only; either can be left out, and `""` clears it). Kept in `data/basil-settings.json` |
+| `GET` | `/api/admin/gemini` | `configured`, `hint` (the key's last 4 characters, never the key), `source` (`settings` or `environment`) and `allowed_user_ids` (`ADMIN` only) |
+| `PUT` | `/api/admin/users/{id}/ai` | `{"allowed": false}`: whether that user may use the Gemini key. Everyone may until an admin says otherwise (`ADMIN` only) |
 | `POST` | `/api/admin/api-keys` | `{"description": "...", "user_id": 2, "expires": "2027-01-01 00:00:00"}` → the new key. Only an `ADMIN` can create keys for other users |
 | `DELETE` | `/api/admin/api-keys/{id}` | Revoke a key (your own, or any key for an `ADMIN`) |
 
 These routes are this server's addition. grocy does all this in its own web UI.
+
+### Gemini for Basil's apps
+
+With a Gemini key saved on the admin page (or in `BASIL_GEMINI_API_KEY`), Basil's apps use Gemini without a key of
+their own. They call `/api/basil/gemini/v1beta/...` in place of Google's
+`https://generativelanguage.googleapis.com/v1beta/...`, with their usual `GROCY-API-KEY`, and the server passes the
+request on with its key. Only listing models and `models/{model}:generateContent` are passed on. `/api/system/info`
+lists `gemini` in `server.features` when there's a key and the caller's user may use it; apps offer the server's
+Gemini only then, and a key saved in an app still comes first.
 
 Under Home Assistant, requests that arrive through ingress (from the Supervisor's proxy at `172.30.32.2`, with an
 `X-Ingress-Path` header, and only when `SUPERVISOR_TOKEN` is set) are let in as the Home Assistant user's
@@ -251,6 +262,7 @@ GROCY_CURRENCY=EUR GROCY_DEFAULT_LOCALE=de basil-server serve
 | `BASIL_HTTPS_PORT` | `9443` | HTTPS port (`--https-port`) |
 | `BASIL_CERT_CHECK_SECONDS` | `3600` | How often to look for a renewed certificate |
 | `BASIL_PUBLIC_URL` | | Public address for QR codes, used when none is saved from the admin page |
+| `BASIL_GEMINI_API_KEY` | | Gemini key for Basil's apps, used when none is saved from the admin page |
 | `GROCY_DISABLE_AUTH` | `false` | Skip API keys and act as user 1. Only behind something that authenticates |
 | `GROCY_STOCK_BARCODE_LOOKUP_PLUGIN` | `OpenFoodFactsBarcodeLookupPlugin` | For `/stock/barcodes/external-lookup` |
 | `GROCY_FEATURE_FLAG_LABEL_PRINTER`, `GROCY_LABEL_PRINTER_WEBHOOK`, … | | The label printer webhook, as in grocy |

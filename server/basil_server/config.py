@@ -11,7 +11,7 @@ import json
 import os
 from pathlib import Path
 
-VERSION = '0.1.10'
+VERSION = '0.1.11'
 # What /api/system/info reports as grocy_version. Clients use it to check compatibility,
 # so it names the grocy release whose API this server follows.
 GROCY_API_VERSION = {'Version': '4.7.1', 'ReleaseDate': '2026-09-04'}
@@ -214,6 +214,20 @@ class Config:
 	def public_url(self) -> str | None:
 		"""The address clients reach the server at from outside, e.g. through Cloudflare. QR codes use it."""
 		return self.server_settings().get('public_url') or os.environ.get('BASIL_PUBLIC_URL') or None
+
+	@property
+	def gemini_key_source(self) -> str | None:
+		"""Where the Gemini API key comes from: 'settings' (the admin page), 'environment', or None."""
+		if self.server_settings().get('gemini_api_key'):
+			return 'settings'
+		if os.environ.get('BASIL_GEMINI_API_KEY', '').strip():
+			return 'environment'
+		return None
+
+	@property
+	def gemini_api_key(self) -> str | None:
+		"""The key /api/basil/gemini adds to requests it passes on to Google. Never sent to clients."""
+		return self.server_settings().get('gemini_api_key') or os.environ.get('BASIL_GEMINI_API_KEY', '').strip() or None
 
 	@property
 	def storage_path(self) -> Path:

@@ -10,7 +10,10 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	GET    /api/admin/api-keys/{id}/qr?url=http://host:9283
 	                                      grocy's key QR code (`<url>/api|<key>`, as an SVG), which Basil scans;
 	                                      without url, it uses the public address
-	PUT    /api/admin/settings            {"public_url": "https://basil.example.org"} (ADMIN; "" clears it)
+	PUT    /api/admin/settings            {"public_url": "https://basil.example.org", "gemini_api_key": "..."}
+	                                      (ADMIN; either may be left out, and "" clears it)
+	GET    /api/admin/gemini              whether there's a Gemini key (only its end), and who may use it (ADMIN)
+	PUT    /api/admin/users/{id}/ai       {"allowed": true|false}: may this user use the Gemini key (ADMIN)
 	POST   /api/admin/grocy-import/check  {"url", "api_key"}: what an import from grocy would copy (ADMIN)
 	POST   /api/admin/grocy-import        {"url", "api_key"}: replace everything with grocy's data, in the background (ADMIN)
 	GET    /api/admin/grocy-import        how that's going (ADMIN)
@@ -36,7 +39,7 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import SESSION_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import apikeys, grocy_import, sessions
+from ..services import apikeys, gemini, grocy_import, sessions
 from ..services.common import is_iso_datetime
 from ..services.users import verify_password
 
@@ -133,6 +136,34 @@ def save_settings(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	if 'public_url' in body:
 		raw = body.get('public_url')
 		ctx.config.save_server_settings({'public_url': _clean_url(raw) if (raw or '').strip() else None})
+	if 'gemini_api_key' in body:
+		key = str(body.get('gemini_api_key') or '').strip()
+		if key and not gemini.valid_key(key):
+			raise GrocyError("That doesn't look like a Gemini API key (from aistudio.google.com)")
+		ctx.config.save_server_settings({'gemini_api_key': key or None})
+	return Response(status_code=204)
+
+
+@router.get('/gemini')
+def gemini_status(ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	return {
+		'configured': bool(ctx.config.gemini_api_key),
+		'hint': gemini.hint(ctx.config.gemini_api_key),
+		'source': ctx.config.gemini_key_source,
+		'allowed_user_ids': [r['id'] for r in ctx.db.query('SELECT id FROM users WHERE ai_allowed = 1 ORDER BY id')],
+	}
+
+
+@router.put('/users/{user_id}/ai', status_code=204)
+def set_ai_allowed(user_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	if ctx.db.get('users', user_id) is None:
+		raise GrocyError('User does not exist', 404)
+	if not isinstance(body.get('allowed'), bool):
+		raise GrocyError('allowed must be true or false')
+	with ctx.db.transaction():
+		ctx.db.execute('UPDATE users SET ai_allowed = ? WHERE id = ?', [int(body['allowed']), user_id])
 	return Response(status_code=204)
 
 
