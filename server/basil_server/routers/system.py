@@ -41,7 +41,8 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('product_brand', True),  # products.brand (migration 9003)
 				('product_flags', True),  # products.leftover and products.do_not_buy (migration 9003)
 				('device_pairing', True),  # /api/basil/devices (migration 9004)
-				('act_as', True),  # admins' BASIL-ACT-AS header; /api/admin/me says acting_by
+				('act_as', True),
+				('module_access', True),  # /api/basil/me/modules; levels set on the admin page's Users card  # admins' BASIL-ACT-AS header; /api/admin/me says acting_by
 			) if on
 		]},
 	}

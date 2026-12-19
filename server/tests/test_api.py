@@ -355,14 +355,14 @@ def test_user_and_settings(api):
 def test_permissions_are_enforced(api, client, product):
 	api.post('/users', {'username': 'basil', 'password': 'secret', 'first_name': 'Basil', 'last_name': None}, expect=204)
 	uid = [u for u in api.get('/users') if u['username'] == 'basil'][0]['id']
-	stock_perm = [p for p in api.get('/objects/permission_hierarchy') if p['name'] == 'STOCK_CONSUME'][0]['id']
-	api.put(f'/users/{uid}/permissions', {'permissions': [stock_perm]})
+	api.put(f'/admin/users/{uid}/modules', {'modules': {'stock': 'view'}}, expect=200)
 
 	key = api.post('/admin/api-keys', {'user_id': uid, 'description': 'Basil Web'})['api_key']
 	basil = Api(client, key)
 	assert basil.get('/user')[0]['username'] == 'basil'
-	assert basil.post(f"/stock/products/{product['id']}/add", {'amount': 1}, expect=403)['error_message'] == 'Permission missing: STOCK_PURCHASE'
-	api.post(f"/stock/products/{product['id']}/add", {'amount': 1})
+	assert basil.post(f"/stock/products/{product['id']}/add", {'amount': 1}, expect=403)['error_message'] == "You don't have access to change Stock"
+	api.put(f'/admin/users/{uid}/modules', {'modules': {'stock': 'edit'}}, expect=200)
+	basil.post(f"/stock/products/{product['id']}/add", {'amount': 1})
 	basil.post(f"/stock/products/{product['id']}/consume", {'amount': 1})
 	# Non-admins only see their own keys
 	assert [k['user_id'] for k in basil.get('/admin/api-keys')] == [uid]

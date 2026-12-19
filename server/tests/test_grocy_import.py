@@ -89,6 +89,10 @@ def grocy(tmp_path, monkeypatch):
 	api.post('/objects/userobjects', {'userentity_id': notes})
 
 	api.post('/users', {'username': 'kim', 'password': 'kimkimkim'}, expect=204)
+	# kim may only add to the shopping list (grocy's permissions; module levels in basil-server)
+	kim = [u for u in api.get('/users') if u['username'] == 'kim'][0]['id']
+	add = [p for p in api.get('/objects/permission_hierarchy') if p['name'] == 'SHOPPINGLIST_ITEMS_ADD'][0]['id']
+	api.put(f'/users/{kim}/permissions', {'permissions': [add]})
 	api.put('/user/settings/stock_due_soon_days', {'value': 3})
 	return {'client': client, 'config': config, 'key': key, 'api': api, 'milk': milk, 'pets': {'rex': rex, 'tom': tom}}
 
@@ -199,6 +203,10 @@ def test_import_from_grocy(grocy, client, config):
 	# grocy has no ai_allowed: admin keeps basil-server's (off), kim gets the default (on)
 	users = {u['username']: u['id'] for u in api.get('/users')}
 	assert admin.get('/admin/gemini')['allowed_user_ids'] == [users['kim']]
+	# grocy's permissions become module levels (migration 9006): kim uses the shopping list and sees the rest
+	kim = {m['key']: m['access'] for m in admin.get(f"/admin/users/{users['kim']}/modules")['modules']}
+	assert kim['shopping_list'] == 'edit' and kim['stock'] == 'view' and kim[f"entity:{api.get('/objects/userentities')[0]['id']}"] == 'view'
+	assert admin.get(f"/admin/users/{users['admin']}/modules")['is_admin'] is True
 	assert admin.get('/user/settings/stock_due_soon_days')['value'] in (3, '3')
 
 	# The data from before is in the backup

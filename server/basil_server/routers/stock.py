@@ -331,7 +331,8 @@ def undo_transaction(transaction_id: str, ctx: Ctx = Depends(get_ctx)):
 
 @router.get('/stock/barcodes/external-lookup/{barcode}')
 def external_lookup(barcode: str, request: Request, ctx: Ctx = Depends(get_ctx)):
-	ctx.require('MASTER_DATA_EDIT')
+	# Looking up a barcode is for adding a product from it: Edit on Stock
+	ctx.require_module('stock', 'edit')
 	add = request.query_params.get('add') in ('true', '1')
 	output = barcode_lookup.lookup(ctx, barcode)
 	if output is None or not add:

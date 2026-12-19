@@ -12,6 +12,7 @@ from .db import Database
 from .errors import GrocyError
 from .services import sessions
 from .services.apikeys import user_for_key
+from .services import module_access
 from .services.users import UsersService
 
 API_KEY_HEADER = 'GROCY-API-KEY'
@@ -52,6 +53,21 @@ def authenticate(request: Request, db: Database) -> tuple[dict | None, str]:
 	return user, 'ingress'
 
 
+def _check_module_read(ctx: Ctx, request: Request):
+	"""A grocy route that reads one module (/stock, /chores...) needs View on it. Writes are checked
+	where they happen, from grocy's action permissions (UsersService.has_permission)."""
+	if request.method not in ('GET', 'HEAD'):
+		return
+	path = request.url.path
+	if path.startswith('/api/'):
+		path = path[len('/api'):]
+	for prefix, module in module_access.READ_PATHS:
+		if path == prefix or path.startswith(prefix + '/'):
+			if module:
+				ctx.require_module(module, 'view')
+			return
+
+
 def get_ctx(request: Request):
 	config = request.app.state.config
 	db = Database(config.db_path)
@@ -68,7 +84,9 @@ def get_ctx(request: Request):
 			if target is None:
 				raise GrocyError('The user to act as does not exist', 400)
 			acting_by, user = user, target
-		yield Ctx(db=db, config=config, user=user, auth=method, acting_by=acting_by)
+		ctx = Ctx(db=db, config=config, user=user, auth=method, acting_by=acting_by)
+		_check_module_read(ctx, request)
+		yield ctx
 	finally:
 		db.close()
 

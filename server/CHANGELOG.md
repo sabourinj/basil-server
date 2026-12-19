@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0
+
+- **Per-user access for each module.** On the **Users** card, **Access** opens a user's grid: None, View, Edit or
+  Manage for Stock, the shopping list, recipes, the meal plan, chores, tasks, batteries, equipment and the calendar,
+  and for each custom entity on its own. None hides it, View can't change it, Edit is day-to-day use, and Manage
+  also sets it up: products and locations, the shopping lists, chore definitions, a custom entity's fields. The
+  apps follow it as they update.
+- **Admins** are set with a checkbox on the same grid. You can't take away your own admin, and there is always at
+  least one.
+- **New users are no longer admins.** They start with Edit everywhere. (grocy made every new user an admin.)
+- A refused action says what's missing, such as "You don't have access to change Stock".
+- Migration 9006 gives existing users the levels closest to their grocy permissions: Edit where they could act in
+  a module, Manage where they could also edit master data, View elsewhere. Admins stay admins. Import from Grocy
+  does the same.
+
 ## 0.3.1
 
 - **Basil Bulk panels pair with the server**, like Capture devices. Tap **Add a device** on the admin page, then type

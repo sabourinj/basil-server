@@ -16,6 +16,11 @@
 	                                                              "last_scan", "last_result", "uptime_sec", "item_count",
 	                                                              "sync_age_sec"} -> config_version
 	(see services/devices.py)
+	GET  /api/basil/me/modules                                    the caller's level for each module, "none",
+	                                                              "view", "edit" or "manage", with the server's
+	                                                              feature flags applied: {"stock": "edit",
+	                                                              "entity:3": "none", ...} (feature "module_access";
+	                                                              see services/module_access.py)
 """
 
 from __future__ import annotations
@@ -30,7 +35,7 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import catalogs, devices, gemini
+from ..services import catalogs, devices, gemini, module_access
 
 log = logging.getLogger('basil_server')
 
@@ -126,3 +131,15 @@ def gemini_proxy(path: str, request: Request, body: bytes = Depends(raw_body), c
 		return JSONResponse(gemini.error(502, "The server couldn't reach Gemini.", 'UNAVAILABLE'), 502)
 	return Response(res.content, status_code=res.status_code,
 		media_type=res.headers.get('content-type', 'application/json'))
+
+
+@router.get('/me/modules')
+def my_modules(ctx: Ctx = Depends(get_ctx)):
+	"""What the caller may do in each module, for an app to show or hide it. A module the server has
+	switched off (a grocy feature flag) is "none" for everyone."""
+	flags = {m[0]: m[2] for m in module_access.MODULES}
+	out = {}
+	for key, _ in module_access.all_modules(ctx.db):
+		flag = flags.get(key)
+		out[key] = 'none' if flag and not ctx.config[flag] else ctx.users.module_level(key)
+	return out

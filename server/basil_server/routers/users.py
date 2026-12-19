@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from ..context import Ctx
 from ..deps import get_ctx, json_body
 from ..query import filtered, query_list
+from ..services import module_access
 
 router = APIRouter()
 
@@ -62,6 +63,7 @@ def add_permission(user_id: int, body: dict = Depends(json_body), ctx: Ctx = Dep
 	ctx.require('ADMIN')
 	with ctx.db.transaction():
 		ctx.db.insert('user_permissions', {'user_id': user_id, 'permission_id': body.get('permission_id')})
+		module_access.sync_from_grocy(ctx.db, user_id)
 	return Response(status_code=204)
 
 
@@ -72,6 +74,8 @@ def set_permissions(user_id: int, body: dict = Depends(json_body), ctx: Ctx = De
 		ctx.db.execute('DELETE FROM user_permissions WHERE user_id = ?', [user_id])
 		for perm_id in body.get('permissions') or []:
 			ctx.db.insert('user_permissions', {'user_id': user_id, 'permission_id': perm_id})
+		# grocy's permissions set the user's module levels, as Import from Grocy does
+		module_access.sync_from_grocy(ctx.db, user_id)
 	return Response(status_code=204)
 
 

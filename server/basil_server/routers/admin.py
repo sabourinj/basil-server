@@ -16,6 +16,10 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	POST   /api/admin/label-printer/test  prints a test label through the label printer webhook (ADMIN)
 	GET    /api/admin/gemini              whether there's a Gemini key (only its end), and who may use it (ADMIN)
 	PUT    /api/admin/users/{id}/ai       {"allowed": true|false}: may this user use the Gemini key (ADMIN)
+	GET    /api/admin/users/{id}/modules  {"is_admin", "modules": [{"key", "name", "access"}]}: a user's level for
+	                                      each module, custom entities included (ADMIN)
+	PUT    /api/admin/users/{id}/modules  {"is_admin"?: bool, "modules"?: {"stock": "view", "entity:3": "none"}}:
+	                                      make them an admin or not, and set levels (ADMIN; see services/module_access.py)
 	POST   /api/admin/grocy-import/check  {"url", "api_key"}: what an import from grocy would copy (ADMIN)
 	POST   /api/admin/grocy-import        {"url", "api_key"}: replace everything with grocy's data, in the background (ADMIN)
 	GET    /api/admin/grocy-import        how that's going (ADMIN)
@@ -50,7 +54,7 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import SESSION_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import apikeys, catalogs, devices, gemini, grocy_import, labels, mqtt, sessions
+from ..services import apikeys, catalogs, devices, gemini, grocy_import, labels, module_access, mqtt, sessions
 from ..services.common import is_iso_datetime
 from ..services.users import verify_password
 
@@ -211,6 +215,57 @@ def set_ai_allowed(user_id: int, body: dict = Depends(json_body), ctx: Ctx = Dep
 	with ctx.db.transaction():
 		ctx.db.execute('UPDATE users SET ai_allowed = ? WHERE id = ?', [int(body['allowed']), user_id])
 	return Response(status_code=204)
+
+
+def _user_modules(ctx: Ctx, user_id: int) -> dict:
+	is_admin = ctx.users.is_admin(user_id)
+	have = module_access.levels(ctx.db, user_id)
+	# Modules the server has switched off (grocy's feature flags) aren't offered
+	off = {m[0] for m in module_access.MODULES if not ctx.config[m[2]]}
+	return {
+		'is_admin': is_admin,
+		'modules': [{'key': key, 'name': name, 'access': 'manage' if is_admin else have[key]}
+			for key, name in module_access.all_modules(ctx.db) if key not in off],
+	}
+
+
+@router.get('/users/{user_id}/modules')
+def get_user_modules(user_id: int, ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	if ctx.db.get('users', user_id) is None:
+		raise GrocyError('User does not exist', 404)
+	return _user_modules(ctx, user_id)
+
+
+@router.put('/users/{user_id}/modules')
+def set_user_modules(user_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	if ctx.db.get('users', user_id) is None:
+		raise GrocyError('User does not exist', 404)
+	make_admin = body.get('is_admin')
+	if make_admin is not None and not isinstance(make_admin, bool):
+		raise GrocyError('is_admin must be true or false')
+	changes = body.get('modules') or {}
+	if not isinstance(changes, dict):
+		raise GrocyError('modules must be an object of module: level')
+	admin_id = ctx.db.scalar("SELECT id FROM permission_hierarchy WHERE name = 'ADMIN'")
+	with ctx.db.transaction():
+		if make_admin is False and ctx.users.is_admin(user_id):
+			# The signed-in admin, or the last admin, can't be the one to go
+			if user_id == (ctx.acting_by or ctx.user)['id']:
+				raise GrocyError("You can't take away your own admin")
+			others = ctx.db.scalar('''SELECT COUNT(DISTINCT user_id) FROM user_permissions_resolved
+				WHERE permission_name = 'ADMIN' AND user_id != ?''', [user_id])
+			if not others:
+				raise GrocyError('Basil Server needs at least one admin')
+			ctx.db.execute('DELETE FROM user_permissions WHERE user_id = ? AND permission_id = ?', [user_id, admin_id])
+		elif make_admin is True and not ctx.users.is_admin(user_id):
+			ctx.db.insert('user_permissions', {'user_id': user_id, 'permission_id': admin_id})
+		try:
+			module_access.set_levels(ctx.db, user_id, changes)
+		except ValueError as ex:
+			raise GrocyError(str(ex))
+	return _user_modules(ctx, user_id)
 
 
 @router.post('/password', status_code=204)

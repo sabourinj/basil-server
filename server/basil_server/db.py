@@ -204,9 +204,14 @@ def _php_migration(db: Database, number: int, config):
 	elif number == 8888:
 		if not config['FEATURE_FLAG_STOCK_LOCATION_TRACKING'] and db.scalar('SELECT COUNT(*) FROM locations WHERE id = 1') == 0:
 			db.insert('locations', {'id': 1, 'name': 'Default'})
+	elif number == 9006:
+		# Basil's own, in Python because each user's module levels come from their grocy permissions
+		from .services import module_access
+		module_access.migrate_9006(db)
 
 
-PHP_MIGRATIONS = {27, 31, 63, 144, 162, 240, 242, 8888}
+# grocy's PHP migrations, ported, and Basil's own that need Python (9006)
+PHP_MIGRATIONS = {27, 31, 63, 144, 162, 240, 242, 8888, 9006}
 DOALWAYS_MIGRATION_ID = 8888
 
 

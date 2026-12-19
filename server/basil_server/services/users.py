@@ -9,6 +9,7 @@ from argon2.exceptions import InvalidHashError, VerificationError
 
 from ..db import Database
 from ..errors import GrocyError, PermissionMissing
+from . import module_access
 
 # PHP's password_hash(PASSWORD_ARGON2ID) defaults: memory 65536 KiB, time 4, threads 1.
 # Hashes are interchangeable with grocy's in both directions.
@@ -84,15 +85,49 @@ class UsersService:
 
 	# ------------------------------------------------------------------ permissions
 
-	def has_permission(self, permission: str, user_id: int | None = None) -> bool:
-		user_id = self.user_id if user_id is None else user_id
+	def _grocy_permission(self, permission: str, user_id: int) -> bool:
 		return self.db.one(
 			'SELECT 1 FROM user_permissions_resolved WHERE user_id = ? AND permission_name = ?',
 			[user_id, permission],
 		) is not None
 
+	def is_admin(self, user_id: int | None = None) -> bool:
+		return self._grocy_permission('ADMIN', self.user_id if user_id is None else user_id)
+
+	def has_permission(self, permission: str, user_id: int | None = None) -> bool:
+		"""grocy's permission check. Admins have every permission. A module's actions (STOCK_CONSUME and
+		the rest) come from the user's module level (services/module_access.py); the rest, such as the
+		USERS ones, from grocy's permissions as before."""
+		user_id = self.user_id if user_id is None else user_id
+		if self.is_admin(user_id):
+			return True
+		need = module_access.ACTIONS.get(permission)
+		if need:
+			return module_access.at_least(self.module_level(need[0], user_id), need[1])
+		return self._grocy_permission(permission, user_id)
+
+	def module_level(self, module: str, user_id: int | None = None) -> str:
+		"""The user's level for a module: 'manage' for an admin."""
+		user_id = self.user_id if user_id is None else user_id
+		if self.is_admin(user_id):
+			return 'manage'
+		row = self.db.one('SELECT access FROM basil_module_access WHERE user_id = ? AND module = ?', [user_id, module])
+		return row['access'] if row else module_access.DEFAULT
+
+	def require_module(self, module: str, level: str):
+		if not module_access.at_least(self.module_level(module), level):
+			name = module_access.MODULE_NAMES.get(module)
+			if name is None and module.startswith('entity:'):
+				e = self.db.get('userentities', module.split(':', 1)[1])
+				name = (e.get('caption') or e.get('name')) if e else 'that custom entity'
+			doing = {'view': 'see', 'edit': 'change', 'manage': 'set up'}.get(level, 'use')
+			raise GrocyError(f"You don't have access to {doing} {name or module}", 403)
+
 	def require(self, permission: str):
 		if not self.has_permission(permission):
+			need = None if self.is_admin() else module_access.ACTIONS.get(permission)
+			if need:
+				self.require_module(*need)  # says which module, in words
 			raise PermissionMissing(permission)
 
 	# ------------------------------------------------------------------ users

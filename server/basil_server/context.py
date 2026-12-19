@@ -28,3 +28,7 @@ class Ctx:
 
 	def require(self, permission: str):
 		self.users.require(permission)
+
+	def require_module(self, module: str, level: str):
+		"""Refuses with a 403 unless the user has at least `level` on `module` (services/module_access.py)."""
+		self.users.require_module(module, level)

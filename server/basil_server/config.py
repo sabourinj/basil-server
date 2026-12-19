@@ -11,7 +11,7 @@ import json
 import os
 from pathlib import Path
 
-VERSION = '0.3.1'
+VERSION = '0.4.0'
 # What /api/system/info reports as grocy_version. Clients use it to check compatibility,
 # so it names the grocy release whose API this server follows.
 GROCY_API_VERSION = {'Version': '4.7.1', 'ReleaseDate': '2026-09-04'}
@@ -30,7 +30,9 @@ DEFAULT_SETTINGS: dict = {
 	'DISABLE_URL_REWRITING': False,
 	'ENTRY_PAGE': 'stock',
 	'DISABLE_AUTH': False,
-	'DEFAULT_PERMISSIONS': ['ADMIN'],
+	# grocy gives new users ADMIN. Basil doesn't: they start at each module's default level
+	# (services/module_access.py), and an admin makes someone an admin on the Users card.
+	'DEFAULT_PERMISSIONS': [],
 	'GROCYCODE_TYPE': '2D',
 	'LABEL_PRINTER_WEBHOOK': '',
 	'LABEL_PRINTER_RUN_SERVER': True,

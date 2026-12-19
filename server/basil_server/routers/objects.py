@@ -10,25 +10,86 @@ from ..db import quote_ident
 from ..deps import get_ctx, json_body
 from ..errors import GrocyError, NotFound
 from ..query import filtered, query_list
-from ..services import userfields
+from ..services import module_access, userfields
 from ..services.stock import StockService
 
 router = APIRouter()
 
 
-def _edit_permission(ctx: Ctx, entity: str, deleting: bool = False):
-	if entity in ('shopping_list', 'shopping_lists'):
-		ctx.require('SHOPPINGLIST_ITEMS_DELETE' if deleting else 'SHOPPINGLIST_ITEMS_ADD')
-	elif entity in ('recipes', 'recipes_pos', 'recipes_nestings'):
-		ctx.require('RECIPES')
-	elif entity == 'meal_plan':
-		ctx.require('RECIPES_MEALPLAN')
-	elif entity == 'equipment':
-		ctx.require('EQUIPMENT')
+def _entity_of_userfields(ctx: Ctx, entity: str) -> str | None:
+	"""The module whose userfields these are: 'userentity-<name>' is that custom entity's."""
+	if entity.startswith('userentity-'):
+		row = ctx.db.one('SELECT id FROM userentities WHERE name = ?', [entity[len('userentity-'):]])
+		return module_access.entity_module(row['id']) if row else None
+	known = module_access.ENTITIES.get(entity)
+	return known[0] if known else None
+
+
+def _userobject_module(ctx: Ctx, body: dict | None, object_id=None) -> str | None:
+	entity_id = (body or {}).get('userentity_id')
+	if entity_id is None and object_id is not None:
+		row = ctx.db.get('userobjects', object_id)
+		entity_id = row.get('userentity_id') if row else None
+	return module_access.entity_module(entity_id) if entity_id is not None else None
+
+
+def _read_permission(ctx: Ctx, entity: str):
+	"""None on a module hides its tables (services/module_access.py)."""
+	known = module_access.ENTITIES.get(entity)
+	if not known or known[1] is None:
+		return
+	module, level = known[0], known[1]
+	if module_access.at_least(ctx.users.module_level(module), level):
+		return
+	for other in module_access.ALSO_READABLE_FROM.get(entity, ()):
+		if module_access.at_least(ctx.users.module_level(other), level):
+			return
+	ctx.require_module(module, level)
+
+
+def _edit_permission(ctx: Ctx, entity: str, deleting: bool = False, body: dict | None = None, object_id=None):
+	known = module_access.ENTITIES.get(entity)
+	if known:
+		level = known[3] if deleting else known[2]
+		if level:
+			ctx.require_module(known[0], level)
+	elif entity == 'userobjects':
+		module = _userobject_module(ctx, body, object_id)
+		if module:
+			ctx.require_module(module, 'edit')
+		else:
+			ctx.require('ADMIN')
+	elif entity == 'userentities':
+		# A new custom entity is an admin's to make; an existing one, its managers' to change
+		if object_id is None:
+			ctx.require('ADMIN')
+		else:
+			ctx.require_module(module_access.entity_module(object_id), 'manage')
+	elif entity == 'userfields':
+		target = (body or {}).get('entity')
+		if target is None and object_id is not None:
+			row = ctx.db.get('userfields', object_id)
+			target = row.get('entity') if row else None
+		module = _entity_of_userfields(ctx, target) if target else None
+		if module:
+			ctx.require_module(module, 'manage')
+		else:
+			ctx.require('ADMIN')
 	elif entity == 'api_keys' and deleting:
 		pass  # Checked against the key's owner below
 	else:
 		ctx.require('MASTER_DATA_EDIT')
+
+
+def _visible_userobjects(ctx: Ctx, rows: list[dict]) -> list[dict]:
+	if ctx.users.is_admin():
+		return rows
+	seen = {}
+	def ok(entity_id):
+		if entity_id not in seen:
+			seen[entity_id] = module_access.at_least(ctx.users.module_level(module_access.entity_module(entity_id)), 'view')
+		return seen[entity_id]
+	return [r for r in rows if ok(r.get('userentity_id'))]
 
 
 def _userfield_ref(entity: str) -> str:
@@ -45,9 +106,13 @@ def get_objects(entity: str, request: Request, ctx: Ctx = Depends(get_ctx)):
 	if entity not in spec.exposed_entities() or entity in spec.no_listing():
 		raise GrocyError('Entity does not exist or is not exposed')
 
+	_read_permission(ctx, entity)
 	rows = filtered(ctx.db, entity, query_list(request.query_params))
+	if entity == 'userentities' and not ctx.users.is_admin():
+		rows = [r for r in rows if module_access.at_least(ctx.users.module_level(module_access.entity_module(r['id'])), 'view')]
 
 	if entity == 'userobjects':
+		rows = _visible_userobjects(ctx, rows)
 		# A custom entity's values live under userentity-<name>; send them along so a client gets a whole
 		# custom entity in one request instead of one /userfields request per row.
 		userfields.attach_to_userobjects(ctx.db, rows)
@@ -67,10 +132,14 @@ def get_objects(entity: str, request: Request, ctx: Ctx = Depends(get_ctx)):
 def get_object(entity: str, object_id: str, ctx: Ctx = Depends(get_ctx)):
 	if entity not in spec.exposed_entities() or entity in spec.no_listing():
 		raise GrocyError('Entity does not exist or is not exposed')
+	_read_permission(ctx, entity)
 	row = ctx.db.get(entity, object_id)
 	if row is None:
 		raise NotFound('Object not found')
+	if entity == 'userentities':
+		ctx.require_module(module_access.entity_module(row['id']), 'view')
 	if entity == 'userobjects':
+		ctx.require_module(module_access.entity_module(row.get('userentity_id')), 'view')
 		userfields.attach_to_userobjects(ctx.db, [row])
 		return row
 	values = userfields.get_values(ctx.db, entity, row.get(_userfield_ref(entity)))
@@ -80,7 +149,7 @@ def get_object(entity: str, object_id: str, ctx: Ctx = Depends(get_ctx)):
 
 @router.post('/objects/{entity}')
 def add_object(entity: str, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
-	_edit_permission(ctx, entity)
+	_edit_permission(ctx, entity, body=body)
 	if entity not in spec.exposed_entities() or entity in spec.no_edit():
 		raise GrocyError('Entity does not exist or is not exposed')
 	if entity in spec.edit_requires_admin():
@@ -93,7 +162,10 @@ def add_object(entity: str, body: dict = Depends(json_body), ctx: Ctx = Depends(
 
 @router.put('/objects/{entity}/{object_id}', status_code=204)
 def edit_object(entity: str, object_id: str, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
-	_edit_permission(ctx, entity)
+	_edit_permission(ctx, entity, object_id=object_id)
+	if entity == 'userobjects' and 'userentity_id' in body:
+		# Moving an item to another custom entity needs Edit there too
+		_edit_permission(ctx, entity, body=body)
 	if entity not in spec.exposed_entities() or entity in spec.no_edit():
 		raise GrocyError('Entity does not exist or is not exposed')
 	if entity in spec.edit_requires_admin():
@@ -108,7 +180,7 @@ def edit_object(entity: str, object_id: str, body: dict = Depends(json_body), ct
 
 @router.delete('/objects/{entity}/{object_id}', status_code=204)
 def delete_object(entity: str, object_id: str, ctx: Ctx = Depends(get_ctx)):
-	_edit_permission(ctx, entity, deleting=True)
+	_edit_permission(ctx, entity, deleting=True, object_id=object_id)
 	if entity not in spec.exposed_entities() or entity in spec.no_delete():
 		raise GrocyError('Invalid entity')
 	if entity in spec.edit_requires_admin():
@@ -125,12 +197,22 @@ def delete_object(entity: str, object_id: str, ctx: Ctx = Depends(get_ctx)):
 
 @router.get('/userfields/{entity}/{object_id}')
 def get_userfields(entity: str, object_id: str, ctx: Ctx = Depends(get_ctx)):
+	module = _entity_of_userfields(ctx, entity)
+	if module and module.startswith('entity:'):
+		ctx.require_module(module, 'view')
+	elif entity in module_access.ENTITIES:
+		_read_permission(ctx, entity)
 	return userfields.get_values(ctx.db, entity, object_id)
 
 
 @router.put('/userfields/{entity}/{object_id}', status_code=204)
 def set_userfields(entity: str, object_id: str, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
-	ctx.require('MASTER_DATA_EDIT')
+	# A custom field's value is part of the thing it's on: Edit on that module
+	module = _entity_of_userfields(ctx, entity)
+	if module:
+		ctx.require_module(module, 'edit')
+	else:
+		ctx.require('MASTER_DATA_EDIT')
 	with ctx.db.transaction():
 		userfields.set_values(ctx.db, entity, object_id, body)
 	return Response(status_code=204)

@@ -31,6 +31,7 @@ import httpx
 
 from ..db import Database, migrate, quote_ident
 from .files import VALID_NAME
+from . import module_access
 from .users import UsersService, hash_password
 
 log = logging.getLogger('basil_server')
@@ -48,7 +49,7 @@ TABLES = (
 # Emptied in the new database before the copy: the tables above, the ones filled separately,
 # and grocy's caches, which are rebuilt from the copied data at the end
 CLEARED = TABLES + (
-	'users', 'user_permissions', 'user_settings', 'userfield_values', 'api_keys', 'sessions',
+	'users', 'user_permissions', 'basil_module_access', 'user_settings', 'userfield_values', 'api_keys', 'sessions',
 	'cache__quantity_unit_conversions_resolved', 'cache__products_average_price', 'cache__products_last_purchased',
 )
 
@@ -459,6 +460,8 @@ def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: 
 	admin = db.scalar("SELECT id FROM permission_hierarchy WHERE name = 'ADMIN'")
 	if not db.one('SELECT 1 FROM user_permissions WHERE user_id = ? AND permission_id = ?', [importer_id, admin]):
 		db.insert('user_permissions', {'user_id': importer_id, 'permission_id': admin})
+	# Each user's module levels from their grocy permissions (custom entities are copied by now)
+	module_access.sync_all_from_grocy(db)
 
 	no_password = [n for n in no_password if n != importer_name]
 	if no_password:

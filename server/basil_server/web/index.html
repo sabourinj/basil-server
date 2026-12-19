@@ -68,6 +68,14 @@ code { font-size:.9em; }
 .item:first-child { border-top:0; padding-top:0; }
 .item .meta { color:#D3D3D3; font-size:14px; }
 .item .row { margin-top:.4rem; }
+/* A user's access: one row per module, its level on the right */
+.access { margin-top:.6rem; display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:.35rem 1rem;
+  align-items:center; }
+.access .head { grid-column:1 / -1; color:#D3D3D3; font-size:13px; text-transform:uppercase;
+  letter-spacing:.03em; margin-top:.5rem; }
+.access select { flex:none; padding:.35rem .8rem; font-size:14px; }
+.access select.none { color:#FFB4A9; }
+.access select.view { color:#FFD59A; }
 .qr { margin:.5rem 0; }
 /* Black on white with a quiet zone, whatever the page's colours: what phone cameras read best. */
 .qr img { display:block; width:min(16rem,100%); height:auto; background:#fff; border-radius:8px; }
@@ -1041,13 +1049,91 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
         flash(u.username + (ai.checked ? ' may use' : ' may no longer use') + ' the Gemini key.');
       }));
       var aiRow = gemini.configured ? h('label', { class: 'meta check' }, ai, 'May use the Gemini key') : null;
-      list.append(h('div', { class: 'item' },
-        h('div', {}, h('strong', { text: userLabel(u) }), self ? h('span', { class: 'tag', text: 'you' }) : null),
-        self ? h('div', { class: 'meta', text: 'Change your own password under Account.' })
-          : h('div', { class: 'row' }, reset, del),
-        aiRow, pwForm));
+      var tags = h('span', {});
+      var accessBtn = h('button', { class: 'small secondary', text: 'Access' });
+      var access = h('div', { hidden: '' });
+      var summary = h('div', { class: 'meta' });
+      var item = h('div', { class: 'item' },
+        h('div', {}, h('strong', { text: userLabel(u) }), self ? h('span', { class: 'tag', text: 'you' }) : null, tags),
+        summary,
+        self ? h('div', { class: 'row' }, accessBtn, h('span', { class: 'meta', text: 'Change your own password under Account.' }))
+          : h('div', { class: 'row' }, accessBtn, reset, del),
+        aiRow, pwForm, access);
+      accessBtn.addEventListener('click', function () {
+        access.hidden = !access.hidden;
+        accessBtn.textContent = access.hidden ? 'Access' : 'Done';
+      });
+      list.append(item);
+      loadAccess(u, self, tags, summary, access);
     });
     owner.value = String(me.user.id);
+  }
+
+
+  // ------------------------------------------------------------ user access
+
+  // Each module's level for a user: None hides it in every app, View can't change it, Edit uses it day
+  // to day, Manage also sets it up (products and locations, the lists, chore definitions, a custom
+  // entity's fields). Admins can do everything. (services/module_access.py)
+  var LEVELS = [['none', 'None'], ['view', 'View'], ['edit', 'Edit'], ['manage', 'Manage']];
+  var LEVEL_NAMES = { none: 'None', view: 'View', edit: 'Edit', manage: 'Manage' };
+
+  function accessSummary(a) {
+    if (a.is_admin) return 'Admin: can use and set up everything.';
+    var limited = a.modules.filter(function (m) { return m.access !== 'edit'; });
+    if (!limited.length) return 'Edit on everything.';
+    return limited.map(function (m) { return m.name + ': ' + LEVEL_NAMES[m.access]; }).join(' · ') +
+      '. Edit on the rest.';
+  }
+
+  async function loadAccess(u, self, tags, summary, box) {
+    var a = await api('GET', 'admin/users/' + u.id + '/modules');
+    var draw = function () {
+      tags.replaceChildren(a.is_admin ? h('span', { class: 'tag', text: 'admin' }) : '');
+      summary.textContent = accessSummary(a);
+      var admin = h('input', { type: 'checkbox' });
+      admin.checked = a.is_admin;
+      admin.disabled = self;
+      admin.addEventListener('change', action(async function () {
+        try {
+          a = await api('PUT', 'admin/users/' + u.id + '/modules', { is_admin: admin.checked });
+        } catch (err) { admin.checked = !admin.checked; throw err; }
+        flash(u.username + (a.is_admin ? ' is an admin now.' : ' is no longer an admin.'));
+        draw();
+      }));
+      var rows = [h('label', { class: 'meta check' }, admin,
+        self ? 'Admin (you can\u2019t take this away from yourself)' : 'Admin: can use and set up everything, and manage this server')];
+      if (!a.is_admin) {
+        var grid = h('div', { class: 'access' }, h('div', { class: 'head', text: 'Modules' }));
+        var entitiesHead = false;
+        a.modules.forEach(function (m) {
+          if (m.key.indexOf('entity:') === 0 && !entitiesHead) {
+            entitiesHead = true;
+            grid.append(h('div', { class: 'head', text: 'Custom entities' }));
+          }
+          var pick = h('select', { class: m.access, 'aria-label': m.name + ' access' });
+          LEVELS.forEach(function (l) { pick.append(h('option', { value: l[0], text: l[1] })); });
+          pick.value = m.access;
+          pick.addEventListener('change', action(async function () {
+            var body = { modules: {} };
+            body.modules[m.key] = pick.value;
+            try {
+              a = await api('PUT', 'admin/users/' + u.id + '/modules', body);
+            } catch (err) { pick.value = m.access; throw err; }
+            m.access = pick.value;
+            pick.className = pick.value;
+            summary.textContent = accessSummary(a);
+          }));
+          grid.append(h('span', { text: m.name }), pick);
+        });
+        rows.push(grid);
+        rows.push(h('p', { class: 'hint', text: 'None hides a module in every app. View can see it but not change it. ' +
+          'Edit uses it day to day. Manage also sets it up: products and locations, the shopping lists, chores, ' +
+          'a custom entity\u2019s fields.' }));
+      }
+      box.replaceChildren.apply(box, rows);
+    };
+    draw();
   }
 
 
