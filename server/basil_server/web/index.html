@@ -257,12 +257,13 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   </details>
 
   <details class="card fold" id="devices-card" data-fold="devices" hidden>
-    <summary><h2>Capture devices</h2><span class="sum" id="devices-sum"></span></summary>
-    <p class="hint" style="margin-top:0">Basil Capture scanners pair with this server. Add one, then scan the pairing
-      code with its barcode scanner, or type the code on its web page (port 8088). Each device gets its own key and
-      its own MQTT topics, and you change its settings here. Remove a device and it stops working at once.</p>
+    <summary><h2>Devices</h2><span class="sum" id="devices-sum"></span></summary>
+    <p class="hint" style="margin-top:0">Basil Capture scanners and Basil Bulk panels pair with this server. Add one,
+      then scan the pairing code with a Capture's barcode scanner (or type it on its web page, port 8088), or type the
+      address and code on a Bulk panel's screen. Each device gets its own key, and you change its settings here.
+      Remove a device and it stops working at once.</p>
     <div id="devices"></div>
-    <div class="row sep"><button type="button" id="pair-new">Add a Capture</button></div>
+    <div class="row sep"><button type="button" id="pair-new">Add a device</button></div>
     <div id="pair-box" class="qr" hidden></div>
   </details>
   </div>
@@ -798,7 +799,61 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     return devices;
   }
 
+  // A Bulk panel: no MQTT, no display, and its own two settings (migration 9007)
+  function bulkItem(d, users) {
+    var st = d.status || {};
+    var bits = ['Bulk panel', 'acts as ' + (d.username || 'user ' + d.user_id),
+      d.version ? 'built ' + d.version : null, 'seen ' + ago(d.last_seen)];
+    if (typeof st.item_count === 'number') bits.push(plural(st.item_count, 'item'));
+    if (typeof st.sync_age_sec === 'number' && st.sync_age_sec >= 0)
+      bits.push('synced ' + (st.sync_age_sec < 90 ? 'just now' : Math.round(st.sync_age_sec / 60) + ' min ago'));
+    if (st.last_result) bits.push(st.last_result);
+
+    var form = h('form', { class: 'dev', hidden: '', autocomplete: 'off' });
+    var field = function (label, input) { return h('label', { class: 'field' }, label, input); };
+    var name = h('input', { value: d.name, maxlength: '100', 'aria-label': 'Name' });
+    var user = h('select', { 'aria-label': 'Acts as' });
+    users.forEach(function (u) {
+      var o = h('option', { value: u.id, text: userLabel(u) });
+      if (u.id === d.user_id) o.selected = true;
+      user.append(o);
+    });
+    var s = d.settings;
+    var bulkField = h('input', { value: s.bulk_field, maxlength: '40', spellcheck: 'false', pattern: '[A-Za-z0-9_]+',
+      'aria-label': 'Bulk custom field' });
+    var list = h('input', { type: 'number', min: '1', step: '1', value: s.shopping_list_id, 'aria-label': 'Shopping list id' });
+    form.append(
+      field('Name', name), field('Acts as', user),
+      field('Custom field that marks a bulk item', bulkField), field('Shopping list id', list),
+      h('div', { class: 'form-actions' }, h('button', { text: 'Save' }),
+        h('button', { type: 'button', class: 'secondary', text: 'Cancel', onclick: function () { form.hidden = true; } })));
+    form.addEventListener('submit', action(async function () {
+      await api('PUT', 'admin/devices/' + d.id, { name: name.value.trim(), user_id: parseInt(user.value, 10),
+        settings: { bulk_field: bulkField.value.trim(), shopping_list_id: parseInt(list.value, 10) } });
+      flash('Saved. ' + d.name + ' picks it up within a minute.');
+      await loadDevices();
+    }));
+
+    return h('div', { class: 'item' },
+      h('div', {}, h('strong', { text: d.name }), h('span', { class: 'tag', text: d.online ? 'online' : 'offline' })),
+      h('div', { class: 'meta', text: bits.filter(Boolean).join(' · ') }),
+      form,
+      h('div', { class: 'row' },
+        h('button', { class: 'small', text: 'Settings', onclick: function () { form.hidden = !form.hidden; } }),
+        removeButton(d)));
+  }
+
+  function removeButton(d) {
+    return h('button', { class: 'small secondary', text: 'Remove', onclick: action(async function () {
+      if (!confirm('Remove "' + d.name + '"? It stops working until it pairs again.')) return;
+      await api('DELETE', 'admin/devices/' + d.id);
+      flash(d.name + ' removed.');
+      await loadDevices();
+    }) });
+  }
+
   function deviceItem(d, users) {
+    if (d.kind === 'bulk') return bulkItem(d, users);
     var st = d.status || {};
     var bits = ['topics ' + d.topic_prefix + '/…', 'acts as ' + (d.username || 'user ' + d.user_id),
       d.version ? 'version ' + d.version : null, 'seen ' + ago(d.last_seen)];
@@ -853,12 +908,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
       h('div', { class: 'row' },
         h('button', { class: 'small', text: 'Settings', onclick: function () { form.hidden = !form.hidden; } }),
         h('button', { class: 'small secondary', text: 'Display', onclick: function () { display.hidden = !display.hidden; } }),
-        h('button', { class: 'small secondary', text: 'Remove', onclick: action(async function () {
-          if (!confirm('Remove "' + d.name + '"? It stops working until it pairs again.')) return;
-          await api('DELETE', 'admin/devices/' + d.id);
-          flash(d.name + ' removed.');
-          await loadDevices();
-        }) })));
+        removeButton(d)));
   }
 
   function stopPairWatch() {
@@ -875,9 +925,11 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(code.qr_svg);
     var box = $('pair-box');
     box.replaceChildren(img,
-      h('div', { class: 'meta', text: 'Scan this with the Capture’s barcode scanner, or type ' }),
+      h('div', { class: 'meta', text: 'Scan this with a Capture’s barcode scanner. Or type the code' }),
       h('code', { class: 'secret', text: code.code.slice(0, 4) + '-' + code.code.slice(4) }),
-      h('div', { class: 'meta', text: 'on its web page. Good for 10 minutes, once. The device connects to ' + code.url + '.' }));
+      h('div', { class: 'meta', text: 'on a Capture’s web page, or on a Bulk panel’s screen with this address:' }),
+      h('code', { class: 'secret', text: code.url }),
+      h('div', { class: 'meta', text: 'Good for 10 minutes, once.' }));
     box.hidden = false;
     stopPairWatch();
     var before = (await api('GET', 'admin/devices')).length, until = Date.now() + code.expires_in * 1000;

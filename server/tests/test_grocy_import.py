@@ -122,6 +122,10 @@ def test_import_from_grocy(grocy, client, config):
 	code = admin.post('/admin/devices/pairing-code', {'url': 'http://basil.test:9283'})['code']
 	device = client.post('/api/basil/devices/pair', json={'code': code, 'hostname': 'pantry-pi'}).json()
 	admin.put(f"/admin/devices/{device['device']['id']}", {'settings': {'consume_amount': 2}}, expect=200)
+	# ...and a paired Bulk panel (migration 9007: no topic prefix)
+	code = admin.post('/admin/devices/pairing-code', {'url': 'http://basil.test:9283'})['code']
+	bulk = client.post('/api/basil/devices/pair', json={'code': code, 'kind': 'bulk', 'name': 'Garage'}).json()
+	admin.put(f"/admin/devices/{bulk['device']['id']}", {'settings': {'bulk_field': 'case_item'}}, expect=200)
 
 	info = admin.post('/admin/grocy-import/check', body)
 	assert info['url'] == 'http://grocy.test'
@@ -151,7 +155,11 @@ def test_import_from_grocy(grocy, client, config):
 	paired = Api(client, device['api_key']).get('/basil/devices/me/config')
 	assert paired['device']['name'] == 'pantry-pi' and paired['settings']['consume_amount'] == 2
 	assert paired['user']['username'] == 'admin'
-	assert any('1 paired device stayed paired' in n for n in job['notes'])
+	panel = Api(client, bulk['api_key']).get('/basil/devices/me/config')
+	assert panel['device']['kind'] == 'bulk' and panel['mqtt'] is None
+	assert panel['settings']['bulk_field'] == 'case_item'
+	assert [d['topic_prefix'] for d in admin.get('/admin/devices')] == ['basil/capture', None]
+	assert any('2 paired devices stayed paired' in n for n in job['notes'])
 	milk = grocy['milk']
 	details = api.get(f'/stock/products/{milk}')
 	assert details['stock_amount'] == 7

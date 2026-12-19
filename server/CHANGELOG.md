@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.1
+
+- **Basil Bulk panels pair with the server**, like Capture devices. Tap **Add a device** on the admin page, then type
+  the address and code on the panel's screen. Each panel gets its own key and its own settings: which product
+  custom field marks a bulk item, and which shopping list its cart button adds to. A panel never gets the MQTT
+  broker's password. A device now says what kind it is when it pairs, so one code works for a Capture or a Bulk.
+- **The Devices card** (was Capture devices) shows a Bulk panel's item count, when it last synced and its last
+  error. The pairing code box also shows the address to type.
+- Migration 9007 lets a device be a Bulk with no MQTT topic prefix. Existing devices carry over unchanged, and
+  so do devices kept through an import from grocy.
+
 ## 0.3.0
 
 - **Act as.** An admin can use Basil as another user, with that user's access, until they stop: Basil Web 0.5.12

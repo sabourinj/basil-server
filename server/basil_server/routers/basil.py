@@ -7,12 +7,14 @@
 	GET  /api/basil/barcode-lookup/{barcode}                      what Open Food Facts, Open Products Facts or
 	                                                              UPCitemdb know about a barcode
 	                                                              (feature "barcode_lookup"; see services/catalogs.py)
-	POST /api/basil/devices/pair                                  {"code", "hostname", "hardware_id", "version"}, no key:
-	                                                              pair a device with a code from the admin page; returns
-	                                                              its API key and config (feature "device_pairing")
+	POST /api/basil/devices/pair                                  {"code", "kind", "name", "hostname", "hardware_id",
+	                                                              "version"}, no key: pair a device ("capture", the
+	                                                              default, or "bulk") with a code from the admin page;
+	                                                              returns its API key and config (feature "device_pairing")
 	GET  /api/basil/devices/me/config                             the calling device's settings and MQTT broker
 	POST /api/basil/devices/me/heartbeat                          {"version", "scanner_connected", "queue_depth",
-	                                                              "last_scan", "last_result", "uptime_sec"} -> config_version
+	                                                              "last_scan", "last_result", "uptime_sec", "item_count",
+	                                                              "sync_age_sec"} -> config_version
 	(see services/devices.py)
 """
 
@@ -49,11 +51,12 @@ def _error(status: int, message: str) -> JSONResponse:
 def pair_device(request: Request, body: dict = Depends(json_body)):
 	# No key: the pairing code is what lets the device in
 	config = request.app.state.config
+	kind = devices.kind_of(body)  # before the code is used up, so a wrong kind doesn't waste it
 	pending = devices.take_code(body.get('code'), request.client.host if request.client else '')
 	db = Database(config.db_path)
 	try:
 		with db.transaction():
-			device, key = devices.pair(db, pending, body)
+			device, key = devices.pair(db, pending, body, kind)
 		return {'api_key': key, **devices.config_for(config, db, device)}
 	finally:
 		db.close()

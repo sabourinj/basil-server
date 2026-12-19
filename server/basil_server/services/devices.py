@@ -1,8 +1,11 @@
-"""Devices paired with this server: Basil Capture's scanner Pis (table basil_devices, migration 9004).
+"""Devices paired with this server: Basil Capture's scanner Pis and Basil Bulk's touch panels (table
+basil_devices, migrations 9004 and 9007).
 
 Pairing: an admin asks for a pairing code on the admin page, which shows it as a QR code holding
-`basilpair:<server address>/<code>`. The device scans it with its own barcode scanner (or its owner types
-the code on the device's page) and sends the code to POST /api/basil/devices/pair. That makes the device's
+`basilpair:<server address>/<code>`, and as text. A Capture scans it with its own barcode scanner (or its
+owner types the code on the Pi's page); a Bulk panel has no scanner, so its owner types the address and the
+code on its touchscreen. Either sends the code to POST /api/basil/devices/pair, saying what kind of device it
+is (no kind means a Capture, which didn't send one at first). That makes the device's
 row and its own API key, which it then uses like any grocy client, plus /api/basil/devices/me/... for its
 settings and heartbeats. Removing the device revokes the key.
 
@@ -24,7 +27,7 @@ from ..db import Database
 from ..errors import GrocyError
 from . import apikeys
 
-KINDS = ('capture',)
+KINDS = ('capture', 'bulk')
 CODE_LENGTH = 8
 CODE_TTL = 10 * 60
 # Crockford's base32: no I, L, O or U, so a code typed by hand can't be misread
@@ -47,6 +50,15 @@ DEFAULT_SETTINGS = {
 	'result_display_sec': 5,
 	'beeps': {},
 }
+# A Bulk panel's: which product custom field marks a bulk item, and the shopping list its cart button adds
+# to. These were the panel's grocy_bulk_field and grocy_list_id substitutions.
+BULK_SETTINGS = {
+	'bulk_field': 'bulk',
+	'shopping_list_id': 1,
+}
+SETTINGS_BY_KIND = {'capture': DEFAULT_SETTINGS, 'bulk': BULK_SETTINGS}
+# What a heartbeat may report: a Capture's scanner and queue, a Bulk's list
+STATUS_KEYS = ('scanner_connected', 'queue_depth', 'last_scan', 'last_result', 'uptime_sec', 'item_count', 'sync_age_sec')
 
 _lock = threading.Lock()
 _codes: dict[str, dict] = {}
@@ -65,15 +77,15 @@ def normalize_code(code: str | None) -> str:
 	return code.translate(str.maketrans('OIL', '011'))
 
 
-def new_code(user_id: int, kind: str = 'capture') -> dict:
-	if kind not in KINDS:
-		raise GrocyError(f'kind must be one of: {", ".join(KINDS)}')
+def new_code(user_id: int, kind: str | None = None) -> dict:
+	"""A pairing code for any kind of device: the device says what it is when it pairs. `kind` is accepted
+	for the admin page's older calls and ignored."""
 	code = ''.join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
 	expires = time.time() + CODE_TTL
 	with _lock:
 		_forget_expired()
-		_codes[code] = {'user_id': user_id, 'kind': kind, 'expires': expires}
-	return {'code': code, 'kind': kind, 'expires_in': CODE_TTL,
+		_codes[code] = {'user_id': user_id, 'expires': expires}
+	return {'code': code, 'expires_in': CODE_TTL,
 		'expires': dt.datetime.fromtimestamp(expires).strftime('%Y-%m-%d %H:%M:%S')}
 
 
@@ -135,15 +147,19 @@ def default_prefix(db: Database, name: str) -> str:
 	return prefix
 
 
-def clean_settings(values: dict, current: dict | None = None) -> dict:
-	"""Device settings merged over current ones, checked. Unknown keys are refused."""
+def clean_settings(values: dict, current: dict | None = None, kind: str = 'capture') -> dict:
+	"""A device's settings merged over its current ones, checked. Keys another kind uses are refused."""
 	if not isinstance(values, dict):
 		raise GrocyError('settings must be an object')
-	out = {**DEFAULT_SETTINGS, **(current or {})}
+	defaults = SETTINGS_BY_KIND.get(kind, DEFAULT_SETTINGS)
+	out = {**defaults, **{k: v for k, v in (current or {}).items() if k in defaults}}
 	for key, value in values.items():
-		if key not in DEFAULT_SETTINGS:
+		if key not in defaults:
 			raise GrocyError(f'Unknown device setting: {key}')
-		if key == 'spoil_on_consume':
+		if key == 'bulk_field':
+			if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_]{1,40}', value):
+				raise GrocyError('bulk_field must be a custom field name: letters, digits and _')
+		elif key == 'spoil_on_consume':
 			if not isinstance(value, bool):
 				raise GrocyError('spoil_on_consume must be true or false')
 		elif key == 'beeps':
@@ -164,10 +180,11 @@ def _decode(row: dict | None) -> dict | None:
 	if row is None:
 		return None
 	row = dict(row)
+	kind = row.get('kind') or 'capture'
 	try:
-		row['settings'] = clean_settings({}, json.loads(row.get('settings') or '{}'))
+		row['settings'] = clean_settings({}, json.loads(row.get('settings') or '{}'), kind)
 	except (ValueError, GrocyError):
-		row['settings'] = dict(DEFAULT_SETTINGS)
+		row['settings'] = dict(SETTINGS_BY_KIND.get(kind, DEFAULT_SETTINGS))
 	try:
 		row['status'] = json.loads(row['status']) if row.get('status') else None
 	except ValueError:
@@ -209,21 +226,30 @@ def _text(body: dict, key: str, limit: int = 100) -> str | None:
 	return str(value).strip()[:limit] or None
 
 
-def pair(db: Database, pending: dict, body: dict) -> tuple[dict, str]:
+def kind_of(body: dict) -> str:
+	"""The kind a pairing device says it is; a Capture didn't say at first."""
+	kind = body.get('kind') or 'capture'
+	if kind not in KINDS:
+		raise GrocyError(f'kind must be one of: {", ".join(KINDS)}')
+	return kind
+
+
+def pair(db: Database, pending: dict, body: dict, kind: str = 'capture') -> tuple[dict, str]:
 	"""Makes the device for a used pairing code: its row and its API key. Returns both."""
 	hostname = _text(body, 'hostname')
-	name = _text(body, 'name') or hostname or 'Basil Capture'
+	name = _text(body, 'name') or hostname or ('Basil Bulk' if kind == 'bulk' else 'Basil Capture')
 	user_id = pending['user_id']
 	if db.get('users', user_id) is None:
 		raise GrocyError('The user who made this pairing code no longer exists', 403)
 	key = apikeys.create_key(db, user_id, f'Device: {name}')
 	device_id = db.insert('basil_devices', {
 		'name': name,
-		'kind': pending['kind'],
+		'kind': kind,
 		'api_key_id': key['id'],
 		'user_id': user_id,
-		'topic_prefix': default_prefix(db, name),
-		'settings': json.dumps(DEFAULT_SETTINGS),
+		# A Bulk has no MQTT topics
+		'topic_prefix': default_prefix(db, name) if kind == 'capture' else None,
+		'settings': json.dumps(SETTINGS_BY_KIND[kind]),
 		'hardware_id': _text(body, 'hardware_id'),
 		'hostname': hostname,
 		'version': _text(body, 'version', 40),
@@ -250,6 +276,8 @@ def update(db: Database, device_id: int, body: dict) -> dict:
 		if db.get('users', user_id) is None:
 			raise GrocyError('User does not exist')
 		values['user_id'] = user_id
+	if 'topic_prefix' in body and device['kind'] == 'bulk':
+		raise GrocyError('A Bulk panel has no topic prefix')
 	if 'topic_prefix' in body:
 		prefix = str(body.get('topic_prefix') or '').strip()
 		if not valid_prefix(prefix):
@@ -259,7 +287,7 @@ def update(db: Database, device_id: int, body: dict) -> dict:
 			raise GrocyError('Another device already uses that topic prefix')
 		values['topic_prefix'] = prefix
 	if 'settings' in body:
-		values['settings'] = json.dumps(clean_settings(body['settings'], device['settings']))
+		values['settings'] = json.dumps(clean_settings(body['settings'], device['settings'], device['kind']))
 	if not values:
 		return device
 	# What the device fetches changed: it refetches on its next heartbeat
@@ -282,15 +310,15 @@ def remove(db: Database, device_id: int) -> bool:
 
 
 def bump_all(db: Database):
-	"""Makes every device refetch its config: the broker settings, which all of them get, changed."""
-	db.execute('UPDATE basil_devices SET config_version = config_version + 1')
+	"""Makes every Capture refetch its config: the broker settings, which all of them get, changed."""
+	db.execute("UPDATE basil_devices SET config_version = config_version + 1 WHERE kind = 'capture'")
 
 
 def heartbeat(db: Database, device: dict, body: dict):
 	"""Records a device's report, without moving the database's modification time: clients poll
 	/system/db-changed-time to know when to reload, and a heartbeat changes nothing they show."""
 	status = {}
-	for key in ('scanner_connected', 'queue_depth', 'last_scan', 'last_result', 'uptime_sec'):
+	for key in STATUS_KEYS:
 		value = body.get(key)
 		if isinstance(value, (bool, int, float)) or (isinstance(value, str) and len(value) <= 200):
 			status[key] = value
@@ -304,10 +332,11 @@ def heartbeat(db: Database, device: dict, body: dict):
 
 
 def config_for(config, db: Database, device: dict) -> dict:
-	"""What a device runs with: its settings, whom it acts as, and the MQTT broker with its topic prefix."""
+	"""What a device runs with: its settings, whom it acts as, and for a Capture the MQTT broker with its
+	topic prefix. A Bulk has no use for the broker, so it never gets its password."""
 	user = db.get('users', device['user_id']) or {}
 	from . import mqtt  # the broker settings live with the admin page's other settings
-	broker = mqtt.settings(config)
+	broker = mqtt.settings(config) if device['kind'] == 'capture' else None
 	return {
 		'device': {'id': device['id'], 'name': device['name'], 'kind': device['kind']},
 		'config_version': device['config_version'],
