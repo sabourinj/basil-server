@@ -42,7 +42,7 @@ def add_user(api, client, name):
 
 
 def test_without_a_key_nothing_is_offered(api, google):
-	assert features(api) == []
+	assert 'gemini' not in features(api)
 	res = api._call('POST', GENERATE, json={'contents': []}, expect=404)
 	assert res.json()['error']['status'] == 'NOT_FOUND'
 	assert google == []
@@ -57,7 +57,7 @@ def test_admin_sets_the_key_and_clients_never_see_it(api, client, config, google
 	status = admin.get('/admin/gemini')
 	assert status['configured'] and status['source'] == 'settings' and status['hint'] == '…ghij'
 	assert json.loads((config.data_dir / 'basil-settings.json').read_text())['gemini_api_key'] == KEY
-	assert features(api) == ['gemini']
+	assert 'gemini' in features(api)
 	for path in ('/system/info', '/admin/me', '/admin/gemini', '/users'):
 		assert KEY not in json.dumps(admin.get(path)), path
 
@@ -67,7 +67,7 @@ def test_admin_sets_the_key_and_clients_never_see_it(api, client, config, google
 
 	admin.put('/admin/settings', {'gemini_api_key': ''})
 	assert not admin.get('/admin/gemini')['configured']
-	assert features(api) == []
+	assert 'gemini' not in features(api)
 
 
 def test_requests_reach_google_with_the_servers_key(api, config, google):
@@ -114,7 +114,7 @@ def test_admins_choose_who_may_use_it(api, client, config, google):
 	kim_id, kim = add_user(api, client, 'kim')
 
 	assert kim_id in admin.get('/admin/gemini')['allowed_user_ids']  # allowed until an admin says otherwise
-	assert features(kim) == ['gemini']
+	assert 'gemini' in features(kim)
 
 	kim.put(f'/admin/users/{kim_id}/ai', {'allowed': True}, expect=403)
 	kim.get('/admin/gemini', expect=403)
@@ -123,21 +123,21 @@ def test_admins_choose_who_may_use_it(api, client, config, google):
 
 	admin.put(f'/admin/users/{kim_id}/ai', {'allowed': False})
 	assert kim_id not in admin.get('/admin/gemini')['allowed_user_ids']
-	assert features(kim) == []
+	assert 'gemini' not in features(kim)
 	res = kim._call('POST', GENERATE, json={'contents': []}, expect=403)
 	assert res.json()['error']['status'] == 'PERMISSION_DENIED'
 	assert google == []
-	assert features(api) == ['gemini']  # the admin still may
+	assert 'gemini' in features(api)  # the admin still may
 
 	admin.put(f'/admin/users/{kim_id}/ai', {'allowed': True})
-	assert features(kim) == ['gemini']
+	assert 'gemini' in features(kim)
 
 
 def test_key_from_the_environment(api, client, config, monkeypatch, google):
 	monkeypatch.setenv('BASIL_GEMINI_API_KEY', KEY)
 	admin = session_api(client)
 	assert admin.get('/admin/gemini')['source'] == 'environment'
-	assert features(api) == ['gemini']
+	assert 'gemini' in features(api)
 
 	# A key saved on the admin page takes its place, and removing it goes back to the environment's
 	other = 'AIzaSyOtherKey-9876543210zyxwvutsrq'

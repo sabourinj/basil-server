@@ -191,6 +191,14 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     <p class="hint" id="ai-status"></p>
   </details>
 
+  <details class="card fold" id="lookup-card" data-fold="lookup" hidden>
+    <summary><h2>Unknown barcodes</h2><span class="sum" id="lookup-sum"></span></summary>
+    <p class="hint" style="margin-top:0">When a Basil app scans a barcode this server doesn't know, it can ask Open Food
+      Facts, Open Products Facts and UPCitemdb for its name, brand and picture, and add the product from that. Turned
+      off, unknown barcodes are added by hand. The server asks; the barcode is all it sends.</p>
+    <label class="check" style="margin-top:.75rem"><input type="checkbox" id="lookup-on"> Look up unknown barcodes</label>
+  </details>
+
   <details class="card fold" id="users-card" data-fold="users" hidden>
     <summary><h2>Users</h2><span class="sum" id="users-sum"></span></summary>
     <div id="users"></div>
@@ -440,6 +448,8 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     $('grocy-card').hidden = !me.is_admin;
     $('db-card').hidden = !me.is_admin;
     $('ai-card').hidden = !me.is_admin;
+    $('lookup-card').hidden = !me.is_admin;
+    showLookup(me.barcode_lookup);
     if (me.is_admin) await loadGemini();
     await Promise.all([loadKeys(), me.is_admin ? loadUsers() : null, me.is_admin ? loadGrocyImport() : null,
       me.is_admin ? loadDatabase() : null]);
@@ -575,6 +585,24 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
         h('div', { class: 'row' }, qrBtn, show, copyBtn, revoke)));
     });
   }
+
+  // ------------------------------------------------------------ unknown barcodes
+
+  function showLookup(on) {
+    $('lookup-on').checked = !!on;
+    summarize('lookup', on ? 'Looked up' : 'Added by hand');
+  }
+
+  $('lookup-on').addEventListener('change', action(async function () {
+    var on = $('lookup-on').checked;
+    try {
+      await api('PUT', 'admin/settings', { barcode_lookup: on });
+      showLookup(on);
+    } catch (e) {
+      showLookup(!on);
+      throw e;
+    }
+  }));
 
   // ------------------------------------------------------------ gemini
 

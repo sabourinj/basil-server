@@ -10,7 +10,8 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	GET    /api/admin/api-keys/{id}/qr?url=http://host:9283
 	                                      grocy's key QR code (`<url>/api|<key>`, as an SVG), which Basil scans;
 	                                      without url, it uses the public address
-	PUT    /api/admin/settings            {"public_url": "https://basil.example.org", "gemini_api_key": "..."}
+	PUT    /api/admin/settings            {"public_url": "https://basil.example.org", "gemini_api_key": "...",
+	                                       "barcode_lookup": true}
 	                                      (ADMIN; either may be left out, and "" clears it)
 	GET    /api/admin/gemini              whether there's a Gemini key (only its end), and who may use it (ADMIN)
 	PUT    /api/admin/users/{id}/ai       {"allowed": true|false}: may this user use the Gemini key (ADMIN)
@@ -39,7 +40,7 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import SESSION_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import apikeys, gemini, grocy_import, sessions
+from ..services import apikeys, catalogs, gemini, grocy_import, sessions
 from ..services.common import is_iso_datetime
 from ..services.users import verify_password
 
@@ -127,6 +128,8 @@ def me(request: Request, ctx: Ctx = Depends(get_ctx)):
 		'home_assistant': {'hostname': socket.gethostname()} if os.environ.get('SUPERVISOR_TOKEN') else None,
 		'lan_address': _lan_address(),
 		'public_url': ctx.config.public_url,
+		# Whether /api/basil/barcode-lookup asks the public catalogs about unknown barcodes
+		'barcode_lookup': catalogs.enabled(ctx.config),
 	}
 
 
@@ -141,6 +144,10 @@ def save_settings(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 		if key and not gemini.valid_key(key):
 			raise GrocyError("That doesn't look like a Gemini API key (from aistudio.google.com)")
 		ctx.config.save_server_settings({'gemini_api_key': key or None})
+	if 'barcode_lookup' in body:
+		if not isinstance(body['barcode_lookup'], bool):
+			raise GrocyError('barcode_lookup must be true or false')
+		ctx.config.save_server_settings({'barcode_lookup': body['barcode_lookup']})
 	return Response(status_code=204)
 
 

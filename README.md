@@ -232,7 +232,7 @@ Over HTTP, the routes the admin page uses. They accept an API key, or the sessio
 | `POST` | `/api/admin/grocy-import` | `{"url", "api_key"}`: replace everything with grocy's data, in the background (`ADMIN` only) |
 | `GET` | `/api/admin/grocy-import` | How the import is going: `state` (`running`, `done`, `failed`), `step`, `done` of `total`, `notes`, `summary` |
 | `GET` | `/api/admin/database` | `database` (size, unused space, last change, journal mode, SQLite version, migrations), `storage` (size and files per group), `tables` (row counts), `backups`, `disk` (free and total) (`ADMIN` only) |
-| `PUT` | `/api/admin/settings` | `{"public_url": "https://basil.example.org", "gemini_api_key": "..."}`: the public address QR codes use, and the Gemini key Basil's apps share (`ADMIN` only; either can be left out, and `""` clears it). Kept in `data/basil-settings.json` |
+| `PUT` | `/api/admin/settings` | `{"public_url": "https://basil.example.org", "gemini_api_key": "...", "barcode_lookup": true}`: the public address QR codes use, the Gemini key Basil's apps share, and whether unknown barcodes are looked up (`ADMIN` only; any can be left out, and `""` clears the first two). Kept in `data/basil-settings.json` |
 | `GET` | `/api/admin/gemini` | `configured`, `hint` (the key's last 4 characters, never the key), `source` (`settings` or `environment`) and `allowed_user_ids` (`ADMIN` only) |
 | `PUT` | `/api/admin/users/{id}/ai` | `{"allowed": false}`: whether that user may use the Gemini key. Everyone may until an admin says otherwise (`ADMIN` only) |
 | `POST` | `/api/admin/api-keys` | `{"description": "...", "user_id": 2, "expires": "2027-01-01 00:00:00"}` → the new key. Only an `ADMIN` can create keys for other users |
@@ -248,6 +248,18 @@ their own. They call `/api/basil/gemini/v1beta/...` in place of Google's
 request on with its key. Only listing models and `models/{model}:generateContent` are passed on. `/api/system/info`
 lists `gemini` in `server.features` when there's a key and the caller's user may use it; apps offer the server's
 Gemini only then, and a key saved in an app still comes first.
+
+### Looking up unknown barcodes
+
+`GET /api/basil/barcode-lookup/{barcode}` asks Open Food Facts, then Open Products Facts, then UPCitemdb about a
+barcode (6 to 14 digits) and returns what the first that knows it says: `source`, `name`, `brand`, `categories`,
+`notes` (the package size, like `Package: 400 g`) and `image_url`. It's 404 when none knows it and 502 when none
+could be reached. Only the barcode leaves the server. The app that asked then adds the product its own way.
+
+It's on unless an admin turns it off under **Unknown barcodes** on the admin page (`barcode_lookup` in
+`data/basil-settings.json`); `/api/system/info` lists `barcode_lookup` in `server.features` while it's on, and
+Basil's apps add unknown barcodes by hand when it isn't. grocy's own `/api/stock/barcodes/external-lookup` is
+separate and unchanged.
 
 Under Home Assistant, requests that arrive through ingress (from the Supervisor's proxy at `172.30.32.2`, with an
 `X-Ingress-Path` header, and only when `SUPERVISOR_TOKEN` is set) are let in as the Home Assistant user's

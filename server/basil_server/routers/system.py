@@ -13,7 +13,7 @@ from ..config import GROCY_API_VERSION, VERSION
 from ..context import Ctx
 from ..deps import get_ctx
 from ..errors import GrocyError
-from ..services import gemini
+from ..services import catalogs, gemini
 from ..spec import spec
 
 router = APIRouter()
@@ -34,7 +34,9 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 		'os': f'{platform.system()} {platform.release()} {platform.version()} {platform.machine()}',
 		'client': request.headers.get('user-agent', 'unknown'),
 		# basil-server's own; grocy has no such object. Clients hide what `features` doesn't list.
-		'server': {'name': 'basil-server', 'version': VERSION, 'features': ['gemini'] if gemini.available(ctx) else []},
+		'server': {'name': 'basil-server', 'version': VERSION, 'features': [
+			f for f, on in (('gemini', gemini.available(ctx)), ('barcode_lookup', catalogs.enabled(ctx.config))) if on
+		]},
 	}
 
 

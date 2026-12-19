@@ -4,6 +4,9 @@
 	GET  /api/basil/gemini/v1beta/models?pageSize=...            Gemini's model list, with the server's key
 	POST /api/basil/gemini/v1beta/models/{model}:generateContent  a Gemini request, with the server's key
 	                                                              (feature "gemini"; see services/gemini.py)
+	GET  /api/basil/barcode-lookup/{barcode}                      what Open Food Facts, Open Products Facts or
+	                                                              UPCitemdb know about a barcode
+	                                                              (feature "barcode_lookup"; see services/catalogs.py)
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ from fastapi.responses import JSONResponse, Response
 
 from ..context import Ctx
 from ..deps import get_ctx
-from ..services import gemini
+from ..services import catalogs, gemini
 
 log = logging.getLogger('basil_server')
 
@@ -27,6 +30,28 @@ MAX_BODY = 20 * 1024 * 1024  # a few photos, base64-encoded
 
 async def raw_body(request: Request) -> bytes:
 	return await request.body()
+
+
+def _error(status: int, message: str) -> JSONResponse:
+	return JSONResponse({'error_message': message}, status)
+
+
+@router.get('/barcode-lookup/{barcode}')
+def barcode_lookup(barcode: str, request: Request, ctx: Ctx = Depends(get_ctx)):
+	if not catalogs.enabled(ctx.config):
+		return _error(404, 'Looking up unknown barcodes is off on this server. An admin can turn it on on the '
+			'admin page.')
+	code = barcode.strip()
+	if not catalogs.valid_barcode(code):
+		return _error(400, f'{code} is not a product barcode (6 to 14 digits)')
+	# Tests point this at fake catalogs instead of the network
+	hit, unreachable = catalogs.lookup(code, getattr(request.app.state, 'catalog_http_client', None))
+	if hit:
+		return hit
+	if unreachable:
+		log.warning('No barcode catalog could be reached')
+		return _error(502, "The server couldn't reach Open Food Facts, Open Products Facts or UPCitemdb.")
+	return _error(404, f'No catalog knows {code}.')
 
 
 @router.api_route('/gemini/{path:path}', methods=['GET', 'POST'])

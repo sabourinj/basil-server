@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.12
+
+- **Looking up unknown barcodes is a server setting.** When a Basil app scans a barcode this server doesn't
+  know, the server asks Open Food Facts, Open Products Facts and UPCitemdb for its name, brand and picture, and
+  the app adds the product from that. Turn it off on the new **Unknown barcodes** card, and unknown barcodes are
+  added by hand. It's on by default. Basil for Android 3.3 and Basil Web 0.5.9 use it in place of their own
+  setting.
+
 ## 0.1.11
 
 - **Gemini for every Basil app.** Save a Gemini API key on the new **Gemini** card, and Basil for Android and
