@@ -1,0 +1,174 @@
+"""Switch from Grocy, with another basil-server (which speaks grocy's API) standing in for grocy."""
+
+import base64
+import sqlite3
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from basil_server.app import create_app
+from basil_server.config import Config
+from basil_server.services.grocy_import import TABLES
+
+from conftest import Api
+from test_web import session_api
+
+PNG = base64.b64decode(
+	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
+
+
+@pytest.fixture
+def grocy(tmp_path, monkeypatch):
+	"""The source: a server full of data, reached as http://grocy.test."""
+	monkeypatch.delenv('BASIL_API_KEY', raising=False)
+	config = Config(tmp_path / 'grocy')
+	app = create_app(config)
+	client = TestClient(app, base_url='http://grocy.test')
+	key = (config.data_dir / 'initial-api-key.txt').read_text().strip()
+	api = Api(client, key)
+
+	fridge = api.get('/objects/locations')[0]['id']
+	piece, pack = [q['id'] for q in api.get('/objects/quantity_units')]
+	pantry = api.post('/objects/locations', {'name': 'Pantry'})['created_object_id']
+	group = api.post('/objects/product_groups', {'name': 'Dairy'})['created_object_id']
+	api.post('/objects/userfields', {'entity': 'products', 'name': 'brand', 'caption': 'Brand', 'type': 'text-single-line'})
+	api.post('/objects/userfields', {'entity': 'products', 'name': 'label', 'caption': 'Label', 'type': 'file'})
+
+	picture = 'milk.png'
+	api.put(f"/files/productpictures/{base64.b64encode(picture.encode()).decode()}", headers={'Content-Type': 'image/png'},
+		content=PNG)
+	api.put(f"/files/userfiles/{base64.b64encode(b'label.pdf').decode()}", content=b'%PDF-1.4 label')
+	milk = api.post('/objects/products', {
+		'name': 'Milk', 'location_id': fridge, 'qu_id_purchase': pack, 'qu_id_stock': piece, 'qu_id_consume': piece,
+		'qu_id_price': pack, 'min_stock_amount': 2, 'product_group_id': group, 'picture_file_name': picture,
+	})['created_object_id']
+	api.put(f'/userfields/products/{milk}', {'brand': 'Organic Meadow', 'label': base64.b64encode(b'label.pdf').decode()})
+	# grocy's triggers created this product's pack-to-piece conversion (and its inverse) already
+	conversion = api.get('/objects/quantity_unit_conversions',
+		params={'query[]': [f'product_id={milk}', f'from_qu_id={pack}']})[0]
+	api.put(f"/objects/quantity_unit_conversions/{conversion['id']}", {'factor': 4})
+	api.post('/objects/product_barcodes', {'product_id': milk, 'barcode': '4006381333931'})
+	beans = api.post('/objects/products', {'name': 'Beans', 'location_id': pantry, 'qu_id_purchase': piece,
+		'qu_id_stock': piece})['created_object_id']
+
+	api.post(f'/stock/products/{milk}/add', {'amount': 8, 'best_before_date': '2027-01-10', 'price': 1.25})
+	api.post(f'/stock/products/{beans}/add', {'amount': 3, 'price': 0.99})
+	api.post(f'/stock/products/{milk}/consume', {'amount': 1})
+	api.post('/objects/shopping_list', {'product_id': beans, 'amount': 2})
+
+	recipe = api.post('/objects/recipes', {'name': 'Pancakes', 'base_servings': 2})['created_object_id']
+	api.post('/objects/recipes_pos', {'recipe_id': recipe, 'product_id': milk, 'amount': 1})
+	api.post('/objects/meal_plan', {'day': '2026-12-20', 'type': 'recipe', 'recipe_id': recipe, 'recipe_servings': 2})
+	api.post('/objects/tasks', {'name': 'Clean the fridge', 'due_date': '2026-12-21'})
+
+	api.post('/users', {'username': 'kim', 'password': 'kimkimkim'}, expect=204)
+	api.put('/user/settings/stock_due_soon_days', {'value': 3})
+	return {'client': client, 'config': config, 'key': key, 'api': api, 'milk': milk}
+
+
+def rows(db_path, table):
+	con = sqlite3.connect(db_path)
+	con.row_factory = sqlite3.Row
+	try:
+		return [dict(r) for r in con.execute(f'SELECT * FROM "{table}" ORDER BY id')]
+	finally:
+		con.close()
+
+
+def wait_for(api, timeout=30):
+	deadline = time.time() + timeout
+	while time.time() < deadline:
+		job = api.get('/admin/grocy-import')
+		if job['state'] != 'running':
+			return job
+		time.sleep(0.2)
+	raise AssertionError('the switch from grocy did not finish')
+
+
+def test_switch_from_grocy(grocy, client, config):
+	client.app.state.grocy_http_client = grocy['client']
+	admin = session_api(client)
+	own_key = (config.data_dir / 'initial-api-key.txt').read_text().strip()
+	body = {'url': 'http://grocy.test/', 'api_key': grocy['key']}
+
+	info = admin.post('/admin/grocy-import/check', body)
+	assert info['url'] == 'http://grocy.test'
+	assert info['counts']['products'] == 2 and info['counts']['users'] == 2 and info['counts']['recipes'] >= 1
+
+	job = admin.post('/admin/grocy-import', body, expect=202)
+	assert job['state'] == 'running'
+	job = wait_for(admin)
+	assert job['state'] == 'done', job['error']
+	assert job['summary']['counts']['files'] == 2
+
+	# Every copied table matches grocy's row for row, ids included: no inverse conversions or
+	# meal plan recipes added on the way by grocy's triggers
+	for table in TABLES:
+		assert rows(config.db_path, table) == rows(grocy['config'].db_path, table), table
+	# Custom field values too (grocy's API doesn't say when each was set)
+	def values(path):
+		return sorted((r['field_id'], r['object_id'], r['value']) for r in rows(path, 'userfield_values'))
+	assert values(config.db_path) == values(grocy['config'].db_path)
+
+	# ...and it works through the API: stock, custom fields, caches, pictures and files
+	api = Api(client, own_key)  # basil-server's own key still works
+	milk = grocy['milk']
+	details = api.get(f'/stock/products/{milk}')
+	assert details['stock_amount'] == 7
+	assert details['last_price'] is not None
+	assert api.get(f'/objects/products/{milk}')['userfields']['brand'] == 'Organic Meadow'
+	assert client.get('/api/files/productpictures/' + base64.b64encode(b'milk.png').decode(),
+		headers={'GROCY-API-KEY': own_key}).content == PNG
+	assert client.get('/api/files/userfiles/' + base64.b64encode(b'label.pdf').decode(),
+		headers={'GROCY-API-KEY': own_key}).content == b'%PDF-1.4 label'
+	assert api.get('/recipes/fulfillment')
+	assert len(api.get('/objects/meal_plan')) == 1
+
+	# Users: grocy's, with basil-server's password for the same name; the rest need one set
+	assert sorted(u['username'] for u in api.get('/users')) == ['admin', 'kim']
+	assert client.post('/api/admin/login', json={'username': 'kim', 'password': 'kimkimkim'}).status_code == 401
+	assert admin.get('/admin/me')['user']['username'] == 'admin'  # still signed in
+	assert any('kim' in n for n in job['notes'])
+	assert admin.get('/user/settings/stock_due_soon_days')['value'] in (3, '3')
+
+	# The data from before is in the backup
+	backup = config.data_dir / 'backups'
+	assert len(list(backup.iterdir())) == 1
+	assert (next(backup.iterdir()) / 'grocy.db').exists()
+	assert not (config.data_dir / 'grocy-import').exists()
+
+
+def test_bad_key_or_address_changes_nothing(grocy, client, config):
+	client.app.state.grocy_http_client = grocy['client']
+	admin = session_api(client)
+	before = rows(config.db_path, 'products')
+	admin.post('/admin/grocy-import/check', {'url': 'http://grocy.test', 'api_key': 'wrong'}, expect=400)
+	admin.post('/admin/grocy-import', {'url': 'http://grocy.test', 'api_key': 'wrong'}, expect=400)
+	admin.post('/admin/grocy-import/check', {'url': 'grocy.test', 'api_key': grocy['key']}, expect=400)
+	admin.post('/admin/grocy-import/check', {'url': 'http://grocy.test', 'api_key': ''}, expect=400)
+	assert rows(config.db_path, 'products') == before
+	assert admin.get('/admin/grocy-import')['state'] in ('idle', 'done', 'failed')
+
+
+def test_needs_a_grocy_admin_key_and_a_basil_admin(grocy, client):
+	client.app.state.grocy_http_client = grocy['client']
+	source = grocy['api']
+	kim_id = next(u['id'] for u in source.get('/users') if u['username'] == 'kim')
+	source.put(f'/users/{kim_id}/permissions', {'permissions': []})
+	kim_key = Api(grocy['client'], None)
+	kim_session = session_api(grocy['client'], 'kim', 'kimkimkim')
+	kim_grocy_key = kim_session.post('/admin/api-keys', {'description': 'import'})['api_key']
+	del kim_key
+
+	admin = session_api(client)
+	res = admin.post('/admin/grocy-import/check', {'url': 'http://grocy.test', 'api_key': kim_grocy_key}, expect=400)
+	assert "isn't an admin" in res['error_message']
+
+	# On the basil-server side, only admins may switch
+	admin.post('/users', {'username': 'lee', 'password': 'leeleelee'}, expect=204)
+	lee_id = next(u['id'] for u in admin.get('/users') if u['username'] == 'lee')
+	admin.put(f'/users/{lee_id}/permissions', {'permissions': []})
+	lee = session_api(client, 'lee', 'leeleelee')
+	lee.post('/admin/grocy-import/check', {'url': 'http://grocy.test', 'api_key': grocy['key']}, expect=403)
+	lee.get('/admin/grocy-import', expect=403)

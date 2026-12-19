@@ -11,6 +11,9 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	                                      grocy's key QR code (`<url>/api|<key>`, as an SVG), which Basil scans;
 	                                      without url, it uses the public address
 	PUT    /api/admin/settings            {"public_url": "https://basil.example.org"} (ADMIN; "" clears it)
+	POST   /api/admin/grocy-import/check  {"url", "api_key"}: what a switch from grocy would copy (ADMIN)
+	POST   /api/admin/grocy-import        {"url", "api_key"}: replace everything with grocy's data, in the background (ADMIN)
+	GET    /api/admin/grocy-import        how that's going (ADMIN)
 	POST   /api/admin/api-keys            {"description": "...", "user_id": 2?, "expires": "..."?} -> the new key
 	DELETE /api/admin/api-keys/{id}       revoke (own keys, or any key for ADMIN)
 """
@@ -30,7 +33,7 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import SESSION_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import apikeys, sessions
+from ..services import apikeys, grocy_import, sessions
 from ..services.common import is_iso_datetime
 from ..services.users import verify_password
 
@@ -198,3 +201,44 @@ def revoke_key(key_id: int, ctx: Ctx = Depends(get_ctx)):
 	with ctx.db.transaction():
 		apikeys.revoke_key(ctx.db, key_id)
 	return Response(status_code=204)
+
+
+# ------------------------------------------------------------------ switch from grocy
+
+def _grocy_source(request: Request, body: dict) -> grocy_import.GrocySource:
+	try:
+		# Tests point this at another server instead of the network
+		return grocy_import.GrocySource(body.get('url'), body.get('api_key'),
+			client=getattr(request.app.state, 'grocy_http_client', None))
+	except grocy_import.ImportFailed as ex:
+		raise GrocyError(str(ex)) from ex
+
+
+@router.post('/grocy-import/check')
+def grocy_import_check(request: Request, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	source = _grocy_source(request, body)
+	try:
+		return grocy_import.check(source, ctx.config)
+	except grocy_import.ImportFailed as ex:
+		raise GrocyError(str(ex)) from ex
+	finally:
+		source.close()
+
+
+@router.post('/grocy-import', status_code=202)
+def grocy_import_start(request: Request, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	source = _grocy_source(request, body)
+	try:
+		grocy_import.check(source, ctx.config)  # fail fast, before anything starts
+		return grocy_import.start(ctx.config, source, dict(ctx.user)).as_dict()
+	except grocy_import.ImportFailed as ex:
+		source.close()
+		raise GrocyError(str(ex)) from ex
+
+
+@router.get('/grocy-import')
+def grocy_import_status(ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	return grocy_import.current_job().as_dict()
