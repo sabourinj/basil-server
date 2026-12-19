@@ -232,7 +232,8 @@ Over HTTP, the routes the admin page uses. They accept an API key, or the sessio
 | `POST` | `/api/admin/grocy-import` | `{"url", "api_key"}`: replace everything with grocy's data, in the background (`ADMIN` only) |
 | `GET` | `/api/admin/grocy-import` | How the import is going: `state` (`running`, `done`, `failed`), `step`, `done` of `total`, `notes`, `summary` |
 | `GET` | `/api/admin/database` | `database` (size, unused space, last change, journal mode, SQLite version, migrations), `storage` (size and files per group), `tables` (row counts), `backups`, `disk` (free and total) (`ADMIN` only) |
-| `PUT` | `/api/admin/settings` | `{"public_url": "https://basil.example.org", "gemini_api_key": "...", "barcode_lookup": true}`: the public address QR codes use, the Gemini key Basil's apps share, and whether unknown barcodes are looked up (`ADMIN` only; any can be left out, and `""` clears the first two). Kept in `data/basil-settings.json` |
+| `PUT` | `/api/admin/settings` | `{"public_url": "https://basil.example.org", "gemini_api_key": "...", "barcode_lookup": true, "label_printer_webhook": "http://192.168.1.10:8000/print"}`: the public address QR codes use, the Gemini key Basil's apps share, whether unknown barcodes are looked up, and where labels are printed (`ADMIN` only; any can be left out, and `""` clears the text ones). Kept in `data/basil-settings.json` |
+| `POST` | `/api/admin/label-printer/test` | Prints a test label through the label printer webhook, with the same errors as the apps get (`ADMIN` only) |
 | `GET` | `/api/admin/gemini` | `configured`, `hint` (the key's last 4 characters, never the key), `source` (`settings` or `environment`) and `allowed_user_ids` (`ADMIN` only) |
 | `PUT` | `/api/admin/users/{id}/ai` | `{"allowed": false}`: whether that user may use the Gemini key. Everyone may until an admin says otherwise (`ADMIN` only) |
 | `POST` | `/api/admin/api-keys` | `{"description": "...", "user_id": 2, "expires": "2027-01-01 00:00:00"}` → the new key. Only an `ADMIN` can create keys for other users |
@@ -260,6 +261,39 @@ It's on unless an admin turns it off under **Unknown barcodes** on the admin pag
 `data/basil-settings.json`); `/api/system/info` lists `barcode_lookup` in `server.features` while it's on, and
 Basil's apps add unknown barcodes by hand when it isn't. grocy's own `/api/stock/barcodes/external-lookup` is
 separate and unchanged.
+
+### Printing labels
+
+Labels print the way they did with grocy: the server POSTs each label to a webhook, normally
+[brotherql_grocylabels](https://github.com/sabourinj/brotherql_grocylabels), which renders it and prints it on a
+Brother QL. Set the webhook's address under **Label printer** on the admin page, or with grocy's settings
+(`LABEL_PRINTER_WEBHOOK` and `FEATURE_FLAG_LABEL_PRINTER`, below). An address saved on the admin page wins, and
+turns `FEATURE_FLAG_LABEL_PRINTER` on in `/api/system/config`, which is what makes Basil's apps show their print
+buttons. **Print a test label** there checks the connection.
+
+Under Home Assistant, with both as add-ons, the address is `http://98a9a3ce-brotherql-grocylabels:8000/print`
+(the hostname on the label add-on's **Info** tab; `98a9a3ce` comes from its repository's URL, so it's the same
+everywhere), and the card offers it with **Use the Brother QL add-on**. Or use Home Assistant's own address with
+port 8000. The defaults already match that add-on, as they did grocy's: a 2D grocycode (`GROCYCODE_TYPE`), sent as
+JSON (`LABEL_PRINTER_HOOK_JSON`).
+
+The webhook gets what grocy sent: `product` (or `recipe`, `chore`), `grocycode`, `details`, and for a stock entry
+`stock_entry` and `due_date` (`DD: 2026-12-31`), plus `LABEL_PRINTER_PARAMS`. It's JSON, or form fields like
+`stock_entry[purchased_date]` with `LABEL_PRINTER_HOOK_JSON` off. brotherql_grocylabels reads either.
+
+* **`GET .../printlabel`** (products, stock entries, recipes, chores) prints while the app waits and returns the
+  label's data. It answers `400` when no printer is set up, and `502` when the printer can't be reached, takes
+  more than 20 seconds, or answers with an error, with the reason in `error_message`. grocy reported these as a
+  generic `400`, or not at all.
+* **Automatic labels** (buying with "Label per unit" or "Single label", and the reprint when opening or moving
+  changes the due date of a product with "Auto reprint stock entry label") print in the background, one at a
+  time, only with `FEATURE_FLAG_LABEL_PRINTER` on. A purchase doesn't wait for the printer, and doesn't fail
+  when it's off; the failure is logged. grocy printed these inside the purchase, which failed with the printer.
+* With `LABEL_PRINTER_RUN_SERVER` off, the routes only return the data, for a client to send (grocy's
+  browser-side printing). Basil's apps don't do that.
+
+brotherql_grocylabels' optional Grocy lookup (`GROCY_URL`, `GROCY_API_KEY`), which puts the opened date on a
+label reprinted on opening, works with this server's address and an API key from it.
 
 ### Product fields grocy doesn't have
 
@@ -299,7 +333,11 @@ GROCY_CURRENCY=EUR GROCY_DEFAULT_LOCALE=de basil-server serve
 | `BASIL_GEMINI_API_KEY` | | Gemini key for Basil's apps, used when none is saved from the admin page |
 | `GROCY_DISABLE_AUTH` | `false` | Skip API keys and act as user 1. Only behind something that authenticates |
 | `GROCY_STOCK_BARCODE_LOOKUP_PLUGIN` | `OpenFoodFactsBarcodeLookupPlugin` | For `/stock/barcodes/external-lookup` |
-| `GROCY_FEATURE_FLAG_LABEL_PRINTER`, `GROCY_LABEL_PRINTER_WEBHOOK`, … | | The label printer webhook, as in grocy |
+| `GROCY_FEATURE_FLAG_LABEL_PRINTER` | `false` | Basil's apps show print buttons, and purchases print automatic labels. On whenever the admin page sets a printer |
+| `GROCY_LABEL_PRINTER_WEBHOOK` | | Where labels are POSTed, e.g. `http://192.168.1.10:8000/print`. An address saved on the admin page wins |
+| `GROCY_LABEL_PRINTER_RUN_SERVER` | `true` | The server sends the labels. Off, the `printlabel` routes only return the data |
+| `GROCY_LABEL_PRINTER_PARAMS` | `{"font_family": "Source Sans Pro (Regular)"}` | Added to every label (JSON) |
+| `GROCY_LABEL_PRINTER_HOOK_JSON` | `true` | Send JSON; `false` sends form fields |
 
 ## What's covered
 
@@ -309,7 +347,7 @@ transactions and undo, merge and copy, external barcode lookup, print labels), a
 `/recipes/*`, `/tasks/*`, `/chores/*` (what's due and whose turn it is, tracking, skipping and undoing), and
 `/openapi/specification`.
 
-Not yet: batteries, calendar/iCal, thermal printing, and chores' `printlabel` and `merge`. Those routes answer
+Not yet: batteries, calendar/iCal, thermal printing (`/print/shoppinglist/thermal`), and chores' `merge`. Those routes answer
 `501`, and the feature flags for the first two (`FEATURE_FLAG_BATTERIES`, `_CALENDAR`) are off by default so
 clients hide them.
 
@@ -330,6 +368,8 @@ clients hide them.
 * **Deleting a user** also deletes their API keys and sessions, and you can't delete yourself.
 * `/system/info` reports the grocy version whose API this follows, the Python version as `php_version`, and a
   `server` field naming basil-server.
+* **Label printing** reports printer failures (`502`) and a missing printer (`400`), and prints automatic labels
+  in the background (see [Printing labels](#printing-labels)).
 * `/system/localization-strings` returns `{}`.
 
 ## Tests

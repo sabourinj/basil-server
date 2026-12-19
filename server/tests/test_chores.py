@@ -244,7 +244,6 @@ def test_consumes_a_product_on_execution(api, product):
 	assert api.get(f'/stock/products/{pid}')['stock_amount'] == 0.5
 
 
-def test_label_and_merge_are_not_implemented(api):
+def test_merge_is_not_implemented(api):
 	c = chore(api, 'Dust')
-	assert api.get(f'/chores/{c}/printlabel', expect=501)['error_message']
 	assert api.post(f'/chores/{c}/merge/{c}', expect=501)['error_message']

@@ -199,6 +199,21 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     <label class="check" style="margin-top:.75rem"><input type="checkbox" id="lookup-on"> Look up unknown barcodes</label>
   </details>
 
+  <details class="card fold" id="printer-card" data-fold="printer" hidden>
+    <summary><h2>Label printer</h2><span class="sum" id="printer-sum"></span></summary>
+    <p class="hint" style="margin-top:0">Basil apps print product and stock labels through this server, which sends
+      each label to a label printer service such as brotherql_grocylabels, the way grocy's label printer webhook did.
+      Give the service's print address, e.g. <code>http://192.168.1.10:8000/print</code>.</p>
+    <form id="printer-form" autocomplete="off">
+      <input id="printer-url" type="url" placeholder="http://192.168.1.10:8000/print" spellcheck="false"
+        aria-label="Label printer address">
+      <button class="secondary">Save</button>
+    </form>
+    <div class="row"><button type="button" class="small secondary" id="printer-addon" hidden>Use the Brother QL add-on</button>
+      <button type="button" class="small secondary" id="printer-test">Print a test label</button></div>
+    <p class="hint" id="printer-status"></p>
+  </details>
+
   <details class="card fold" id="users-card" data-fold="users" hidden>
     <summary><h2>Users</h2><span class="sum" id="users-sum"></span></summary>
     <div id="users"></div>
@@ -450,6 +465,8 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     $('ai-card').hidden = !me.is_admin;
     $('lookup-card').hidden = !me.is_admin;
     showLookup(me.barcode_lookup);
+    $('printer-card').hidden = !me.is_admin;
+    showPrinter(me.label_printer);
     if (me.is_admin) await loadGemini();
     await Promise.all([loadKeys(), me.is_admin ? loadUsers() : null, me.is_admin ? loadGrocyImport() : null,
       me.is_admin ? loadDatabase() : null]);
@@ -602,6 +619,41 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
       showLookup(!on);
       throw e;
     }
+  }));
+
+  // ------------------------------------------------------------ label printer
+
+  function showPrinter(p) {
+    p = p || {};
+    summarize('printer', p.webhook ? 'Set up' : 'None');
+    $('printer-url').value = p.source === 'admin' ? p.webhook : '';
+    $('printer-url').placeholder = p.suggested || 'http://192.168.1.10:8000/print';
+    // Under Home Assistant: one click fills in the brotherql_grocylabels add-on's address
+    $('printer-addon').hidden = !p.suggested || p.webhook === p.suggested;
+    $('printer-addon').dataset.url = p.suggested || '';
+    $('printer-test').disabled = !p.webhook || !p.run_server;
+    $('printer-status').textContent = !p.webhook ? 'No printer: the apps hide their print buttons.'
+      : !p.run_server ? 'LABEL_PRINTER_RUN_SERVER is off, so this server doesn\u2019t send labels itself.'
+      : p.source === 'settings' ? 'Labels go to ' + p.webhook + ' (LABEL_PRINTER_WEBHOOK). An address saved here takes its place.'
+      : 'Labels go to ' + p.webhook + '.';
+  }
+
+  $('printer-form').addEventListener('submit', action(async function () {
+    await api('PUT', 'admin/settings', { label_printer_webhook: $('printer-url').value.trim() });
+    var me = await api('GET', 'admin/me');
+    showPrinter(me.label_printer);
+    flash(me.label_printer.webhook ? 'Label printer saved. Basil apps show their print buttons the next time they connect.'
+      : 'Label printer removed.');
+  }));
+
+  $('printer-addon').addEventListener('click', function () {
+    $('printer-url').value = $('printer-addon').dataset.url;
+    $('printer-url').focus();
+  });
+
+  $('printer-test').addEventListener('click', action(async function () {
+    await api('POST', 'admin/label-printer/test', {});
+    flash('Test label sent to the printer.');
   }));
 
   // ------------------------------------------------------------ gemini

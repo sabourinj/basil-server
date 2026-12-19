@@ -1,4 +1,4 @@
-"""/chores/... Port of grocy's ChoresApiController (without printlabel and merge)."""
+"""/chores/... Port of grocy's ChoresApiController (without merge)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from ..context import Ctx
 from ..deps import get_ctx, json_body
 from ..query import filtered, query_list
+from ..services import labels
 from ..services.chores import ChoresService
 from ..services.common import empty, filter_bool, is_iso_date, is_iso_datetime, is_numeric, now
 
@@ -40,6 +41,18 @@ def undo_execution(execution_id: int, ctx: Ctx = Depends(get_ctx)):
 @router.get('/chores/{chore_id}')
 def chore_details(chore_id: int, ctx: Ctx = Depends(get_ctx)):
 	return ChoresService(ctx).chore_details(chore_id)
+
+
+@router.get('/chores/{chore_id}/printlabel')
+def chore_print_label(chore_id: int, ctx: Ctx = Depends(get_ctx)):
+	details = ChoresService(ctx).chore_details(chore_id)
+	data = labels.label_data(ctx.config, {
+		'chore': details['chore']['name'],
+		'grocycode': labels.grocycode('c', chore_id),
+		'details': details,
+	})
+	labels.print_now(ctx.config, data)
+	return data
 
 
 @router.post('/chores/{chore_id}/execute')

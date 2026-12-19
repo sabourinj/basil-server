@@ -11,7 +11,7 @@ import json
 import os
 from pathlib import Path
 
-VERSION = '0.1.14'
+VERSION = '0.1.15'
 # What /api/system/info reports as grocy_version. Clients use it to check compatibility,
 # so it names the grocy release whose API this server follows.
 GROCY_API_VERSION = {'Version': '4.7.1', 'ReleaseDate': '2026-09-04'}
@@ -64,6 +64,9 @@ DEFAULT_SETTINGS: dict = {
 	'FEATURE_FLAG_DISABLE_BROWSER_BARCODE_CAMERA_SCANNING': False,
 	'FEATURE_FLAG_AUTO_TORCH_ON_WITH_CAMERA': True,
 }
+
+# grocy settings the admin page can change (see effective_settings)
+ADMIN_PAGE_SETTINGS = ('LABEL_PRINTER_WEBHOOK', 'FEATURE_FLAG_LABEL_PRINTER')
 
 DEFAULT_USER_SETTINGS: dict = {
 	'night_mode': 'follow-system',
@@ -172,7 +175,18 @@ class Config:
 		self.user_settings_defaults = dict(DEFAULT_USER_SETTINGS)
 
 	def __getitem__(self, key):
+		if key in ADMIN_PAGE_SETTINGS:
+			return self.effective_settings([key])[key]
 		return self.settings[key]
+
+	def effective_settings(self, keys=None) -> dict:
+		"""The settings with what the admin page set on top: a label printer webhook set there wins over
+		LABEL_PRINTER_WEBHOOK and turns FEATURE_FLAG_LABEL_PRINTER on. What /api/system/config shows."""
+		settings = dict(self.settings) if keys is None else {k: self.settings[k] for k in keys}
+		webhook = (self.server_settings().get('label_printer_webhook') or '').strip()
+		if webhook:
+			settings.update({'LABEL_PRINTER_WEBHOOK': webhook, 'FEATURE_FLAG_LABEL_PRINTER': True})
+		return {k: v for k, v in settings.items() if keys is None or k in keys}
 
 	@property
 	def db_path(self) -> Path:

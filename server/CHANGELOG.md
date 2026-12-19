@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.15
+
+- **Labels print through Basil Server**, to the brother_ql label service (brotherql_grocylabels) or any grocy
+  label printer webhook. Set its address on the new **Label printer** card, which has a **Print a test label**
+  button, or with grocy's `LABEL_PRINTER_WEBHOOK` and `FEATURE_FLAG_LABEL_PRINTER` settings. A printer saved on
+  the admin page turns on grocy's label printer feature flag, so the Basil apps show their print buttons.
+  Under Home Assistant the card offers the Brother QL add-on's address
+  (`http://98a9a3ce-brotherql-grocylabels:8000/print`) in one click; 2D grocycodes and JSON are already the
+  defaults, as in grocy.
+- **The apps hear why a label didn't print**: "No label printer is set up" (400), or that the printer couldn't
+  be reached, didn't answer in 20 seconds, or answered with an error (502). Before, a failed print looked like a
+  printed one.
+- **Automatic labels print in the background**: labels on purchase ("Label per unit", "Single label") and the
+  reprint when opening or moving changes the due date. A purchase no longer waits for the printer, or fails
+  when it's off.
+- **Chore labels**: `/api/chores/{id}/printlabel` works (it answered 501).
+
 ## 0.1.14
 
 - **Fixes 0.1.13 not starting on some databases.** Its update stopped with "Unsupported product nesting level

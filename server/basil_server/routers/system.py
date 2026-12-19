@@ -75,7 +75,7 @@ def db_changed_time(ctx: Ctx = Depends(get_ctx)):
 
 @router.get('/system/config')
 def system_config(ctx: Ctx = Depends(get_ctx)):
-	config = dict(ctx.config.settings)
+	config = ctx.config.effective_settings()
 	config['LOCALE'] = config.get('DEFAULT_LOCALE', 'en')
 	return config
 

@@ -11,8 +11,9 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	                                      grocy's key QR code (`<url>/api|<key>`, as an SVG), which Basil scans;
 	                                      without url, it uses the public address
 	PUT    /api/admin/settings            {"public_url": "https://basil.example.org", "gemini_api_key": "...",
-	                                       "barcode_lookup": true}
-	                                      (ADMIN; either may be left out, and "" clears it)
+	                                       "barcode_lookup": true, "label_printer_webhook": "http://host:8000/print"}
+	                                      (ADMIN; any may be left out, and "" clears it)
+	POST   /api/admin/label-printer/test  prints a test label through the label printer webhook (ADMIN)
 	GET    /api/admin/gemini              whether there's a Gemini key (only its end), and who may use it (ADMIN)
 	PUT    /api/admin/users/{id}/ai       {"allowed": true|false}: may this user use the Gemini key (ADMIN)
 	POST   /api/admin/grocy-import/check  {"url", "api_key"}: what an import from grocy would copy (ADMIN)
@@ -40,7 +41,7 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import SESSION_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import apikeys, catalogs, gemini, grocy_import, sessions
+from ..services import apikeys, catalogs, gemini, grocy_import, labels, sessions
 from ..services.common import is_iso_datetime
 from ..services.users import verify_password
 
@@ -130,6 +131,14 @@ def me(request: Request, ctx: Ctx = Depends(get_ctx)):
 		'public_url': ctx.config.public_url,
 		# Whether /api/basil/barcode-lookup asks the public catalogs about unknown barcodes
 		'barcode_lookup': catalogs.enabled(ctx.config),
+		# The label printer webhook (grocy's LABEL_PRINTER_WEBHOOK), and whether the admin page or the settings set it
+		'label_printer': {
+			'webhook': labels.webhook(ctx.config) or None,
+			'source': labels.webhook_source(ctx.config),
+			'run_server': bool(ctx.config['LABEL_PRINTER_RUN_SERVER']),
+			# Under Home Assistant, the brotherql_grocylabels add-on's address, which the page offers
+			'suggested': labels.HOME_ASSISTANT_ADDON_WEBHOOK if os.environ.get('SUPERVISOR_TOKEN') else None,
+		},
 	}
 
 
@@ -148,7 +157,26 @@ def save_settings(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 		if not isinstance(body['barcode_lookup'], bool):
 			raise GrocyError('barcode_lookup must be true or false')
 		ctx.config.save_server_settings({'barcode_lookup': body['barcode_lookup']})
+	if 'label_printer_webhook' in body:
+		raw = str(body.get('label_printer_webhook') or '').strip()
+		if raw and (not raw.lower().startswith(('http://', 'https://')) or len(raw) > 500 or any(c.isspace() for c in raw)):
+			raise GrocyError('The label printer address must look like http://192.168.1.10:8000/print')
+		ctx.config.save_server_settings({'label_printer_webhook': raw or None})
 	return Response(status_code=204)
+
+
+@router.post('/label-printer/test')
+def test_label_printer(ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	if not ctx.config['LABEL_PRINTER_RUN_SERVER']:
+		raise GrocyError("LABEL_PRINTER_RUN_SERVER is off, so this server doesn't send labels itself")
+	data = labels.label_data(ctx.config, {
+		'product': 'Basil test label',
+		'grocycode': labels.grocycode('p', 0),
+		'due_date': 'DD: ' + datetime.now().strftime('%Y-%m-%d'),
+	})
+	labels.print_now(ctx.config, data)
+	return data
 
 
 @router.get('/gemini')

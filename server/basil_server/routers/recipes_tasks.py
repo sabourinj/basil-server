@@ -63,7 +63,7 @@ def recipe_print_label(recipe_id: int, ctx: Ctx = Depends(get_ctx)):
 		'grocycode': labels.grocycode('r', recipe_id),
 		'details': recipe,
 	})
-	labels.maybe_print(ctx.config, data, only_if_feature_enabled=False)
+	labels.print_now(ctx.config, data)
 	return data
 
 

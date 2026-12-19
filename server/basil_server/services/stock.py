@@ -294,7 +294,7 @@ class StockService:
 		})
 		if self.config['FEATURE_FLAG_STOCK_BEST_BEFORE_DATE_TRACKING']:
 			data['due_date'] = f'DD: {due_date}'
-		labels.maybe_print(self.config, data)
+		labels.print_later(self.config, data)
 
 	# ------------------------------------------------------------------ consume
 

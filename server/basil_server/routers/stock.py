@@ -99,7 +99,7 @@ def stock_entry_print_label(entry_id: int, ctx: Ctx = Depends(get_ctx)):
 	})
 	if ctx.config['FEATURE_FLAG_STOCK_BEST_BEFORE_DATE_TRACKING']:
 		data['due_date'] = f"DD: {entry['best_before_date']}"
-	labels.maybe_print(ctx.config, data, only_if_feature_enabled=False)
+	labels.print_now(ctx.config, data)
 	return data
 
 
@@ -180,7 +180,7 @@ def product_print_label(product_id: int, ctx: Ctx = Depends(get_ctx)):
 		'grocycode': labels.grocycode('p', product_id),
 		'details': details,
 	})
-	labels.maybe_print(ctx.config, data, only_if_feature_enabled=False)
+	labels.print_now(ctx.config, data)
 	return data
 
 

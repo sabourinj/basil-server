@@ -22,7 +22,7 @@ log = logging.getLogger('basil_server')
 # Parts of grocy's API this server doesn't have yet. They answer 501 rather than 404 so a
 # client can tell "not implemented" from "wrong URL".
 NOT_IMPLEMENTED = [
-	('GET', '/chores/{p1}/printlabel'), ('POST', '/chores/{p1}/merge/{p2}'),
+	('POST', '/chores/{p1}/merge/{p2}'),
 	('GET', '/batteries'), ('GET', '/batteries/{p1}'), ('POST', '/batteries/{p1}/charge'),
 	('POST', '/batteries/charge-cycles/{p1}/undo'), ('GET', '/batteries/{p1}/printlabel'),
 	('GET', '/calendar/ical'), ('GET', '/calendar/ical/sharing-link'),

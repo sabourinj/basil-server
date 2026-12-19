@@ -239,9 +239,8 @@ def test_edit_stock_entry_and_print_label(api, product):
 	assert {r['transaction_type'] for r in rows} == {'stock-edit-old', 'stock-edit-new'}
 	assert api.get(f"/stock/entry/{entry['id']}")['amount'] == 5
 
-	label = api.get(f"/stock/entry/{entry['id']}/printlabel")
-	assert label['grocycode'] == f"grcy:p:{pid}:{entry['stock_id']}"
-	assert api.get(f'/stock/products/{pid}/printlabel')['grocycode'] == f'grcy:p:{pid}'
+	# No printer set up: an error the apps show, not a label that never prints (test_labels.py has the rest)
+	assert 'No label printer' in api.get(f"/stock/entry/{entry['id']}/printlabel", expect=400)['error_message']
 
 
 def test_volatile_and_missing(api, product):
