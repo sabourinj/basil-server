@@ -1,4 +1,4 @@
-"""Switch from Grocy, with another basil-server (which speaks grocy's API) standing in for grocy."""
+"""Import from Grocy, with another basil-server (which speaks grocy's API) standing in for grocy."""
 
 import base64
 import sqlite3
@@ -62,9 +62,31 @@ def grocy(tmp_path, monkeypatch):
 	api.post('/objects/meal_plan', {'day': '2026-12-20', 'type': 'recipe', 'recipe_id': recipe, 'recipe_servings': 2})
 	api.post('/objects/tasks', {'name': 'Clean the fridge', 'due_date': '2026-12-21'})
 
+	# Custom entities: one with fields (a text one and a picture), one with fields but a row
+	# that has no values set, and one with no fields at all
+	api.post('/objects/userentities', {'name': 'pets', 'caption': 'Pets'})
+	api.post('/objects/userfields', {'entity': 'userentity-pets', 'name': 'species', 'caption': 'Species',
+		'type': 'text-single-line'})
+	api.post('/objects/userfields', {'entity': 'userentity-pets', 'name': 'photo', 'caption': 'Photo', 'type': 'image'})
+	pets = api.get('/objects/userentities', params={'query[]': 'name=pets'})[0]['id']
+	photo = base64.b64encode(b'rex.png').decode()
+	api.put(f'/files/userfiles/{photo}', headers={'Content-Type': 'image/png'}, content=PNG)
+	rex = api.post('/objects/userobjects', {'userentity_id': pets})['created_object_id']
+	api.put(f'/userfields/userentity-pets/{rex}', {'species': 'Dog', 'photo': photo})
+	tom = api.post('/objects/userobjects', {'userentity_id': pets})['created_object_id']
+	api.put(f'/userfields/userentity-pets/{tom}', {'species': 'Cat'})
+	api.post('/objects/userentities', {'name': 'rooms', 'caption': 'Rooms'})
+	api.post('/objects/userfields', {'entity': 'userentity-rooms', 'name': 'floor', 'caption': 'Floor',
+		'type': 'number'})
+	rooms = api.get('/objects/userentities', params={'query[]': 'name=rooms'})[0]['id']
+	api.post('/objects/userobjects', {'userentity_id': rooms})
+	api.post('/objects/userentities', {'name': 'notes', 'caption': 'Notes'})
+	notes = api.get('/objects/userentities', params={'query[]': 'name=notes'})[0]['id']
+	api.post('/objects/userobjects', {'userentity_id': notes})
+
 	api.post('/users', {'username': 'kim', 'password': 'kimkimkim'}, expect=204)
 	api.put('/user/settings/stock_due_soon_days', {'value': 3})
-	return {'client': client, 'config': config, 'key': key, 'api': api, 'milk': milk}
+	return {'client': client, 'config': config, 'key': key, 'api': api, 'milk': milk, 'pets': {'rex': rex, 'tom': tom}}
 
 
 def rows(db_path, table):
@@ -83,10 +105,10 @@ def wait_for(api, timeout=30):
 		if job['state'] != 'running':
 			return job
 		time.sleep(0.2)
-	raise AssertionError('the switch from grocy did not finish')
+	raise AssertionError('the import from grocy did not finish')
 
 
-def test_switch_from_grocy(grocy, client, config):
+def test_import_from_grocy(grocy, client, config):
 	client.app.state.grocy_http_client = grocy['client']
 	admin = session_api(client)
 	own_key = (config.data_dir / 'initial-api-key.txt').read_text().strip()
@@ -100,7 +122,7 @@ def test_switch_from_grocy(grocy, client, config):
 	assert job['state'] == 'running'
 	job = wait_for(admin)
 	assert job['state'] == 'done', job['error']
-	assert job['summary']['counts']['files'] == 2
+	assert job['summary']['counts']['files'] == 3
 
 	# Every copied table matches grocy's row for row, ids included: no inverse conversions or
 	# meal plan recipes added on the way by grocy's triggers
@@ -124,6 +146,19 @@ def test_switch_from_grocy(grocy, client, config):
 		headers={'GROCY-API-KEY': own_key}).content == b'%PDF-1.4 label'
 	assert api.get('/recipes/fulfillment')
 	assert len(api.get('/objects/meal_plan')) == 1
+
+	# Custom entities: the entities, their rows, the rows' values and a picture in one of them
+	assert sorted(e['name'] for e in api.get('/objects/userentities')) == ['notes', 'pets', 'rooms']
+	assert len(api.get('/objects/userobjects')) == 4
+	rex, tom = grocy['pets']['rex'], grocy['pets']['tom']
+	rex_values = api.get(f'/userfields/userentity-pets/{rex}')
+	assert rex_values['species'] == 'Dog'
+	assert client.get('/api/files/userfiles/' + rex_values['photo'], headers={'GROCY-API-KEY': own_key}).content == PNG
+	assert api.get(f'/userfields/userentity-pets/{tom}')['species'] == 'Cat'
+	assert not api.get(f'/userfields/userentity-pets/{tom}').get('photo')
+	# ...and they can still be edited
+	api.put(f'/userfields/userentity-pets/{tom}', {'species': 'Tabby cat'})
+	assert api.get(f'/userfields/userentity-pets/{tom}')['species'] == 'Tabby cat'
 
 	# Users: grocy's, with basil-server's password for the same name; the rest need one set
 	assert sorted(u['username'] for u in api.get('/users')) == ['admin', 'kim']
@@ -165,7 +200,7 @@ def test_needs_a_grocy_admin_key_and_a_basil_admin(grocy, client):
 	res = admin.post('/admin/grocy-import/check', {'url': 'http://grocy.test', 'api_key': kim_grocy_key}, expect=400)
 	assert "isn't an admin" in res['error_message']
 
-	# On the basil-server side, only admins may switch
+	# On the basil-server side, only admins may import
 	admin.post('/users', {'username': 'lee', 'password': 'leeleelee'}, expect=204)
 	lee_id = next(u['id'] for u in admin.get('/users') if u['username'] == 'lee')
 	admin.put(f'/users/{lee_id}/permissions', {'permissions': []})

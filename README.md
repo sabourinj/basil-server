@@ -29,7 +29,7 @@ Open `http://<host>:9283` in a browser and sign in as `admin` to see that key an
 change the default password. The key is also printed at startup and saved to `data/initial-api-key.txt`.
 Point Basil Web at `http://<host>:9283` with a key.
 
-To bring over an existing grocy install's data, use **Switch from Grocy** on the admin page (see below). Or
+To bring over an existing grocy install's data, use **Import from Grocy** on the admin page (see below). Or
 stop grocy and copy its `data/grocy.db` and `data/storage/` into the data folder first; any pending migrations run
 on start.
 
@@ -53,14 +53,14 @@ Copy a key there. In Basil's app options, set the Grocy URL to the address the p
 
 Setting `api_key` in the options instead adds that key at startup, as `BASIL_API_KEY` does.
 
-To bring your data over from the grocy app, use **Switch from Grocy** on the admin page with the address
+To bring your data over from the grocy app, use **Import from Grocy** on the admin page with the address
 `http://a0d7b954-grocy` and an API key from grocy.
 
-## Switch from Grocy
+## Import from Grocy
 
-The admin page's **Switch from Grocy** card copies everything from a running grocy server, over grocy's API.
+The admin page's **Import from Grocy** card copies everything from a running grocy server, over grocy's API.
 Enter grocy's address and an API key that belongs to a grocy admin, then press **Check**. It shows grocy's version
-and how much it holds; nothing has changed yet. **Replace basil-server's data with this** then copies:
+and how much it holds; nothing has changed yet. **Import, replacing basil-server's data** then copies:
 
 * every table: products, barcodes, units and conversions, locations, stock and its history, shopping lists,
   recipes, the meal plan, tasks, equipment, chores, batteries, custom fields and custom entities. grocy's ids are
@@ -79,7 +79,7 @@ What grocy's API doesn't reveal, and what happens instead:
 * **API keys.** grocy never lists them, so basil-server keeps its own. Apps already connected to basil-server stay
   connected; apps that used a grocy key need a key from the admin page.
 * **Passwords.** A user with the same name in both keeps their basil-server password. Others need one set under
-  Users before they can sign in. The admin running the switch always stays signed in and an admin.
+  Users before they can sign in. The admin running the import always stays signed in and an admin.
 * **Other users' settings.** grocy only shows the settings of the user whose key is used.
 
 ## HTTPS with Let's Encrypt
@@ -201,9 +201,9 @@ Over HTTP, the routes the admin page uses. They accept an API key, or the sessio
 | `GET` | `/api/admin/api-keys` | Your keys (all keys for an `ADMIN`), without the secret |
 | `GET` | `/api/admin/api-keys/{id}/key` | One key's secret (your own, or any key for an `ADMIN`) |
 | `GET` | `/api/admin/api-keys/{id}/qr?url=http://host:9283` | The key as a QR code (SVG) in grocy's format, `<url>/api\|<key>`, which the Basil app scans to connect. Without `url`, the public address |
-| `POST` | `/api/admin/grocy-import/check` | `{"url", "api_key"}`: what Switch from Grocy would copy (`ADMIN` only) |
+| `POST` | `/api/admin/grocy-import/check` | `{"url", "api_key"}`: what Import from Grocy would copy (`ADMIN` only) |
 | `POST` | `/api/admin/grocy-import` | `{"url", "api_key"}`: replace everything with grocy's data, in the background (`ADMIN` only) |
-| `GET` | `/api/admin/grocy-import` | How the switch is going: `state` (`running`, `done`, `failed`), `step`, `done` of `total`, `notes`, `summary` |
+| `GET` | `/api/admin/grocy-import` | How the import is going: `state` (`running`, `done`, `failed`), `step`, `done` of `total`, `notes`, `summary` |
 | `PUT` | `/api/admin/settings` | `{"public_url": "https://basil.example.org"}`: the public address QR codes use (`ADMIN` only; `""` clears it). Kept in `data/basil-settings.json` |
 | `POST` | `/api/admin/api-keys` | `{"description": "...", "user_id": 2, "expires": "2027-01-01 00:00:00"}` → the new key. Only an `ADMIN` can create keys for other users |
 | `DELETE` | `/api/admin/api-keys/{id}` | Revoke a key (your own, or any key for an `ADMIN`) |

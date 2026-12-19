@@ -11,7 +11,7 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	                                      grocy's key QR code (`<url>/api|<key>`, as an SVG), which Basil scans;
 	                                      without url, it uses the public address
 	PUT    /api/admin/settings            {"public_url": "https://basil.example.org"} (ADMIN; "" clears it)
-	POST   /api/admin/grocy-import/check  {"url", "api_key"}: what a switch from grocy would copy (ADMIN)
+	POST   /api/admin/grocy-import/check  {"url", "api_key"}: what an import from grocy would copy (ADMIN)
 	POST   /api/admin/grocy-import        {"url", "api_key"}: replace everything with grocy's data, in the background (ADMIN)
 	GET    /api/admin/grocy-import        how that's going (ADMIN)
 	POST   /api/admin/api-keys            {"description": "...", "user_id": 2?, "expires": "..."?} -> the new key
@@ -203,7 +203,7 @@ def revoke_key(key_id: int, ctx: Ctx = Depends(get_ctx)):
 	return Response(status_code=204)
 
 
-# ------------------------------------------------------------------ switch from grocy
+# ------------------------------------------------------------------ import from grocy
 
 def _grocy_source(request: Request, body: dict) -> grocy_import.GrocySource:
 	try:

@@ -1,4 +1,4 @@
-"""Switch from Grocy: copy everything from a running grocy server into basil-server, over grocy's API.
+"""Import from Grocy: copy everything from a running grocy server into basil-server, over grocy's API.
 
 basil-server uses grocy's own schema, so rows are copied as they are, ids and all, and every
 reference between them stays valid. The copy is built in a new database next to the live one;
@@ -208,7 +208,7 @@ def start(config, source: GrocySource, importer: dict) -> Job:
 	global _job
 	with _lock:
 		if _job.state == 'running':
-			raise ImportFailed('A switch from grocy is already running')
+			raise ImportFailed('An import from grocy is already running')
 		_job = Job(state='running', started=_now())
 		job = _job
 	threading.Thread(target=_run, args=(config, source, importer, job), name='grocy-import', daemon=True).start()
@@ -224,11 +224,11 @@ def _run(config, source: GrocySource, importer: dict, job: Job):
 		job.summary = run(config, source, importer, job)
 		job.state = 'done'
 		job.progress('Done')
-		log.warning('Switched from grocy at %s: %s', source.url, job.summary.get('counts'))
+		log.warning('Imported from grocy at %s: %s', source.url, job.summary.get('counts'))
 	except ImportFailed as ex:
 		job.state, job.error = 'failed', str(ex)
 	except Exception as ex:  # noqa: BLE001 - reported on the admin page rather than lost in a thread
-		log.exception('Switching from grocy failed')
+		log.exception('Importing from grocy failed')
 		job.state, job.error = 'failed', f'{ex.__class__.__name__}: {ex}'
 	finally:
 		job.finished = _now()
@@ -392,7 +392,7 @@ def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: 
 	_copy_rows(db, 'users', data['users'], notes, extra=password)
 	id_by_name = {u['username']: u['id'] for u in data['users']}
 
-	# Whoever runs the switch must still be able to sign in afterwards
+	# Whoever runs the import must still be able to sign in afterwards
 	importer_name = importer['username']
 	if importer_name not in id_by_name:
 		id_by_name[importer_name] = db.insert('users', {
@@ -499,7 +499,7 @@ def run(config, source: GrocySource, importer: dict, job: Job | None = None) -> 
 			db.close()
 
 		# Switch over: back up what's there, then move the new database and files in
-		job.progress('Switching over')
+		job.progress('Putting the new data in place')
 		stamp = dt.datetime.now().strftime('%Y%m%d-%H%M%S')
 		backup = config.data_dir / 'backups' / f'before-grocy-import-{stamp}'
 		backup.mkdir(parents=True)
