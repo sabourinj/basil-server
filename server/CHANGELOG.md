@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.8
+
+- **Database card** for admins: the database's size, pictures and files by kind, backups, free disk space, the
+  schema's grocy migration and SQLite version, and the row count of each main table. It's also at
+  `/api/admin/database`.
+- **Users:** a white **New user** button opens the form; the fields stay hidden until then. Your own row has no
+  **Set password**: change your own password under Account.
+- **Passwords are typed twice** into password fields, each with a Show button, when adding a user, setting a
+  user's password or changing your own. Set password no longer uses the browser's prompt box.
+
 ## 0.1.7
 
 - **Import from Grocy is now a step-by-step wizard.** Press **Start an import**, then give grocy's address (filled

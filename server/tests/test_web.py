@@ -187,3 +187,29 @@ def test_public_address_setting(client, config):
 
 	api.put('/admin/settings', {'public_url': ''})
 	assert api.get('/admin/me')['public_url'] is None
+
+
+def test_database_metrics(client, config):
+	admin = session_api(client)
+	milk = admin.post('/objects/products', {'name': 'Milk', 'location_id': 1, 'qu_id_purchase': 1, 'qu_id_stock': 1})
+	assert milk['created_object_id']
+	(config.storage_path / 'productpictures').mkdir(parents=True, exist_ok=True)
+	(config.storage_path / 'productpictures' / 'milk.png').write_bytes(b'x' * 1000)
+	backup = config.data_dir / 'backups' / 'before-grocy-import-20261219-000000'
+	backup.mkdir(parents=True)
+	(backup / 'grocy.db').write_bytes(b'y' * 500)
+
+	m = admin.get('/admin/database')
+	assert m['database']['size'] >= config.db_path.stat().st_size > 0
+	assert m['database']['latest_migration'] and m['database']['sqlite_version']
+	assert m['tables']['products'] == 1 and m['tables']['users'] == 1 and m['tables']['api_keys'] >= 1
+	assert m['storage']['groups']['productpictures'] == {'size': 1000, 'files': 1}
+	assert m['storage']['files'] == 1
+	assert m['backups'][0]['name'] == backup.name and m['backups'][0]['size'] == 500
+	assert m['disk']['free'] > 0
+
+	# Admins only
+	admin.post('/users', {'username': 'lee', 'password': 'leeleelee'}, expect=204)
+	lee_id = next(u['id'] for u in admin.get('/users') if u['username'] == 'lee')
+	admin.put(f'/users/{lee_id}/permissions', {'permissions': []})
+	session_api(client, 'lee', 'leeleelee').get('/admin/database', expect=403)

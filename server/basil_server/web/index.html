@@ -86,6 +86,17 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
 .wiz .check input { flex:none; width:1.1rem; height:1.1rem; margin:.2rem 0 0; padding:0; }
 /* Inside a light box (done, failed) the grey labels and notes for dark cards would vanish */
 .msg dt, .err dt, .msg .notes, .err .notes, .msg .meta, .err .meta { color:#5D3A50; }
+/* A password field with a Show button inside it */
+.pw { position:relative; display:flex; flex:1 1 15rem; min-width:0; }
+.pw input { flex:1; width:100%; padding-right:4.5rem; box-sizing:border-box; }
+.pw .show { position:absolute; right:.3rem; top:50%; transform:translateY(-50%); padding:.2rem .65rem; font-size:13px; }
+.form-actions { display:flex; gap:.5rem; flex-wrap:wrap; flex-basis:100%; }
+.item form { margin-top:.5rem; }
+/* Database */
+h3.sub { font-size:.85rem; font-weight:600; color:#D3D3D3; margin:1rem 0 .4rem; }
+dl.counts { grid-template-columns:repeat(auto-fill, 11rem 4.5rem); }
+dl.counts dd { font-variant-numeric:tabular-nums; }
+#db-summary .meta { color:#D3D3D3; font-size:14px; }
 [hidden] { display:none !important; }
 </style>
 </head>
@@ -140,11 +151,21 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
   <div class="card" id="users-card" hidden>
     <h2>Users</h2>
     <div id="users"></div>
-    <form id="user-form" autocomplete="off">
-      <input name="username" placeholder="Username" required>
-      <input name="password" type="password" placeholder="Password" autocomplete="new-password" required minlength="8">
-      <button class="secondary">Add user</button>
+    <div class="row" id="new-user-row" style="margin-top:.75rem"><button type="button" id="new-user">New user</button></div>
+    <form id="user-form" autocomplete="off" hidden>
+      <input name="username" placeholder="Username" autocomplete="off" required aria-label="Username">
+      <span class="pw"><input name="password" type="password" placeholder="Password" autocomplete="new-password" required minlength="8" aria-label="Password"><button type="button" class="small secondary show" aria-label="Show password">Show</button></span>
+      <span class="pw"><input name="password2" type="password" placeholder="Repeat password" autocomplete="new-password" required minlength="8" aria-label="Repeat password"><button type="button" class="small secondary show" aria-label="Show password">Show</button></span>
+      <div class="form-actions"><button>Add user</button><button type="button" class="secondary" id="user-cancel">Cancel</button></div>
     </form>
+  </div>
+
+  <div class="card" id="db-card" hidden>
+    <h2>Database</h2>
+    <dl id="db-summary"></dl>
+    <h3 class="sub">Rows</h3>
+    <dl id="db-tables" class="counts"></dl>
+    <div class="row" style="margin-top:.75rem"><button type="button" class="small secondary" id="db-refresh">Refresh</button></div>
   </div>
 
   <div class="card" id="grocy-card" hidden>
@@ -156,9 +177,10 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
     <h2>Account</h2>
     <dl><dt>Signed in as</dt><dd id="whoami"></dd></dl>
     <form id="pw-form">
-      <input name="current_password" type="password" placeholder="Current password" autocomplete="current-password" required>
-      <input name="new_password" type="password" placeholder="New password" autocomplete="new-password" required minlength="8">
-      <button class="secondary">Change password</button>
+      <span class="pw"><input name="current_password" type="password" placeholder="Current password" autocomplete="current-password" required aria-label="Current password"><button type="button" class="small secondary show" aria-label="Show password">Show</button></span>
+      <span class="pw"><input name="new_password" type="password" placeholder="New password" autocomplete="new-password" required minlength="8" aria-label="New password"><button type="button" class="small secondary show" aria-label="Show password">Show</button></span>
+      <span class="pw"><input name="new_password2" type="password" placeholder="Repeat new password" autocomplete="new-password" required minlength="8" aria-label="Repeat new password"><button type="button" class="small secondary show" aria-label="Show password">Show</button></span>
+      <div class="form-actions"><button class="secondary">Change password</button></div>
     </form>
     <div class="row" id="signout-row" style="margin-top:.75rem"><button class="secondary" id="signout">Sign out</button></div>
   </div>
@@ -234,6 +256,44 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
     return out;
   }
 
+  // Passwords: always typed twice into password fields, each with a Show button
+  function pwField(name, placeholder) {
+    return h('span', { class: 'pw' },
+      h('input', { name: name, type: 'password', placeholder: placeholder, autocomplete: 'new-password', required: '',
+        minlength: '8', 'aria-label': placeholder }),
+      h('button', { type: 'button', class: 'small secondary show', 'aria-label': 'Show password', text: 'Show' }));
+  }
+
+  function hidePasswords(form) {
+    form.querySelectorAll('.pw input').forEach(function (i) { i.type = 'password'; });
+    form.querySelectorAll('.pw .show').forEach(function (b) { b.textContent = 'Show'; b.setAttribute('aria-label', 'Show password'); });
+  }
+
+  function clearForm(form) {
+    form.reset();
+    hidePasswords(form);
+  }
+
+  // The two entries have to match; says so on the second field if not
+  function passwordsMatch(form, name) {
+    var again = form[name + '2'];
+    again.setCustomValidity(form[name].value === again.value ? '' : 'The passwords don\u2019t match.');
+    return again.reportValidity();
+  }
+
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest && e.target.closest('.pw .show');
+    if (!btn) return;
+    var input = btn.parentNode.querySelector('input');
+    var showing = input.type === 'password';
+    input.type = showing ? 'text' : 'password';
+    btn.textContent = showing ? 'Hide' : 'Show';
+    btn.setAttribute('aria-label', showing ? 'Hide password' : 'Show password');
+  });
+  document.addEventListener('input', function (e) {
+    if (e.target.closest && e.target.closest('.pw')) e.target.setCustomValidity('');
+  });
+
   // navigator.clipboard needs https or localhost; a LAN address over http has neither.
   async function copy(text) {
     try {
@@ -286,7 +346,9 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
     $('signout-row').hidden = me.auth !== 'session';
     renderServer();
     $('grocy-card').hidden = !me.is_admin;
-    await Promise.all([loadKeys(), me.is_admin ? loadUsers() : null, me.is_admin ? loadGrocyImport() : null]);
+    $('db-card').hidden = !me.is_admin;
+    await Promise.all([loadKeys(), me.is_admin ? loadUsers() : null, me.is_admin ? loadGrocyImport() : null,
+      me.is_admin ? loadDatabase() : null]);
   }
 
   // Where a phone reaches this server. The page's own address is wrong for that when it was opened
@@ -429,15 +491,31 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
     list.replaceChildren();
     users.forEach(function (u) {
       owner.append(h('option', { value: u.id, text: 'Owner: ' + u.username }));
-      var reset = h('button', { class: 'small secondary', text: 'Set password' });
-      reset.addEventListener('click', action(async function () {
-        var pw = prompt('New password for ' + u.username + ' (at least 8 characters):');
-        if (pw === null) return;
-        if (pw.length < 8) throw new Error('The password needs at least 8 characters.');
-        await api('PUT', 'users/' + u.id, { username: u.username, first_name: u.first_name, last_name: u.last_name, password: pw });
-        flash('Password changed for ' + u.username + '.');
-        if (u.id === me.user.id) await load();
-      }));
+      var self = u.id === me.user.id;
+      // Your own password is changed under Account, with your current one
+      var reset = self ? null : h('button', { class: 'small secondary', text: 'Set password' });
+      var pwForm = self ? null : h('form', { autocomplete: 'off', hidden: '' },
+        pwField('password', 'New password for ' + u.username), pwField('password2', 'Repeat password'),
+        h('div', { class: 'form-actions' }, h('button', { class: 'small', text: 'Save password' }),
+          h('button', { type: 'button', class: 'small secondary', text: 'Cancel', onclick: function () {
+            clearForm(pwForm); pwForm.hidden = true; reset.hidden = false;
+          } })));
+      if (reset) {
+        reset.addEventListener('click', function () {
+          reset.hidden = true;
+          pwForm.hidden = false;
+          pwForm.password.focus();
+        });
+        pwForm.addEventListener('submit', action(async function () {
+          if (!passwordsMatch(pwForm, 'password')) return;
+          await api('PUT', 'users/' + u.id, { username: u.username, first_name: u.first_name, last_name: u.last_name,
+            password: pwForm.password.value });
+          clearForm(pwForm);
+          pwForm.hidden = true;
+          reset.hidden = false;
+          flash('Password changed for ' + u.username + '.');
+        }));
+      }
       var del = h('button', { class: 'small secondary', text: 'Delete' });
       del.addEventListener('click', action(async function () {
         if (!confirm('Delete ' + u.username + '? Their API keys stop working.')) return;
@@ -445,14 +523,66 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
         flash(u.username + ' deleted.');
         await Promise.all([loadUsers(), loadKeys()]);
       }));
-      var self = u.id === me.user.id;
       list.append(h('div', { class: 'item' },
         h('div', {}, h('strong', { text: userLabel(u) }), self ? h('span', { class: 'tag', text: 'you' }) : null),
-        h('div', { class: 'row' }, reset, self ? null : del)));
+        self ? h('div', { class: 'meta', text: 'Change your own password under Account.' })
+          : h('div', { class: 'row' }, reset, del),
+        pwForm));
     });
     owner.value = String(me.user.id);
   }
 
+
+  // ------------------------------------------------------------ database
+
+  var DB_TABLES = [['products', 'Products'], ['product_barcodes', 'Barcodes'], ['stock', 'Stock entries'],
+    ['stock_log', 'Stock history'], ['locations', 'Locations'], ['shopping_list', 'Shopping list items'],
+    ['recipes', 'Recipes'], ['meal_plan', 'Meal plan entries'], ['tasks', 'Tasks'], ['chores', 'Chores'],
+    ['chores_log', 'Chore history'], ['batteries', 'Batteries'], ['equipment', 'Equipment'],
+    ['userfields', 'Custom fields'], ['userfield_values', 'Custom field values'], ['userentities', 'Custom entities'],
+    ['userobjects', 'Custom entity rows'], ['users', 'Users'], ['api_keys', 'API keys']];
+  var STORAGE_GROUPS = { productpictures: 'product pictures', recipepictures: 'recipe pictures',
+    equipmentmanuals: 'equipment manuals', userfiles: 'custom field files', userpictures: 'user pictures' };
+
+  function bytes(n) {
+    var units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
+    var i = 0;
+    while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+    return (i === 0 ? n : n.toFixed(n < 10 ? 1 : 0)) + ' ' + units[i];
+  }
+
+  function count(n) { return Number(n).toLocaleString(); }
+
+  async function loadDatabase() {
+    var m = await api('GET', 'admin/database');
+    var dl = $('db-summary');
+    dl.replaceChildren();
+    var add = function (label) {
+      dl.append(h('dt', { text: label }), h.apply(null, ['dd', {}].concat(Array.prototype.slice.call(arguments, 1))));
+    };
+    var d = m.database;
+    add('Database', bytes(d.size) + (d.free ? ' (' + bytes(d.free) + ' unused)' : ''),
+      h('div', { class: 'meta', text: 'Last changed ' + d.changed }));
+    var groups = Object.keys(m.storage.groups).filter(function (g) { return m.storage.groups[g].files; })
+      .map(function (g) { return (STORAGE_GROUPS[g] || g) + ' ' + bytes(m.storage.groups[g].size); });
+    add('Pictures and files', bytes(m.storage.size) + ' in ' + count(m.storage.files) + ' file' + (m.storage.files === 1 ? '' : 's'),
+      groups.length ? h('div', { class: 'meta', text: groups.join(' \u00b7 ') }) : null);
+    var latest = m.backups[0];
+    add('Backups', latest ? count(m.backups.length) + ' \u00b7 latest ' + latest.created + ' (' + bytes(latest.size) + ')' : 'None yet',
+      latest ? h('div', { class: 'meta', text: 'In the data folder\u2019s backups/' + latest.name }) : null);
+    add('Disk', bytes(m.disk.free) + ' free of ' + bytes(m.disk.total));
+    add('Schema', 'grocy migration ' + d.latest_migration + ' \u00b7 SQLite ' + d.sqlite_version + ' \u00b7 ' +
+      String(d.journal_mode).toUpperCase() + ' journal');
+
+    var tables = $('db-tables');
+    tables.replaceChildren();
+    DB_TABLES.forEach(function (t) {
+      if (m.tables[t[0]] === undefined) return;
+      tables.append(h('dt', { text: t[1] }), h('dd', { text: count(m.tables[t[0]]) }));
+    });
+  }
+
+  $('db-refresh').addEventListener('click', action(loadDatabase));
 
   // ------------------------------------------------------------ import from grocy
 
@@ -710,17 +840,30 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
       : 'Public address cleared. QR codes use the local address.');
   }));
 
+  function showNewUser(open) {
+    var form = $('user-form');
+    if (!open) clearForm(form);
+    form.hidden = !open;
+    $('new-user-row').hidden = open;
+    if (open) form.username.focus();
+  }
+  $('new-user').addEventListener('click', function () { showNewUser(true); });
+  $('user-cancel').addEventListener('click', function () { showNewUser(false); });
+
   $('user-form').addEventListener('submit', action(async function (e) {
-    var body = formData(e.target);
+    if (!passwordsMatch(e.target, 'password')) return;
+    var body = { username: e.target.username.value.trim(), password: e.target.password.value };
     await api('POST', 'users', body);
-    e.target.reset();
+    showNewUser(false);
     flash(body.username + ' added.');
     await loadUsers();
   }));
 
   $('pw-form').addEventListener('submit', action(async function (e) {
-    await api('POST', 'admin/password', formData(e.target));
-    e.target.reset();
+    if (!passwordsMatch(e.target, 'new_password')) return;
+    await api('POST', 'admin/password', { current_password: e.target.current_password.value,
+      new_password: e.target.new_password.value });
+    clearForm(e.target);
     flash('Password changed. Other browsers signed in as you have been signed out.');
     await load();
   }));

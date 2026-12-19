@@ -184,6 +184,11 @@ in with its API key and can't get past Access's login page.
 ## API keys
 
 The admin page at `/` covers keys and users. Admins see and manage every user's keys; other users see their own.
+Admins add users with **New user** and set other users' passwords with **Set password**. You change your own
+password under Account, with your current one. Every new password is typed twice, into password fields with a
+Show button. Admins also see a **Database** card: the database's size, pictures and files by kind, backups, free
+disk space, the schema's grocy migration and the row count of each main table.
+
 The same things from the command line:
 
 ```bash
@@ -212,6 +217,7 @@ Over HTTP, the routes the admin page uses. They accept an API key, or the sessio
 | `POST` | `/api/admin/grocy-import/check` | `{"url", "api_key"}`: what Import from Grocy would copy (`ADMIN` only) |
 | `POST` | `/api/admin/grocy-import` | `{"url", "api_key"}`: replace everything with grocy's data, in the background (`ADMIN` only) |
 | `GET` | `/api/admin/grocy-import` | How the import is going: `state` (`running`, `done`, `failed`), `step`, `done` of `total`, `notes`, `summary` |
+| `GET` | `/api/admin/database` | `database` (size, unused space, last change, journal mode, SQLite version, migrations), `storage` (size and files per group), `tables` (row counts), `backups`, `disk` (free and total) (`ADMIN` only) |
 | `PUT` | `/api/admin/settings` | `{"public_url": "https://basil.example.org"}`: the public address QR codes use (`ADMIN` only; `""` clears it). Kept in `data/basil-settings.json` |
 | `POST` | `/api/admin/api-keys` | `{"description": "...", "user_id": 2, "expires": "2027-01-01 00:00:00"}` → the new key. Only an `ADMIN` can create keys for other users |
 | `DELETE` | `/api/admin/api-keys/{id}` | Revoke a key (your own, or any key for an `ADMIN`) |

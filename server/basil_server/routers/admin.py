@@ -14,6 +14,7 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	POST   /api/admin/grocy-import/check  {"url", "api_key"}: what an import from grocy would copy (ADMIN)
 	POST   /api/admin/grocy-import        {"url", "api_key"}: replace everything with grocy's data, in the background (ADMIN)
 	GET    /api/admin/grocy-import        how that's going (ADMIN)
+	GET    /api/admin/database            database and storage sizes, row counts, backups and disk space (ADMIN)
 	POST   /api/admin/api-keys            {"description": "...", "user_id": 2?, "expires": "..."?} -> the new key
 	DELETE /api/admin/api-keys/{id}       revoke (own keys, or any key for ADMIN)
 """
@@ -22,8 +23,10 @@ from __future__ import annotations
 
 import io
 import os
+import shutil
 import socket
 import time
+from datetime import datetime
 
 import segno
 from fastapi import APIRouter, Depends, Request, Response
@@ -242,3 +245,81 @@ def grocy_import_start(request: Request, body: dict = Depends(json_body), ctx: C
 def grocy_import_status(ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	return grocy_import.current_job().as_dict()
+
+
+# ------------------------------------------------------------------ database metrics
+
+# The tables counted on the admin page, in the order it shows them
+METRIC_TABLES = (
+	'products', 'product_barcodes', 'stock', 'stock_log', 'locations', 'shopping_list', 'recipes', 'meal_plan',
+	'tasks', 'chores', 'chores_log', 'batteries', 'equipment', 'userfields', 'userfield_values', 'userentities',
+	'userobjects', 'users', 'api_keys',
+)
+
+
+def _stamp(seconds: float) -> str:
+	return datetime.fromtimestamp(seconds).strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _tree_size(path) -> tuple[int, int]:
+	"""(bytes, files) under a folder."""
+	size = files = 0
+	for root, _, names in os.walk(path):
+		for name in names:
+			try:
+				size += os.path.getsize(os.path.join(root, name))
+				files += 1
+			except OSError:
+				pass
+	return size, files
+
+
+@router.get('/database')
+def database_metrics(ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	config, db = ctx.config, ctx.db
+
+	db_file = config.db_path
+	# With WAL, recent changes sit in grocy.db-wal until a checkpoint
+	files = [db_file] + [db_file.with_name(db_file.name + s) for s in ('-wal', '-shm')]
+	size = sum(f.stat().st_size for f in files if f.exists())
+	page_size = db.scalar('PRAGMA page_size')
+	migrations = [r['migration'] for r in db.query('SELECT migration FROM migrations ORDER BY migration')]
+
+	groups = {}
+	storage = config.storage_path
+	if storage.is_dir():
+		for entry in sorted(storage.iterdir()):
+			if entry.is_dir():
+				g_size, g_files = _tree_size(entry)
+				groups[entry.name] = {'size': g_size, 'files': g_files}
+
+	backups = []
+	backup_dir = config.data_dir / 'backups'
+	if backup_dir.is_dir():
+		for entry in backup_dir.iterdir():
+			if entry.is_dir():
+				b_size, _ = _tree_size(entry)
+				backups.append({'name': entry.name, 'created': _stamp(entry.stat().st_mtime), 'size': b_size})
+	backups.sort(key=lambda b: b['created'], reverse=True)
+
+	disk = shutil.disk_usage(config.data_dir)
+	return {
+		'database': {
+			'size': size,
+			'free': db.scalar('PRAGMA freelist_count') * page_size,
+			'changed': _stamp(max(f.stat().st_mtime for f in files if f.exists())),
+			'journal_mode': db.scalar('PRAGMA journal_mode'),
+			'sqlite_version': db.scalar('SELECT sqlite_version()'),
+			'migrations': len(migrations),
+			'latest_migration': migrations[-1] if migrations else None,
+		},
+		'storage': {
+			'size': sum(g['size'] for g in groups.values()),
+			'files': sum(g['files'] for g in groups.values()),
+			'groups': groups,
+		},
+		'tables': {t: db.scalar(f'SELECT COUNT(*) FROM {t}') for t in METRIC_TABLES},
+		'backups': backups,
+		'disk': {'free': disk.free, 'total': disk.total},
+	}
