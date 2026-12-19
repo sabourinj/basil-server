@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- **The admin page's Gemini and Label printer headings say what's set.** Folded, Gemini reads "Key …NW4w in
+  use" (the end of the key) and Label printer shows the printer's address, instead of "Key set" and "Set up".
+
 ## 0.2.0
 
 - **Basil Capture devices pair with the server.** The admin page has a **Capture devices** card: **Add a

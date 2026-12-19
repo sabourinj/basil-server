@@ -675,7 +675,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   function showPrinter(p) {
     p = p || {};
-    summarize('printer', p.webhook ? 'Set up' : 'None');
+    summarize('printer', p.webhook || 'None');
     $('printer-url').value = p.source === 'admin' ? p.webhook : '';
     $('printer-url').placeholder = p.suggested || 'http://192.168.1.10:8000/print';
     // Under Home Assistant: one click fills in the brotherql_grocylabels add-on's address
@@ -887,14 +887,14 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   async function loadGemini() {
     gemini = await api('GET', 'admin/gemini');
-    summarize('ai', gemini.configured ? 'Key set' : 'No key');
+    summarize('ai', gemini.configured ? 'Key ' + gemini.hint + ' in use' : 'No key');
     $('ai-remove-row').hidden = gemini.source !== 'settings';
     $('ai-key').placeholder = gemini.configured ? 'Replace the key (' + gemini.hint + ')'
       : 'Gemini API key, from aistudio.google.com';
     $('ai-status').textContent = !gemini.configured ? 'No key: Basil apps use their own, if they have one.'
       : gemini.source === 'environment' ? 'The key ending ' + gemini.hint + ' comes from BASIL_GEMINI_API_KEY. ' +
         'A key saved here takes its place.'
-      : 'The key ending ' + gemini.hint + ' is in use.';
+      : '';  // which key is in use shows in the card's heading
   }
 
   async function saveGeminiKey(key) {
