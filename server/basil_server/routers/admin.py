@@ -131,6 +131,8 @@ def me(request: Request, ctx: Ctx = Depends(get_ctx)):
 		'user': _public_user(ctx.user),
 		'auth': ctx.auth,
 		'is_admin': ctx.users.has_permission('ADMIN'),
+		# The admin behind an Act as (BASIL-ACT-AS), so a client can show it and offer to stop
+		'acting_by': _public_user(ctx.acting_by) if ctx.acting_by else None,
 		'default_password': verify_password(ctx.user.get('password'), DEFAULT_PASSWORD),
 		'server_version': VERSION,
 		'grocy_api_version': GROCY_API_VERSION['Version'],

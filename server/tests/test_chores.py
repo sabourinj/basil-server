@@ -83,6 +83,50 @@ def test_next_due_for_each_period_type(api):
 	assert due(api, c) is None
 
 
+def test_done_early_counts_as_the_due_one(api):
+	"""Basil, not grocy: a scheduled chore done before it's due moves on to the next due date (migration 9005)."""
+	# daily: due on the 12th, done on the 10th: next due the 13th, not the 12th again
+	c = chore(api, 'Dishes', start_date='2026-12-01 08:00:00')
+	track(api, c, '2026-12-11 09:00:00')
+	assert due(api, c) == '2026-12-12 08:00:00'
+	track(api, c, '2026-12-10 20:00:00')  # back-dated: earlier than the last one, so the last one stands
+	assert due(api, c) == '2026-12-12 08:00:00'
+	track(api, c, '2026-12-11 20:00:00')
+	assert due(api, c) == '2026-12-13 08:00:00'
+	# Undoing it brings the 12th back
+	log = track(api, c, '2026-12-11 21:00:00')
+	assert due(api, c) == '2026-12-14 08:00:00'
+	api.post(f'/chores/executions/{log["id"]}/undo', expect=204)
+	assert due(api, c) == '2026-12-13 08:00:00'
+
+	# weekly on Mondays (2026-12-14, 21, 28): done on Saturday the 19th, next due the 28th
+	c = chore(api, 'Bins', period_type='weekly', period_config='monday')
+	track(api, c, '2026-12-14 10:00:00')
+	assert due(api, c) == '2026-12-21 10:00:00'
+	track(api, c, '2026-12-19 18:00:00')
+	assert due(api, c) == '2026-12-28 10:00:00'
+
+	# monthly on the 15th: done on January 10th, next due February 15th
+	c = chore(api, 'Filters', period_type='monthly', period_days=15)
+	track(api, c, '2026-12-03 10:00:00')
+	assert due(api, c) == '2027-01-15 00:00:00'
+	track(api, c, '2027-01-10 10:00:00')
+	assert due(api, c) == '2027-02-15 00:00:00'
+
+	# Done late runs from when it was done, as before
+	c = chore(api, 'Sweep', period_interval=3, start_date='2026-12-01 08:00:00')
+	track(api, c, '2026-12-01 09:00:00')
+	assert due(api, c) == '2026-12-04 08:00:00'
+	track(api, c, '2026-12-06 09:00:00')
+	assert due(api, c) == '2026-12-09 08:00:00'
+
+	# Hourly and adaptive still run from when they were done
+	c = chore(api, 'Feed fish', period_type='hourly', period_interval=3)
+	track(api, c, '2026-12-10 09:00:00')
+	track(api, c, '2026-12-10 10:00:00')
+	assert due(api, c) == '2026-12-10 13:00:00'
+
+
 def test_track_date_only_and_rollover(api):
 	c = chore(api, 'Vacuum', track_date_only=1, start_date='2026-12-01 00:00:00')
 	log = track(api, c, '2026-12-10 21:15:00')
@@ -228,9 +272,10 @@ def test_reschedule_is_used_once(api):
 	c = chore(api, 'Oven', start_date='2026-12-01 08:00:00', rescheduled_date='2026-12-24 08:00:00')
 	row = current(api, c)
 	assert row['next_estimated_execution_time'] == '2026-12-24 08:00:00' and row['is_rescheduled'] == 1
+	# Done before the day it was moved to counts as that one (migration 9005), so the next is the day after
 	track(api, c, '2026-12-20 09:00:00')
 	row = current(api, c)
-	assert row['is_rescheduled'] == 0 and row['next_estimated_execution_time'] == '2026-12-21 08:00:00'
+	assert row['is_rescheduled'] == 0 and row['next_estimated_execution_time'] == '2026-12-25 08:00:00'
 
 
 def test_consumes_a_product_on_execution(api, product):

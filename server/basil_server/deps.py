@@ -12,11 +12,15 @@ from .db import Database
 from .errors import GrocyError
 from .services import sessions
 from .services.apikeys import user_for_key
+from .services.users import UsersService
 
 API_KEY_HEADER = 'GROCY-API-KEY'
 # The admin page signs in with a username and password and sends the session token it
 # gets back in this header (never a cookie, so other sites can't make requests with it).
 SESSION_HEADER = 'BASIL-SESSION'
+# An admin acting as another user sends that user's id in this header. Every request is then
+# that user's: their permissions, their settings, and their name on what is booked.
+ACT_AS_HEADER = 'BASIL-ACT-AS'
 # Home Assistant's ingress proxy. Requests through it come from this address, already
 # signed in to Home Assistant, so they are let in as the first (admin) user.
 HA_INGRESS_PROXY = '172.30.32.2'
@@ -55,7 +59,16 @@ def get_ctx(request: Request):
 		user, method = authenticate(request, db)
 		if user is None:
 			raise GrocyError('Unauthorized', 401)
-		yield Ctx(db=db, config=config, user=user, auth=method)
+		acting_by = None
+		act_as = (request.headers.get(ACT_AS_HEADER) or '').strip()
+		if act_as:
+			if not UsersService(db, config, user['id']).has_permission('ADMIN'):
+				raise GrocyError('Only an admin can act as another user', 403)
+			target = db.get('users', int(act_as)) if act_as.isdigit() else None
+			if target is None:
+				raise GrocyError('The user to act as does not exist', 400)
+			acting_by, user = user, target
+		yield Ctx(db=db, config=config, user=user, auth=method, acting_by=acting_by)
 	finally:
 		db.close()
 

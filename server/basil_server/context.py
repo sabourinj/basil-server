@@ -15,6 +15,7 @@ class Ctx:
 	config: Config
 	user: dict
 	auth: str = 'key'  # how the caller signed in: key, session, ingress or disabled
+	acting_by: dict | None = None  # the admin acting as `user` (BASIL-ACT-AS), if one is
 	users: UsersService = field(init=False)
 
 	def __post_init__(self):

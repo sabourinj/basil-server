@@ -56,6 +56,8 @@ form + form, .row + form, form + .row { margin-top:.75rem; }
 .err { background:#EF9A9A; color:#422939; }
 .warn { color:#FFCC80; }
 .hint { color:#D3D3D3; font-size:14px; margin:.75rem 0 0; }
+/* The credit line, as in the Android app's About */
+.credit { max-width:40rem; margin:2rem auto 1rem; text-align:center; color:#D3D3D3; font-size:13px; opacity:.8; }
 a { color:#fff; }
 code, .secret, #public-url { font-family:var(--mono); }
 code { font-size:.9em; }
@@ -306,6 +308,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   </details>
 </section>
 </main>
+<footer class="credit">Developed with ❤️ in Massachusetts by Justin Sabourin</footer>
 
 <script>
 (function () {
@@ -573,9 +576,6 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     var dl = $('server');
     dl.replaceChildren();
     var add = function (label, value) { dl.append(h('dt', { text: label }), h('dd', {}, value)); };
-    var local = localAddress();
-    add('Local address', local ? h('code', { text: local })
-      : 'Not known from this address. Open this page on your home network, or save a public address below.');
     if (me.home_assistant && me.home_assistant.hostname)
       add('From another app', h('code', { text: 'http://' + me.home_assistant.hostname + ':9283' }));
     if (me.https) {

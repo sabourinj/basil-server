@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0
+
+- **Act as.** An admin can use Basil as another user, with that user's access, until they stop: Basil Web 0.5.12
+  offers it under More and Settings. The server takes the user from a `BASIL-ACT-AS` header on an admin's
+  requests, so what's done goes in that user's name; `/api/admin/me` says who is acting (`acting_by`). Listed as
+  `act_as` in `/api/system/info`.
+- **A chore done early counts.** A daily, weekly, monthly or yearly chore done before it's due now counts as that
+  one, and its next due date moves on: a Monday chore done on Saturday is next due the Monday after. Before, as in
+  grocy, the next date came from when it was last done, so doing it early changed nothing you could see. Done late,
+  it still runs from when it was done. Chores imported from grocy work the same way.
+- **The admin page drops "Local address"**, which only repeated the address in the browser. The QR codes still
+  use the server's network address when the page is opened on the server itself.
+- **The admin page's footer** carries the credit line, as in the Android app.
+
 ## 0.2.2
 
 - **The admin page groups its cards.** API Keys, Gemini and Users come first; then Label printer, MQTT broker
