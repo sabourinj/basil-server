@@ -107,6 +107,7 @@ h3.sub { font-size:.85rem; font-weight:600; color:#D3D3D3; margin:1rem 0 .4rem; 
 dl.counts { grid-template-columns:repeat(auto-fill, 11rem 4.5rem); }
 dl.counts dd { font-variant-numeric:tabular-nums; }
 #db-summary .meta { color:#D3D3D3; font-size:14px; }
+.small-link { font-size:14px; font-weight:600; margin-left:.25rem; }
 /* Collapsible cards: the title is the header; a chevron says open or closed */
 details.fold > summary { display:flex; align-items:center; gap:.6rem; cursor:pointer; list-style:none;
   margin:-1rem -1.25rem; padding:1rem 1.25rem; border-radius:12px; user-select:none; }
@@ -231,7 +232,8 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     <dl id="db-summary"></dl>
     <h3 class="sub">Rows</h3>
     <dl id="db-tables" class="counts"></dl>
-    <div class="row" style="margin-top:.75rem"><button type="button" class="small secondary" id="db-refresh">Refresh</button></div>
+    <div class="row" style="margin-top:.75rem"><button type="button" class="small secondary" id="db-refresh">Refresh</button>
+      <a class="small-link" href="database" target="_blank" rel="noopener">Browse tables</a></div>
   </details>
 
   <details class="card fold" id="grocy-card" data-fold="grocy" hidden>

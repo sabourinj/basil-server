@@ -201,7 +201,11 @@ The admin page at `/` covers keys and users. Admins see and manage every user's 
 Admins add users with **New user** and set other users' passwords with **Set password**. You change your own
 password under Account, with your current one. Every new password is typed twice, into password fields with a
 Show button. Admins also see a **Database** card: the database's size, pictures and files by kind, backups, free
-disk space, the schema's grocy migration and the row count of each main table.
+disk space, the schema's grocy migration and the row count of each main table. Its **Browse tables** link opens
+the database viewer at `/database` in a tab of its own: every table and view, a page at a time, sorted by any
+column and filtered with a search or grocy's filters (`name~milk amount>2`), plus a box for read-only SQL. It
+only reads: the database is opened read-only for it, and password hashes, API keys and session tokens always
+read as empty, in tables, views and SQL alike. Admins only.
 
 The same things from the command line:
 
@@ -232,6 +236,9 @@ Over HTTP, the routes the admin page uses. They accept an API key, or the sessio
 | `POST` | `/api/admin/grocy-import` | `{"url", "api_key"}`: replace everything with grocy's data, in the background (`ADMIN` only) |
 | `GET` | `/api/admin/grocy-import` | How the import is going: `state` (`running`, `done`, `failed`), `step`, `done` of `total`, `notes`, `summary` |
 | `GET` | `/api/admin/database` | `database` (size, unused space, last change, journal mode, SQLite version, migrations), `storage` (size and files per group), `tables` (row counts), `backups`, `disk` (free and total) (`ADMIN` only) |
+| `GET` | `/api/admin/db/tables` | The database viewer's tables and views: `name`, `type` (`table` or `view`), `columns` (`name`, `type`, `pk`, `hidden` for the secret ones) and `rows` for tables (`ADMIN` only) |
+| `GET` | `/api/admin/db/tables/{name}?limit=50&offset=0&order=name:asc&search=milk&query[]=amount>2` | One page of a table or view: `columns`, `rows` (arrays, in column order; a blob as `{"blob": size, "hex": "..."}`), `total` matching, `limit`, `offset`. `search` looks in every column; `query[]` takes grocy's filters. Up to 500 rows a page (`ADMIN` only) |
+| `POST` | `/api/admin/db/sql` | `{"sql": "SELECT ..."}` → `columns`, `rows`, `truncated`: one read-only statement (`SELECT`, `WITH`, informational `PRAGMA`s), the first 1,000 rows, 5 seconds at most (`ADMIN` only) |
 | `PUT` | `/api/admin/settings` | `{"public_url": "https://basil.example.org", "gemini_api_key": "...", "barcode_lookup": true, "label_printer_webhook": "http://192.168.1.10:8000/print"}`: the public address QR codes use, the Gemini key Basil's apps share, whether unknown barcodes are looked up, and where labels are printed (`ADMIN` only; any can be left out, and `""` clears the text ones). Kept in `data/basil-settings.json` |
 | `POST` | `/api/admin/label-printer/test` | Prints a test label through the label printer webhook, with the same errors as the apps get (`ADMIN` only) |
 | `GET` | `/api/admin/gemini` | `configured`, `hint` (the key's last 4 characters, never the key), `source` (`settings` or `environment`) and `allowed_user_ids` (`ADMIN` only) |

@@ -1,4 +1,5 @@
-"""The admin page at /: sign in, see the server's status, manage API keys and users.
+"""The admin page at /: sign in, see the server's status, manage API keys and users. The database
+viewer at /database, which the admin page opens in its own tab.
 
 It is one static file that talks to the API with relative URLs, so it works both at the
 server's own address and behind Home Assistant's ingress path. A client that asks for JSON
@@ -23,7 +24,18 @@ router = APIRouter(include_in_schema=False)
 def index(request: Request):
 	if 'text/html' not in request.headers.get('accept', ''):
 		return {'name': 'basil-server', 'version': VERSION, 'api': '/api', 'specification': '/api/openapi/specification'}
-	return FileResponse(WEB_DIR / 'index.html', media_type='text/html; charset=utf-8', headers={
+	return _page('index.html')
+
+
+@router.get('/database')
+def database():
+	"""The database viewer, which the admin page opens in its own tab. One path segment, like /, so its
+	relative URLs (api/..., logo.png) work at the server's own address and behind ingress alike."""
+	return _page('database.html')
+
+
+def _page(name: str) -> FileResponse:
+	return FileResponse(WEB_DIR / name, media_type='text/html; charset=utf-8', headers={
 		'Cache-Control': 'no-cache',
 		'X-Frame-Options': 'SAMEORIGIN',
 		'Referrer-Policy': 'no-referrer',

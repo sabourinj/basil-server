@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.16
+
+- **A database viewer for admins.** **Browse tables** on the admin page's Database card opens `/database` in a
+  tab of its own: every table and view, 50 rows at a time, sorted by any column, with a search across every
+  column and grocy's filters (`name~milk amount>2`), plus a box for read-only SQL (the first 1,000 rows, 5
+  seconds at most). Handy for checking an Import from Grocy. It only reads: the server opens the database
+  read-only for it, and password hashes, API keys and session tokens read as empty everywhere, SQL included.
+  The routes are `/api/admin/db/...`, for admins only.
+
 ## 0.1.15
 
 - **Labels print through Basil Server**, to the brother_ql label service (brotherql_grocylabels) or any grocy

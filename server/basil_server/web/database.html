@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Database · Basil Server</title>
+<link rel="icon" href="logo.png">
+<style>
+/* The admin page's look (index.html), on a wider page: tables need the room. Read-only: the server opens
+   the database read-only for these routes and hides password hashes, API keys and session tokens. */
+@font-face { font-family:"Plus Jakarta Sans"; src:url("assets/fonts/PlusJakartaSans.ttf") format("truetype");
+             font-weight:200 800; font-display:swap; }
+@font-face { font-family:"JetBrains Mono"; src:url("assets/fonts/JetBrainsMono.ttf") format("truetype");
+             font-weight:400 700; font-display:swap; }
+:root { color-scheme: dark;
+        --font:"Plus Jakarta Sans","Segoe UI Variable","Segoe UI",system-ui,-apple-system,sans-serif;
+        --mono:"JetBrains Mono","Cascadia Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+        --wordmark:Roboto,"Segoe UI",system-ui,-apple-system,sans-serif;
+        --logo-h:32px; }
+body { margin:0; padding:1.5rem; font:16px/1.5 var(--font); -webkit-font-smoothing:antialiased;
+       background:#5D3A50; color:#fff; }
+main { max-width:110rem; margin:0 auto; }
+h1 { margin:0 0 1rem; display:flex; align-items:center; gap:8px; font-family:var(--wordmark);
+     font-weight:700; font-size:calc(var(--logo-h) / .82); line-height:1; letter-spacing:0; }
+#browse-title .name { text-transform:none; letter-spacing:0; color:#fff; font-family:var(--mono); }
+h1 .page { font-family:var(--font); font-weight:600; font-size:1.1rem; color:#D3D3D3; margin-left:.5rem; }
+.sprig { height:var(--logo-h); width:auto; aspect-ratio:804 / 615; flex:none; user-select:none; }
+h2 { font-size:.95rem; font-weight:600; letter-spacing:.03em; text-transform:uppercase; color:#D3D3D3; margin:0 0 .75rem; }
+.card { background:#422939; border-radius:12px; padding:1rem 1.25rem; margin-bottom:1rem; min-width:0; }
+button, select, input, textarea { font:inherit; }
+button { padding:.6rem 1rem; border-radius:999px; border:0; background:#fff; color:#5D3A50; font-weight:600; cursor:pointer; }
+button.secondary { background:#8E6C88; color:#fff; }
+button.small { padding:.3rem .8rem; font-size:14px; }
+button:disabled { opacity:.6; cursor:default; }
+input { padding:.5rem .6rem; border-radius:8px; border:0; min-width:0; }
+textarea { width:100%; box-sizing:border-box; min-height:7rem; padding:.6rem; border-radius:8px; border:0;
+           font-family:var(--mono); font-size:14px; resize:vertical; }
+.row { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+.hint { color:#D3D3D3; font-size:14px; margin:.5rem 0 0; }
+.msg { background:#A5D6A7; color:#422939; }
+.err { background:#EF9A9A; color:#422939; white-space:pre-wrap; }
+a { color:#fff; }
+code { font-family:var(--mono); font-size:.9em; }
+.tag { font-size:12px; background:#5D3A50; border-radius:999px; padding:.05rem .5rem; margin-left:.35rem; color:#D3D3D3;
+       font-weight:500; text-transform:none; letter-spacing:0; }
+[hidden] { display:none !important; }
+
+.layout { display:grid; grid-template-columns:17rem minmax(0, 1fr); gap:1rem; align-items:start; }
+@media (max-width: 50rem) { .layout { grid-template-columns:minmax(0, 1fr); } }
+/* The list of tables and views */
+#objects-card { position:sticky; top:1rem; max-height:calc(100vh - 2rem); display:flex; flex-direction:column; box-sizing:border-box; }
+#objects-filter { width:100%; box-sizing:border-box; margin-bottom:.5rem; }
+#objects { overflow:auto; margin:0 -.5rem; }
+#objects h3 { font-size:.8rem; font-weight:600; color:#D3D3D3; text-transform:uppercase; letter-spacing:.03em; margin:.75rem .5rem .25rem; }
+#objects button { display:flex; width:100%; justify-content:space-between; gap:.5rem; background:none; color:#fff;
+  font-weight:400; font-size:14px; padding:.25rem .5rem; border-radius:6px; text-align:left; }
+#objects button:hover, #objects button:focus-visible { background:#5D3A50; }
+#objects button.on { background:#8E6C88; }
+#objects button .n { color:#D3D3D3; font-variant-numeric:tabular-nums; }
+#objects button span:first-child { overflow:hidden; text-overflow:ellipsis; }
+/* A table of rows */
+.toolbar { margin-bottom:.75rem; }
+.toolbar input { flex:1 1 12rem; }
+.toolbar .query { font-family:var(--mono); font-size:14px; }
+.grid { overflow:auto; max-height:70vh; border-radius:8px; background:#32202D; }
+table { border-collapse:collapse; font-size:13px; font-family:var(--mono); }
+th, td { padding:.3rem .6rem; text-align:left; vertical-align:top; border-bottom:1px solid #422939; white-space:nowrap; }
+td { max-width:28rem; overflow:hidden; text-overflow:ellipsis; }
+th { position:sticky; top:0; background:#5D3A50; font-family:var(--font); font-weight:600; font-size:13px; z-index:1; }
+th button { background:none; color:#fff; padding:0; font-size:13px; font-weight:600; border-radius:0; }
+th .type { color:#D3D3D3; font-weight:400; font-size:11px; margin-left:.3rem; }
+th .arrow { color:#A5D6A7; margin-left:.2rem; }
+td.null, td.hidden { color:#8E8E8E; font-style:italic; }
+td.num { text-align:right; font-variant-numeric:tabular-nums; }
+tr:hover td { background:#422939; }
+.pager { margin-top:.75rem; justify-content:space-between; }
+.pager .meta { color:#D3D3D3; font-size:14px; }
+.empty { color:#D3D3D3; padding:1rem; font-size:14px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Basil<img class="sprig" src="logo.png" alt=""><span class="page">Database</span></h1>
+<div id="flash" class="card" hidden></div>
+
+<div id="denied" class="card" hidden>
+  <p id="denied-text" style="margin:0"></p>
+  <p class="hint"><a href="./">Open the admin page</a></p>
+</div>
+
+<div id="app" class="layout" hidden>
+  <nav class="card" id="objects-card" aria-label="Tables and views">
+    <h2>Tables</h2>
+    <input id="objects-filter" type="search" placeholder="Find a table" aria-label="Find a table" spellcheck="false">
+    <div id="objects"></div>
+  </nav>
+
+  <div style="min-width:0">
+    <section class="card" id="browse-card">
+      <h2 id="browse-title">Pick a table</h2>
+      <form class="row toolbar" id="browse-form" autocomplete="off" hidden>
+        <input id="search" type="search" placeholder="Search every column" aria-label="Search every column" spellcheck="false">
+        <input id="query" class="query" type="text" placeholder="Filter, e.g. name~milk amount>2" aria-label="Filter"
+          spellcheck="false" title="grocy's filters: column=value, != , ~ (contains), !~, <, >, <=, >=, § (regex). Separate several with spaces.">
+        <button class="small">Apply</button>
+      </form>
+      <div id="browse-grid"></div>
+      <div class="row pager" id="pager" hidden>
+        <span class="meta" id="pager-meta"></span>
+        <span class="row">
+          <button type="button" class="small secondary" id="first">First</button>
+          <button type="button" class="small secondary" id="prev">Previous</button>
+          <button type="button" class="small secondary" id="next">Next</button>
+          <button type="button" class="small secondary" id="last">Last</button>
+        </span>
+      </div>
+    </section>
+
+    <section class="card" id="sql-card">
+      <h2>SQL</h2>
+      <form id="sql-form" autocomplete="off">
+        <textarea id="sql" spellcheck="false" aria-label="SQL query"
+          placeholder="SELECT p.name, SUM(s.amount) FROM products p JOIN stock s ON s.product_id = p.id GROUP BY p.id"></textarea>
+        <div class="row" style="margin-top:.5rem">
+          <button>Run</button>
+          <span class="hint" style="margin:0">Read-only: SELECT, WITH and informational PRAGMAs. One statement, the first
+            1,000 rows, 5 seconds at most. Ctrl+Enter runs it.</span>
+        </div>
+      </form>
+      <p class="hint" id="sql-meta" hidden></p>
+      <div id="sql-grid" style="margin-top:.75rem"></div>
+    </section>
+    <p class="hint">Password hashes, API keys and session tokens always read as empty here, in tables, views and SQL.</p>
+  </div>
+</div>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  // Relative URLs, like the admin page: Home Assistant serves this under its ingress path.
+  var TOKEN = 'basil-server-session';  // the admin page's sign-in, shared through localStorage
+  var PAGE = 50;
+  var $ = function (id) { return document.getElementById(id); };
+  var objects = [];
+  var state = { name: null, offset: 0, order: null, search: '', query: '' };
+  var current = null;  // the last page shown
+
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    for (var k in attrs || {}) {
+      if (k === 'onclick') el.addEventListener('click', attrs[k]);
+      else if (k === 'text') el.textContent = attrs[k];
+      else el.setAttribute(k, attrs[k]);
+    }
+    for (var i = 2; i < arguments.length; i++) if (arguments[i] != null) el.append(arguments[i]);
+    return el;
+  }
+
+  function flash(text) {
+    $('flash').textContent = text || '';
+    $('flash').className = 'card err';
+    $('flash').hidden = !text;
+  }
+
+  function Refused(status, message) { this.status = status; this.message = message; }
+
+  async function api(method, path, body) {
+    var headers = { Accept: 'application/json' };
+    var token = localStorage.getItem(TOKEN);
+    if (token) headers['BASIL-SESSION'] = token;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    var res = await fetch('api/' + path, { method: method, headers: headers, cache: 'no-store',
+      body: body === undefined ? undefined : JSON.stringify(body) });
+    var data = null;
+    try { data = await res.json(); } catch (e) { /* not JSON */ }
+    if (res.status === 401 || res.status === 403) throw new Refused(res.status, data && data.error_message);
+    if (!res.ok) throw new Error((data && data.error_message) || ('Request failed (' + res.status + ')'));
+    return data;
+  }
+
+  function deny(text) {
+    $('app').hidden = true;
+    $('denied-text').textContent = text;
+    $('denied').hidden = false;
+  }
+
+  // Runs an action; shows failures, and the sign-in note when the session is gone.
+  function action(fn) {
+    return async function (e) {
+      if (e && e.preventDefault) e.preventDefault();
+      flash('');
+      try { await fn(e); }
+      catch (err) {
+        if (err instanceof Refused) deny(err.status === 401 ? 'Signed out. Sign in on the admin page, then reload this tab.'
+          : 'Only admins can see the database.');
+        else flash(err.message);
+      }
+    };
+  }
+
+  function count(n) { return Number(n).toLocaleString(); }
+
+  // ------------------------------------------------------------ tables and views
+
+  function drawObjects() {
+    var f = $('objects-filter').value.trim().toLowerCase();
+    var list = $('objects');
+    list.replaceChildren();
+    [['table', 'Tables'], ['view', 'Views']].forEach(function (kind) {
+      var items = objects.filter(function (o) { return o.type === kind[0] && o.name.toLowerCase().indexOf(f) >= 0; });
+      if (!items.length) return;
+      list.append(h('h3', { text: kind[1] + ' (' + items.length + ')' }));
+      items.forEach(function (o) {
+        list.append(h('button', { type: 'button', class: o.name === state.name ? 'on' : '', title: o.name,
+          onclick: function () { open(o.name); } },
+          h('span', { text: o.name }), o.rows != null ? h('span', { class: 'n', text: count(o.rows) }) : null));
+      });
+    });
+    if (!list.childElementCount) list.append(h('p', { class: 'hint', text: 'No table matches.' }));
+  }
+
+  // ------------------------------------------------------------ one table
+
+  function cell(v, col) {
+    if (col && col.hidden) return h('td', { class: 'hidden', text: 'hidden' });
+    if (v === null || v === undefined) return h('td', { class: 'null', text: 'NULL' });
+    if (typeof v === 'object' && v.blob != null) return h('td', { class: 'null', title: v.hex, text: 'blob, ' + count(v.blob) + ' bytes' });
+    var td = h('td', { text: String(v) });
+    if (typeof v === 'number') td.className = 'num';
+    if (String(v).length > 40) td.title = String(v);
+    return td;
+  }
+
+  function grid(columns, rows, sortable) {
+    if (!columns.length) return h('div', { class: 'empty', text: 'No columns.' });
+    var head = h('tr');
+    columns.forEach(function (c) {
+      var name = typeof c === 'string' ? c : c.name;
+      var th = h('th');
+      if (sortable) {
+        var on = state.order && state.order.split(':')[0] === name;
+        var desc = on && state.order.endsWith(':desc');
+        th.append(h('button', { type: 'button', title: 'Sort by ' + name, onclick: function () {
+          state.order = on && !desc ? name + ':desc' : on && desc ? null : name + ':asc';
+          state.offset = 0;
+          load();
+        } }, name));
+        if (on) th.append(h('span', { class: 'arrow', text: desc ? '▾' : '▴' }));
+      } else th.append(name);
+      if (c.type) th.append(h('span', { class: 'type', text: c.type.toLowerCase() }));
+      if (c.pk) th.append(h('span', { class: 'type', text: 'key' }));
+      head.append(th);
+    });
+    var body = h('tbody');
+    rows.forEach(function (r) {
+      var tr = h('tr');
+      r.forEach(function (v, i) { tr.append(cell(v, typeof columns[i] === 'string' ? null : columns[i])); });
+      body.append(tr);
+    });
+    var table = h('table', {}, h('thead', {}, head), body);
+    return h('div', { class: 'grid' }, table, rows.length ? null : h('div', { class: 'empty', text: 'No rows.' }));
+  }
+
+  function open(name) {
+    state = { name: name, offset: 0, order: null, search: '', query: '' };
+    $('search').value = '';
+    $('query').value = '';
+    drawObjects();
+    load();
+  }
+
+  var load = action(async function () {
+    if (!state.name) return;
+    var params = new URLSearchParams({ limit: PAGE, offset: state.offset });
+    if (state.order) params.set('order', state.order);
+    if (state.search) params.set('search', state.search);
+    state.query.split(/\s+/).filter(Boolean).forEach(function (q) { params.append('query[]', q); });
+    location.replace('#' + encodeURIComponent(state.name));
+    var page = await api('GET', 'admin/db/tables/' + encodeURIComponent(state.name) + '?' + params);
+    current = page;
+    $('browse-title').replaceChildren(h('span', { class: 'name', text: page.name }), h('span', { class: 'tag', text: page.type }));
+    $('browse-form').hidden = false;
+    $('browse-grid').replaceChildren(grid(page.columns, page.rows, true));
+    var last = page.offset + page.rows.length;
+    $('pager').hidden = false;
+    $('pager-meta').textContent = page.total ? count(page.offset + 1) + '–' + count(last) + ' of ' + count(page.total) +
+      (state.search || state.query ? ' matching' : '') + ' · ' + page.ms + ' ms' : 'Nothing' + (state.search || state.query ? ' matches' : ' here');
+    $('first').disabled = $('prev').disabled = page.offset === 0;
+    $('next').disabled = $('last').disabled = last >= page.total;
+  });
+
+  $('browse-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    state.search = $('search').value.trim();
+    state.query = $('query').value.trim();
+    state.offset = 0;
+    load();
+  });
+  $('first').addEventListener('click', function () { state.offset = 0; load(); });
+  $('prev').addEventListener('click', function () { state.offset = Math.max(0, state.offset - PAGE); load(); });
+  $('next').addEventListener('click', function () { state.offset += PAGE; load(); });
+  $('last').addEventListener('click', function () {
+    if (current) { state.offset = Math.max(0, Math.floor((current.total - 1) / PAGE) * PAGE); load(); }
+  });
+  $('objects-filter').addEventListener('input', drawObjects);
+
+  // ------------------------------------------------------------ SQL
+
+  var runSql = action(async function () {
+    var r = await api('POST', 'admin/db/sql', { sql: $('sql').value });
+    $('sql-meta').hidden = false;
+    $('sql-meta').textContent = count(r.rows.length) + ' row' + (r.rows.length === 1 ? '' : 's') +
+      (r.truncated ? ' (the first ' + count(r.rows.length) + ' only)' : '') + ' · ' + r.ms + ' ms';
+    $('sql-grid').replaceChildren(grid(r.columns, r.rows, false));
+  });
+  $('sql-form').addEventListener('submit', runSql);
+  $('sql').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) runSql(e);
+  });
+
+  // ------------------------------------------------------------ start
+
+  action(async function () {
+    var me = await api('GET', 'admin/me');
+    if (!me.is_admin) return deny('Only admins can see the database.');
+    objects = await api('GET', 'admin/db/tables');
+    $('app').hidden = false;
+    var wanted = decodeURIComponent(location.hash.slice(1));
+    if (objects.some(function (o) { return o.name === wanted; })) open(wanted);
+    else drawObjects();
+  })();
+})();
+</script>
+</body>
+</html>
