@@ -31,6 +31,11 @@ h1 .module { font-weight:300; color:#D3D3D3; }
 h2 { font-size:.95rem; font-weight:600; letter-spacing:.03em;
      text-transform:uppercase; color:#D3D3D3; margin:0 0 .75rem; }
 .card { background:#422939; border-radius:12px; padding:1rem 1.25rem; margin-bottom:1rem; }
+/* Related cards sit together; a wider gap sets each group apart */
+.group { display:flex; flex-direction:column; gap:1rem; margin-bottom:2rem; }
+.group > .card { margin-bottom:0; }
+/* A group whose cards are all hidden (not an admin) leaves no gap */
+.group:not(:has(> .card:not([hidden]))) { display:none; }
 dl { display:grid; grid-template-columns:auto 1fr; gap:.25rem 1rem; margin:0; }
 dt { color:#D3D3D3; } dd { margin:0; word-break:break-word; }
 button, select, input, textarea { font:inherit; }
@@ -171,6 +176,8 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     </div>
   </div>
 
+  <!-- Access -->
+  <div class="group">
   <details class="card fold" id="keys-card" data-fold="keys">
     <summary><h2>API Keys</h2><span class="sum" id="keys-sum"></span></summary>
     <div id="keys"></div>
@@ -198,14 +205,21 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     <p class="hint" id="ai-status"></p>
   </details>
 
-  <details class="card fold" id="lookup-card" data-fold="lookup" hidden>
-    <summary><h2>Unknown barcodes</h2><span class="sum" id="lookup-sum"></span></summary>
-    <p class="hint" style="margin-top:0">When a Basil app scans a barcode this server doesn't know, it can ask Open Food
-      Facts, Open Products Facts and UPCitemdb for its name, brand and picture, and add the product from that. Turned
-      off, unknown barcodes are added by hand. The server asks; the barcode is all it sends.</p>
-    <label class="check" style="margin-top:.75rem"><input type="checkbox" id="lookup-on"> Look up unknown barcodes</label>
+  <details class="card fold" id="users-card" data-fold="users" hidden>
+    <summary><h2>Users</h2><span class="sum" id="users-sum"></span></summary>
+    <div id="users"></div>
+    <div class="row sep" id="new-user-row"><button type="button" id="new-user">New user</button></div>
+    <form id="user-form" autocomplete="off" hidden>
+      <input name="username" placeholder="Username" autocomplete="off" required aria-label="Username">
+      <span class="pw"><input name="password" type="password" placeholder="Password" autocomplete="new-password" required minlength="8" aria-label="Password"><button type="button" class="show" aria-label="Show password"></button></span>
+      <span class="pw"><input name="password2" type="password" placeholder="Repeat password" autocomplete="new-password" required minlength="8" aria-label="Repeat password"><button type="button" class="show" aria-label="Show password"></button></span>
+      <div class="form-actions"><button>Add user</button><button type="button" class="secondary" id="user-cancel">Cancel</button></div>
+    </form>
   </details>
+  </div>
 
+  <!-- Devices -->
+  <div class="group">
   <details class="card fold" id="printer-card" data-fold="printer" hidden>
     <summary><h2>Label printer</h2><span class="sum" id="printer-sum"></span></summary>
     <p class="hint" style="margin-top:0">Basil apps print product and stock labels through this server, which sends
@@ -249,19 +263,10 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     <div class="row sep"><button type="button" id="pair-new">Add a Capture</button></div>
     <div id="pair-box" class="qr" hidden></div>
   </details>
+  </div>
 
-  <details class="card fold" id="users-card" data-fold="users" hidden>
-    <summary><h2>Users</h2><span class="sum" id="users-sum"></span></summary>
-    <div id="users"></div>
-    <div class="row sep" id="new-user-row"><button type="button" id="new-user">New user</button></div>
-    <form id="user-form" autocomplete="off" hidden>
-      <input name="username" placeholder="Username" autocomplete="off" required aria-label="Username">
-      <span class="pw"><input name="password" type="password" placeholder="Password" autocomplete="new-password" required minlength="8" aria-label="Password"><button type="button" class="show" aria-label="Show password"></button></span>
-      <span class="pw"><input name="password2" type="password" placeholder="Repeat password" autocomplete="new-password" required minlength="8" aria-label="Repeat password"><button type="button" class="show" aria-label="Show password"></button></span>
-      <div class="form-actions"><button>Add user</button><button type="button" class="secondary" id="user-cancel">Cancel</button></div>
-    </form>
-  </details>
-
+  <!-- Data -->
+  <div class="group">
   <details class="card fold" id="db-card" data-fold="db" hidden>
     <summary><h2>Database</h2><span class="sum" id="db-sum"></span></summary>
     <dl id="db-summary"></dl>
@@ -275,6 +280,18 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     <summary><h2>Import from Grocy</h2><span class="sum" id="grocy-sum"></span></summary>
     <div id="grocy-wizard" class="wiz"></div>
   </details>
+  </div>
+
+  <!-- Scanning -->
+  <div class="group">
+  <details class="card fold" id="lookup-card" data-fold="lookup" hidden>
+    <summary><h2>Unknown barcodes</h2><span class="sum" id="lookup-sum"></span></summary>
+    <p class="hint" style="margin-top:0">When a Basil app scans a barcode this server doesn't know, it can ask Open Food
+      Facts, Open Products Facts and UPCitemdb for its name, brand and picture, and add the product from that. Turned
+      off, unknown barcodes are added by hand. The server asks; the barcode is all it sends.</p>
+    <label class="check" style="margin-top:.75rem"><input type="checkbox" id="lookup-on"> Look up unknown barcodes</label>
+  </details>
+  </div>
 
   <details class="card fold" id="account-card" data-fold="account">
     <summary><h2>Account</h2><span class="sum" id="account-sum"></span></summary>

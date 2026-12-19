@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2
+
+- **The admin page groups its cards.** API Keys, Gemini and Users come first; then Label printer, MQTT broker
+  and Capture devices; then Database and Import from Grocy; then Unknown barcodes. A wider gap sets each group
+  apart.
+
 ## 0.2.1
 
 - **The admin page's Gemini and Label printer headings say what's set.** Folded, Gemini reads "Key …NW4w in
