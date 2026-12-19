@@ -18,10 +18,13 @@ Python 3.11+, FastAPI, SQLite.
 
 ## Run it
 
+With [uv](https://docs.astral.sh/uv/), from the `server` folder (it sets up Python 3.12 and the dependencies on
+first run):
+
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -e "server[test]"
-.venv/bin/basil-server --data ./data serve --port 9283
+cd server
+uv run basil-server --data ../data serve --port 9283
+uv run pytest
 ```
 
 On the first start it creates `data/grocy.db`, the default `admin` user (password `admin`), and an API key.
