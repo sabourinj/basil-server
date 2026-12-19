@@ -16,6 +16,8 @@
 	                                                              "last_scan", "last_result", "uptime_sec", "item_count",
 	                                                              "sync_age_sec"} -> config_version
 	(see services/devices.py)
+	GET  /api/basil/me                                            {"scan_only", "ai_allowed"}: what an admin set for
+	                                                              the caller that the apps follow (feature "user_options")
 	GET  /api/basil/me/modules                                    the caller's level for each module, "none",
 	                                                              "view", "edit" or "manage", with the server's
 	                                                              feature flags applied: {"stock": "edit",
@@ -131,6 +133,14 @@ def gemini_proxy(path: str, request: Request, body: bytes = Depends(raw_body), c
 		return JSONResponse(gemini.error(502, "The server couldn't reach Gemini.", 'UNAVAILABLE'), 502)
 	return Response(res.content, status_code=res.status_code,
 		media_type=res.headers.get('content-type', 'application/json'))
+
+
+@router.get('/me')
+def me(ctx: Ctx = Depends(get_ctx)):
+	"""What an admin set for the caller that Basil's apps follow: scan_only shows Scan alone, and
+	ai_allowed false turns Basil's AI off, the server's key and a key of their own alike."""
+	row = ctx.db.one('SELECT scan_only, ai_allowed FROM users WHERE id = ?', [ctx.user_id]) or {}
+	return {'scan_only': bool(row.get('scan_only')), 'ai_allowed': bool(row.get('ai_allowed', 1))}
 
 
 @router.get('/me/modules')

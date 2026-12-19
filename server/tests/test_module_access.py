@@ -182,3 +182,20 @@ def test_migration_keeps_what_grocy_allowed(tmp_path):
 	assert module_access.levels(db, kim)['stock'] == 'view'
 	assert module_access.stored(db, lee) == {}  # an admin needs no levels
 	db.close()
+
+
+def test_scan_only_and_ai_for_the_apps(api, client):
+	"""/basil/me: what an admin set that the apps follow (migrations 9008 and 9002)."""
+	uid, sam = _user(api, client)
+	assert 'user_options' in api.get('/system/info')['server']['features']
+	assert sam.get('/basil/me') == {'scan_only': False, 'ai_allowed': True}
+	got = api.put(f'/admin/users/{uid}/modules', {'scan_only': True}, expect=200)
+	assert got['scan_only'] is True
+	api.put(f'/admin/users/{uid}/ai', {'allowed': False})
+	assert sam.get('/basil/me') == {'scan_only': True, 'ai_allowed': False}
+	# Only an admin sets it, and only to true or false
+	sam.put(f'/admin/users/{uid}/modules', {'scan_only': False}, expect=403)
+	api.put(f'/admin/users/{uid}/modules', {'scan_only': 'yes'}, expect=400)
+	assert api.get(f'/admin/users/{uid}/modules')['scan_only'] is True
+	# Acting as sam shows sam's
+	assert api.get('/basil/me', headers={'BASIL-ACT-AS': str(uid)})['scan_only'] is True

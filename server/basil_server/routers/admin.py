@@ -18,8 +18,9 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	PUT    /api/admin/users/{id}/ai       {"allowed": true|false}: may this user use the Gemini key (ADMIN)
 	GET    /api/admin/users/{id}/modules  {"is_admin", "modules": [{"key", "name", "access"}]}: a user's level for
 	                                      each module, custom entities included (ADMIN)
-	PUT    /api/admin/users/{id}/modules  {"is_admin"?: bool, "modules"?: {"stock": "view", "entity:3": "none"}}:
-	                                      make them an admin or not, and set levels (ADMIN; see services/module_access.py)
+	PUT    /api/admin/users/{id}/modules  {"is_admin"?: bool, "scan_only"?: bool, "modules"?: {"stock": "view", "entity:3": "none"}}:
+	                                      make them an admin or not, scan-only or not, and set levels (ADMIN; see
+	                                      services/module_access.py)
 	POST   /api/admin/grocy-import/check  {"url", "api_key"}: what an import from grocy would copy (ADMIN)
 	POST   /api/admin/grocy-import        {"url", "api_key"}: replace everything with grocy's data, in the background (ADMIN)
 	GET    /api/admin/grocy-import        how that's going (ADMIN)
@@ -224,6 +225,8 @@ def _user_modules(ctx: Ctx, user_id: int) -> dict:
 	off = {m[0] for m in module_access.MODULES if not ctx.config[m[2]]}
 	return {
 		'is_admin': is_admin,
+		# Basil's apps show this user Scan alone, and the device can't change it (migration 9008)
+		'scan_only': bool(ctx.db.scalar('SELECT scan_only FROM users WHERE id = ?', [user_id])),
 		'modules': [{'key': key, 'name': name, 'access': 'manage' if is_admin else have[key]}
 			for key, name in module_access.all_modules(ctx.db) if key not in off],
 	}
@@ -248,6 +251,9 @@ def set_user_modules(user_id: int, body: dict = Depends(json_body), ctx: Ctx = D
 	changes = body.get('modules') or {}
 	if not isinstance(changes, dict):
 		raise GrocyError('modules must be an object of module: level')
+	scan_only = body.get('scan_only')
+	if scan_only is not None and not isinstance(scan_only, bool):
+		raise GrocyError('scan_only must be true or false')
 	admin_id = ctx.db.scalar("SELECT id FROM permission_hierarchy WHERE name = 'ADMIN'")
 	with ctx.db.transaction():
 		if make_admin is False and ctx.users.is_admin(user_id):
@@ -261,6 +267,8 @@ def set_user_modules(user_id: int, body: dict = Depends(json_body), ctx: Ctx = D
 			ctx.db.execute('DELETE FROM user_permissions WHERE user_id = ? AND permission_id = ?', [user_id, admin_id])
 		elif make_admin is True and not ctx.users.is_admin(user_id):
 			ctx.db.insert('user_permissions', {'user_id': user_id, 'permission_id': admin_id})
+		if scan_only is not None:
+			ctx.db.execute('UPDATE users SET scan_only = ? WHERE id = ?', [int(scan_only), user_id])
 		try:
 			module_access.set_levels(ctx.db, user_id, changes)
 		except ValueError as ex:

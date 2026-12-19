@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.1
+
+- **Scan only, per user.** The Users card's **Access** has a Scan only switch: Basil Web and the Android app
+  show that user Scan and nothing else, and it can't be switched off on the device. Pair it with Edit on Stock and
+  None elsewhere for a scanner account.
+- **"May use the Gemini key" now means Gemini at all.** With it off, Basil's apps turn AI off for that user, a
+  Gemini key of their own included.
+- Migration 9008 adds the Scan only setting, off for everyone. Import from Grocy keeps it for users who are
+  already here.
+
 ## 0.4.0
 
 - **Per-user access for each module.** On the **Users** card, **Access** opens a user's grid: None, View, Edit or

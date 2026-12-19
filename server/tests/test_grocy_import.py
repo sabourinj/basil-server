@@ -120,6 +120,8 @@ def test_import_from_grocy(grocy, client, config):
 	client.app.state.grocy_http_client = grocy['client']
 	admin = session_api(client)
 	admin.put(f"/admin/users/{admin.get('/admin/me')['user']['id']}/ai", {'allowed': False})
+	# ...and is scan-only here (migration 9008), which grocy has no column for either
+	admin.put(f"/admin/users/{admin.get('/admin/me')['user']['id']}/modules", {'scan_only': True}, expect=200)
 	own_key = (config.data_dir / 'initial-api-key.txt').read_text().strip()
 	body = {'url': 'http://grocy.test/', 'api_key': grocy['key']}
 	# A paired Capture (migration 9004)
@@ -203,6 +205,9 @@ def test_import_from_grocy(grocy, client, config):
 	# grocy has no ai_allowed: admin keeps basil-server's (off), kim gets the default (on)
 	users = {u['username']: u['id'] for u in api.get('/users')}
 	assert admin.get('/admin/gemini')['allowed_user_ids'] == [users['kim']]
+	# ...and the same for scan-only: admin keeps theirs (on), kim gets the default (off)
+	assert admin.get(f"/admin/users/{users['admin']}/modules")['scan_only'] is True
+	assert admin.get(f"/admin/users/{users['kim']}/modules")['scan_only'] is False
 	# grocy's permissions become module levels (migration 9006): kim uses the shopping list and sees the rest
 	kim = {m['key']: m['access'] for m in admin.get(f"/admin/users/{users['kim']}/modules")['modules']}
 	assert kim['shopping_list'] == 'edit' and kim['stock'] == 'view' and kim[f"entity:{api.get('/objects/userentities')[0]['id']}"] == 'view'
