@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **The add-on's API key option and `BASIL_API_KEY` are gone.** Basil Server creates a key on its first start
+  and shows it on the admin page, where keys are made and revoked. A key either of them added before stays,
+  and keeps working, until it's revoked there.
+- **The admin page's Local address is right behind a proxy.** Opened at an address like
+  `https://basil.example.com`, it showed that name with `:9283` added, which doesn't work. Opened directly, it
+  now shows the address the page came from; opened from Home Assistant's sidebar on a public name, it shows the
+  public address, or says it can't tell.
+
 ## 0.1.16
 
 - **A database viewer for admins.** **Browse tables** on the admin page's Database card opens `/database` in a

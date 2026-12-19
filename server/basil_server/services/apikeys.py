@@ -34,14 +34,6 @@ def create_key(db: Database, user_id: int, description: str | None = None, key_t
 	return db.get('api_keys', key_id)
 
 
-def ensure_key(db: Database, key: str, user_id: int, description: str) -> bool:
-	"""Makes sure a given key exists (e.g. one set in the add-on's options). True if it was added."""
-	if db.one('SELECT id FROM api_keys WHERE api_key = ?', [key]):
-		return False
-	create_key(db, user_id, description, key=key)
-	return True
-
-
 def list_keys(db: Database, user_id: int | None = None) -> list[dict]:
 	sql = '''SELECT k.id, k.description, k.user_id, u.username, k.key_type, k.expires, k.last_used,
 			k.row_created_timestamp, substr(k.api_key, 1, 6) || '…' AS api_key_preview

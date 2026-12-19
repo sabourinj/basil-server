@@ -54,7 +54,7 @@ def test_missing_or_partial_config_serves_http_only(tmp_path):
 
 
 def test_home_assistant_ssl_option(tmp_path, monkeypatch):
-	for name in ('BASIL_SSL_CERTFILE', 'BASIL_SSL_KEYFILE', 'BASIL_API_KEY'):
+	for name in ('BASIL_SSL_CERTFILE', 'BASIL_SSL_KEYFILE'):
 		monkeypatch.delenv(name, raising=False)
 	options = tmp_path / 'options.json'
 	options.write_text('{"ssl": true, "certfile": "fullchain.pem", "keyfile": "privkey.pem"}')

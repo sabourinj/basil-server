@@ -150,8 +150,6 @@ class Config:
 		options_file = os.environ.get('BASIL_OPTIONS_FILE')
 		if options_file and Path(options_file).exists():
 			options = json.loads(Path(options_file).read_text())
-			if options.get('api_key'):
-				os.environ.setdefault('BASIL_API_KEY', options['api_key'])
 			if options.get('currency'):
 				self.settings['CURRENCY'] = options['currency']
 			if options.get('locale'):

@@ -54,8 +54,7 @@ docker build -t basil-server server/
 docker run -d --name basil-server --restart unless-stopped -p 9283:9283 -v "$PWD/data:/data" basil-server
 ```
 
-Then open `http://<host>:9283` for the admin page. `-e BASIL_API_KEY=...` is optional: it adds a key of your
-choosing at startup, useful when the key has to be known before the container starts.
+Then open `http://<host>:9283` for the admin page.
 
 ### Home Assistant add-on
 
@@ -64,8 +63,6 @@ Assistant versions), install **Basil Server**, and start it. **Basil Server** ap
 admin page through Home Assistant's ingress, already signed in as the first user, so there's no password to enter.
 Copy a key there. In Basil's app options, set the Grocy URL to the address the page shows under "From another app"
 (`http://<hostname>:9283`) and the Grocy API key to the key you copied.
-
-Setting `api_key` in the options instead adds that key at startup, as `BASIL_API_KEY` does.
 
 To bring your data over from the grocy app, use **Import from Grocy** on the admin page with the address
 `http://a0d7b954-grocy` and an API key from grocy.
@@ -217,9 +214,6 @@ basil-server users create basil          # asks for a password
 basil-server users password admin        # asks for a new password
 ```
 
-A key in `BASIL_API_KEY` (or the add-on's `api_key` option) is added at startup if it's missing. It belongs to
-the user in `BASIL_API_KEY_USER_ID`, or the first user by default.
-
 Over HTTP, the routes the admin page uses. They accept an API key, or the session token from `login` in a
 `BASIL-SESSION` header:
 
@@ -331,8 +325,6 @@ GROCY_CURRENCY=EUR GROCY_DEFAULT_LOCALE=de basil-server serve
 | Variable | Default | |
 |---|---|---|
 | `BASIL_DATA_DIR` | `./data` | Holds `grocy.db` and `storage/` |
-| `BASIL_API_KEY` | | A key to make sure exists |
-| `BASIL_API_KEY_USER_ID` | first user | Who owns that key |
 | `BASIL_SSL_CERTFILE`, `BASIL_SSL_KEYFILE` | | Certificate chain and private key for HTTPS (`--ssl-certfile`, `--ssl-keyfile`) |
 | `BASIL_HTTPS_PORT` | `9443` | HTTPS port (`--https-port`) |
 | `BASIL_CERT_CHECK_SECONDS` | `3600` | How often to look for a renewed certificate |

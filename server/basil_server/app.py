@@ -43,12 +43,7 @@ def bootstrap(config: Config):
 	db = Database(config.db_path)
 	try:
 		admin_id = db.scalar('SELECT id FROM users ORDER BY id LIMIT 1')
-		env_key = os.environ.get('BASIL_API_KEY', '').strip()
-		if env_key:
-			user_id = int(os.environ.get('BASIL_API_KEY_USER_ID', admin_id))
-			if apikeys.ensure_key(db, env_key, user_id, 'From BASIL_API_KEY'):
-				log.info('Added the API key from BASIL_API_KEY for user %s', user_id)
-		elif db.scalar("SELECT COUNT(*) FROM api_keys WHERE key_type = 'default'") == 0:
+		if db.scalar("SELECT COUNT(*) FROM api_keys WHERE key_type = 'default'") == 0:
 			row = apikeys.create_key(db, admin_id, 'Initial key')
 			key_file = config.data_dir / 'initial-api-key.txt'
 			key_file.write_text(row['api_key'] + '\n')

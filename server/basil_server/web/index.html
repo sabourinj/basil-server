@@ -492,7 +492,15 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
       var name = https.names.filter(function (n) { return n.indexOf('*') < 0; })[0];
       if (name) return 'https://' + name + port;
     }
-    if (me.auth === 'ingress' || me.home_assistant) return 'http://' + location.hostname + ':9283';
+    // Through Home Assistant's sidebar the page is on Home Assistant's address, not this server's: port
+    // 9283 on the same host is right only on the home network (an IP or a local name). Behind a proxy
+    // (ha.example.com) there's no telling, so the public address stands in, or nothing.
+    if (me.auth === 'ingress') {
+      var local = /^(\d+\.\d+\.\d+\.\d+|\[[0-9a-f:]+\]|[^.]+|.+\.(local|lan|home|internal|home\.arpa))$/i.test(location.hostname);
+      return local ? 'http://' + location.hostname + ':9283' : (me.public_url || null);
+    }
+    // Opened directly (on the home network, or through a proxy such as basil.example.com): apps reach the
+    // server at the address this page came from
     if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && me.lan_address)
       return location.protocol + '//' + me.lan_address + (location.port ? ':' + location.port : '');
     return location.origin;
@@ -511,7 +519,9 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     var dl = $('server');
     dl.replaceChildren();
     var add = function (label, value) { dl.append(h('dt', { text: label }), h('dd', {}, value)); };
-    add('Local address', h('code', { text: localAddress() }));
+    var local = localAddress();
+    add('Local address', local ? h('code', { text: local })
+      : 'Not known from this address. Open this page on your home network, or save a public address below.');
     if (me.home_assistant && me.home_assistant.hostname)
       add('From another app', h('code', { text: 'http://' + me.home_assistant.hostname + ':9283' }));
     if (me.https) {
@@ -556,12 +566,13 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
       var useLocal = false;  // a QR for the local address, even with a public one saved
       var drawQr = async function () {
         var url = useLocal ? localAddress() : qrAddress();
+        if (!url) throw new Error('Save a public address first, or open this page on your home network: the QR code needs an address the app can reach.');
         var res = await api('GET', 'admin/api-keys/' + k.id + '/qr?url=' + encodeURIComponent(url), undefined, true);
         var img = h('img', { alt: 'QR code for ' + (k.description || 'this key') });
         img.src = URL.createObjectURL(await res.blob());
         img.onload = function () { URL.revokeObjectURL(img.src); };
         var meta = h('div', { class: 'meta', text: 'Scan with the Basil app. Connects to ' + url + ' ' });
-        if (me.public_url) {
+        if (me.public_url && localAddress()) {
           var swap = h('button', { class: 'link', type: 'button',
             text: useLocal ? 'Use the public address' : 'Use the local address instead' });
           swap.addEventListener('click', action(async function () { useLocal = !useLocal; await drawQr(); }));

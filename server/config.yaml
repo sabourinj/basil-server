@@ -24,14 +24,12 @@ ports_description:
   9283/tcp: grocy API and admin page over HTTP
   9443/tcp: grocy API and admin page over HTTPS (when ssl is on)
 options:
-  api_key: ""
   currency: USD
   locale: en
   ssl: false
   certfile: fullchain.pem
   keyfile: privkey.pem
 schema:
-  api_key: password?
   currency: str
   locale: str
   settings: str?

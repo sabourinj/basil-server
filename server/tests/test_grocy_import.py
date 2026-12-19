@@ -21,7 +21,6 @@ PNG = base64.b64decode(
 @pytest.fixture
 def grocy(tmp_path, monkeypatch):
 	"""The source: a server full of data, reached as http://grocy.test."""
-	monkeypatch.delenv('BASIL_API_KEY', raising=False)
 	config = Config(tmp_path / 'grocy')
 	app = create_app(config)
 	client = TestClient(app, base_url='http://grocy.test')

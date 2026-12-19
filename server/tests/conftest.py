@@ -40,7 +40,6 @@ class Api:
 
 @pytest.fixture
 def config(tmp_path, monkeypatch):
-	monkeypatch.delenv('BASIL_API_KEY', raising=False)
 	return Config(tmp_path / 'data')
 
 

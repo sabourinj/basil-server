@@ -382,11 +382,15 @@ def test_api_key_management(api, client):
 	phone.get('/system/info', expect=401)
 
 
-def test_env_key_is_added_on_start(tmp_path, monkeypatch):
+def test_a_key_is_made_on_first_start_only(tmp_path):
 	from fastapi.testclient import TestClient
 	from basil_server.app import create_app
 	from basil_server.config import Config
 
-	monkeypatch.setenv('BASIL_API_KEY', 'addon-configured-key-1234')
-	with TestClient(create_app(Config(tmp_path / 'd'))) as c:
-		assert c.get('/api/system/info', headers={'GROCY-API-KEY': 'addon-configured-key-1234'}).status_code == 200
+	config = Config(tmp_path / 'd')
+	with TestClient(create_app(config)) as c:
+		key = (config.data_dir / 'initial-api-key.txt').read_text().strip()
+		assert c.get('/api/system/info', headers={'GROCY-API-KEY': key}).status_code == 200
+	# Keys are made on the admin page after that: a restart doesn't add another
+	with TestClient(create_app(config)) as c:
+		assert len(Api(c, key).get('/admin/api-keys')) == 1
