@@ -243,15 +243,19 @@ GROCY_CURRENCY=EUR GROCY_DEFAULT_LOCALE=de basil-server serve
 Implemented: `/system/*`, `/objects/{entity}` (all of grocy's exposed entities, with userfields), `/userfields`,
 `/files`, `/users`, `/user`, `/user/settings`, all of `/stock/*` (including by-barcode and Grocycodes, bookings,
 transactions and undo, merge and copy, external barcode lookup, print labels), all of `/stock/shoppinglist/*`,
-`/recipes/*`, `/tasks/*`, and `/openapi/specification`.
+`/recipes/*`, `/tasks/*`, `/chores/*` (what's due and whose turn it is, tracking, skipping and undoing), and
+`/openapi/specification`.
 
-Not yet: chores, batteries, calendar/iCal and thermal printing. Those routes answer `501`, and their feature
-flags (`FEATURE_FLAG_CHORES`, `_BATTERIES`, `_CALENDAR`) are off by default so clients hide them.
+Not yet: batteries, calendar/iCal, thermal printing, and chores' `printlabel` and `merge`. Those routes answer
+`501`, and the feature flags for the first two (`FEATURE_FLAG_BATTERIES`, `_CALENDAR`) are off by default so
+clients hide them.
 
 ### Where it differs from grocy
 
 * **Undoing a purchase** takes back only that purchase's amount. grocy deletes the whole stock entry, which,
   after it compacts same-day purchases into one entry, also removes the earlier purchases.
+* **Undoing a weekly chore** moves its due date back. grocy's `chores_current` view counts undone executions
+  when it works out a weekly chore's next day, so there the due date stays where the undone execution put it.
 * **Requests that change data run in one transaction**, so a request that fails changes nothing.
 * **Text isn't run through HTML Purifier.** grocy sanitizes request bodies for its own web UI. Clients that
   display the data should escape it (Basil does).

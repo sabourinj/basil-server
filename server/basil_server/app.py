@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from .config import VERSION, Config
 from .db import Database, migrate
 from .errors import GrocyError
-from .routers import admin, files, objects, recipes_tasks, stock, system, users, web
+from .routers import admin, chores, files, objects, recipes_tasks, stock, system, users, web
 from .services import apikeys
 
 log = logging.getLogger('basil_server')
@@ -22,8 +22,6 @@ log = logging.getLogger('basil_server')
 # Parts of grocy's API this server doesn't have yet. They answer 501 rather than 404 so a
 # client can tell "not implemented" from "wrong URL".
 NOT_IMPLEMENTED = [
-	('GET', '/chores'), ('GET', '/chores/{p1}'), ('POST', '/chores/{p1}/execute'),
-	('POST', '/chores/executions/{p1}/undo'), ('POST', '/chores/executions/calculate-next-assignments'),
 	('GET', '/chores/{p1}/printlabel'), ('POST', '/chores/{p1}/merge/{p2}'),
 	('GET', '/batteries'), ('GET', '/batteries/{p1}'), ('POST', '/batteries/{p1}/charge'),
 	('POST', '/batteries/charge-cycles/{p1}/undo'), ('GET', '/batteries/{p1}/printlabel'),
@@ -70,7 +68,7 @@ def create_app(config: Config | None = None, run_bootstrap: bool = True) -> Fast
 	app.state.https = None  # set by serving.run when HTTPS is on
 
 	api = APIRouter(prefix='/api')
-	for r in (system.router, objects.router, files.router, users.router, stock.router, recipes_tasks.router, admin.router):
+	for r in (system.router, objects.router, files.router, users.router, stock.router, recipes_tasks.router, chores.router, admin.router):
 		api.include_router(r)
 	for method, path in NOT_IMPLEMENTED:
 		api.add_api_route(path, _not_implemented, methods=[method], include_in_schema=False)

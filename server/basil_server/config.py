@@ -11,7 +11,7 @@ import json
 import os
 from pathlib import Path
 
-VERSION = '0.1.4'
+VERSION = '0.1.5'
 # What /api/system/info reports as grocy_version. Clients use it to check compatibility,
 # so it names the grocy release whose API this server follows.
 GROCY_API_VERSION = {'Version': '4.7.1', 'ReleaseDate': '2026-09-04'}
@@ -45,7 +45,7 @@ DEFAULT_SETTINGS: dict = {
 	'FEATURE_FLAG_STOCK': True,
 	'FEATURE_FLAG_SHOPPINGLIST': True,
 	'FEATURE_FLAG_RECIPES': True,
-	'FEATURE_FLAG_CHORES': False,  # No chores endpoints in this server yet
+	'FEATURE_FLAG_CHORES': True,
 	'FEATURE_FLAG_TASKS': True,
 	'FEATURE_FLAG_BATTERIES': False,  # No batteries endpoints in this server yet
 	'FEATURE_FLAG_EQUIPMENT': True,
