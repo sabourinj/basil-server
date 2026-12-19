@@ -1,8 +1,19 @@
-# Basil Server
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/header-dark.svg">
+    <img src="docs/header.svg" alt="Basil Server" height="64">
+  </picture>
+</h1>
 
-A back end that speaks [grocy](https://grocy.info)'s REST API. Apart from a small admin page, it has no web UI. It's meant to sit behind
-[Basil Web](https://github.com/sabourinj/basil-web) and Basil for Android, which already talk to grocy's API,
-so they work against it unchanged.
+### *The back end for Basil's apps: grocy's API on grocy's database, and the way off grocy.*
+
+Part of [Basil](https://github.com/sabourinj/Basil): [Android](https://github.com/sabourinj/basil-android) · [Web](https://github.com/sabourinj/basil-web) · **Server** · [Capture](https://github.com/sabourinj/basil-capture) · [Bulk](https://github.com/sabourinj/basil-bulk)
+
+A back end that speaks [grocy](https://grocy.info)'s REST API, plus a few routes of its own. Apart from a small admin
+page, it has no web UI: it sits behind [Basil Web](https://github.com/sabourinj/basil-web),
+[Basil for Android](https://github.com/sabourinj/basil-android), Basil Capture and Basil Bulk, which all talk grocy's
+API, so they work against it unchanged. It starts from grocy and is becoming Basil's own server; *Import from Grocy*
+stays the way over for grocy users.
 
 * **Same database.** The schema comes from grocy's own migrations, so an existing `grocy.db` opens as-is and
   a new one is built the same way grocy builds it. You can move between grocy and this server in either direction.
@@ -301,10 +312,13 @@ clients hide them.
 ## Tests
 
 ```bash
-cd server && ../.venv/bin/pytest
+cd server && uv run pytest
 ```
 
-## Licence
+[uv](https://docs.astral.sh/uv/) builds the environment from `uv.lock` on first run, with the same command on
+macOS, Windows and Linux.
+
+## License
 
 MIT. The schema, OpenAPI specification and ported logic come from grocy (MIT, © Bernd Bestel). See [LICENSE](LICENSE).
 
