@@ -841,17 +841,15 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
       user.append(o);
     });
     var s = d.settings;
-    var bulkField = h('input', { value: s.bulk_field, maxlength: '40', spellcheck: 'false', pattern: '[A-Za-z0-9_]+',
-      'aria-label': 'Bulk custom field' });
     var list = h('input', { type: 'number', min: '1', step: '1', value: s.shopping_list_id, 'aria-label': 'Shopping list id' });
     form.append(
       field('Name', name), field('Acts as', user),
-      field('Custom field that marks a bulk item', bulkField), field('Shopping list id', list),
+      field('Shopping list id', list),
       h('div', { class: 'form-actions' }, h('button', { text: 'Save' }),
         h('button', { type: 'button', class: 'secondary', text: 'Cancel', onclick: function () { form.hidden = true; } })));
     form.addEventListener('submit', action(async function () {
       await api('PUT', 'admin/devices/' + d.id, { name: name.value.trim(), user_id: parseInt(user.value, 10),
-        settings: { bulk_field: bulkField.value.trim(), shopping_list_id: parseInt(list.value, 10) } });
+        settings: { shopping_list_id: parseInt(list.value, 10) } });
       flash('Saved. ' + d.name + ' picks it up within a minute.');
       await loadDevices();
     }));

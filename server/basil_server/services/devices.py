@@ -50,10 +50,9 @@ DEFAULT_SETTINGS = {
 	'result_display_sec': 5,
 	'beeps': {},
 }
-# A Bulk panel's: which product custom field marks a bulk item, and the shopping list its cart button adds
-# to. These were the panel's grocy_bulk_field and grocy_list_id substitutions.
+# A Bulk panel's: the shopping list its cart button adds to (the panel's grocy_list_id substitution). Which
+# products it shows is products.bulk (migration 9009), so there's no bulk_field to set any more.
 BULK_SETTINGS = {
-	'bulk_field': 'bulk',
 	'shopping_list_id': 1,
 }
 SETTINGS_BY_KIND = {'capture': DEFAULT_SETTINGS, 'bulk': BULK_SETTINGS}
@@ -156,10 +155,7 @@ def clean_settings(values: dict, current: dict | None = None, kind: str = 'captu
 	for key, value in values.items():
 		if key not in defaults:
 			raise GrocyError(f'Unknown device setting: {key}')
-		if key == 'bulk_field':
-			if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_]{1,40}', value):
-				raise GrocyError('bulk_field must be a custom field name: letters, digits and _')
-		elif key == 'spoil_on_consume':
+		if key == 'spoil_on_consume':
 			if not isinstance(value, bool):
 				raise GrocyError('spoil_on_consume must be true or false')
 		elif key == 'beeps':

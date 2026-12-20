@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from basil_server.app import create_app
 from basil_server.config import Config
-from basil_server.services.grocy_import import TABLES, native_field
+from basil_server.services.grocy_import import NATIVE_FIELDS, TABLES, native_field
 
 from conftest import Api
 from test_web import session_api
@@ -47,7 +47,7 @@ def grocy(tmp_path, monkeypatch):
 	conversion = api.get('/objects/quantity_unit_conversions',
 		params={'query[]': [f'product_id={milk}', f'from_qu_id={pack}']})[0]
 	api.put(f"/objects/quantity_unit_conversions/{conversion['id']}", {'factor': 4})
-	api.post('/objects/product_barcodes', {'product_id': milk, 'barcode': '4006381333931'})
+	barcode = api.post('/objects/product_barcodes', {'product_id': milk, 'barcode': '4006381333931'})['created_object_id']
 	beans = api.post('/objects/products', {'name': 'Beans', 'location_id': pantry, 'qu_id_purchase': piece,
 		'qu_id_stock': piece})['created_object_id']
 	# The custom fields the Basil apps used before basil-server had columns for them
@@ -55,6 +55,18 @@ def grocy(tmp_path, monkeypatch):
 	api.post('/objects/userfields', {'entity': 'products', 'name': 'do_not_buy', 'caption': 'Do Not Buy', 'type': 'checkbox'})
 	api.put(f'/userfields/products/{milk}', {'do_not_buy': '1', 'leftover': '0'})
 	api.put(f'/userfields/products/{beans}', {'leftover': '1'})
+	# ...and the ones migration 9009 made columns of
+	api.post('/objects/userfields', {'entity': 'products', 'name': 'parent_product', 'caption': 'Parent Product',
+		'type': 'checkbox'})
+	api.post('/objects/userfields', {'entity': 'products', 'name': 'case_item', 'caption': 'Bulk', 'type': 'checkbox'})
+	api.post('/objects/userfields', {'entity': 'product_groups', 'name': 'expiration_strategy',
+		'caption': 'Expiration Strategy', 'type': 'preset-list'})
+	api.post('/objects/userfields', {'entity': 'product_barcodes', 'name': 'auto_print_label',
+		'caption': 'Auto Print Label', 'type': 'checkbox'})
+	api.put(f'/userfields/products/{milk}', {'case_item': '1'})
+	api.put(f'/userfields/products/{beans}', {'parent_product': '1'})
+	api.put(f'/userfields/product_groups/{group}', {'expiration_strategy': 'User Entry'})
+	api.put(f'/userfields/product_barcodes/{barcode}', {'auto_print_label': '1'})
 
 	api.post(f'/stock/products/{milk}/add', {'amount': 8, 'best_before_date': '2027-01-10', 'price': 1.25})
 	api.post(f'/stock/products/{beans}/add', {'amount': 3, 'price': 0.99})
@@ -131,7 +143,7 @@ def test_import_from_grocy(grocy, client, config):
 	# ...and a paired Bulk panel (migration 9007: no topic prefix)
 	code = admin.post('/admin/devices/pairing-code', {'url': 'http://basil.test:9283'})['code']
 	bulk = client.post('/api/basil/devices/pair', json={'code': code, 'kind': 'bulk', 'name': 'Garage'}).json()
-	admin.put(f"/admin/devices/{bulk['device']['id']}", {'settings': {'bulk_field': 'case_item'}}, expect=200)
+	admin.put(f"/admin/devices/{bulk['device']['id']}", {'settings': {'shopping_list_id': 2}}, expect=200)
 
 	info = admin.post('/admin/grocy-import/check', body)
 	assert info['url'] == 'http://grocy.test'
@@ -147,7 +159,7 @@ def test_import_from_grocy(grocy, client, config):
 	# meal plan recipes added on the way by grocy's triggers
 	# (apart from basil-server's own product columns, filled from grocy's custom fields below)
 	def plain(table_rows):
-		return [{k: v for k, v in r.items() if k not in ('brand', 'leftover', 'do_not_buy')} for r in table_rows]
+		return [{k: v for k, v in r.items() if k not in NATIVE_FIELDS} for r in table_rows]
 	for table in TABLES:
 		assert plain(rows(config.db_path, table)) == plain(rows(grocy['config'].db_path, table)), table
 	# Custom field values too (grocy's API doesn't say when each was set)
@@ -163,7 +175,7 @@ def test_import_from_grocy(grocy, client, config):
 	assert paired['user']['username'] == 'admin'
 	panel = Api(client, bulk['api_key']).get('/basil/devices/me/config')
 	assert panel['device']['kind'] == 'bulk' and panel['mqtt'] is None
-	assert panel['settings']['bulk_field'] == 'case_item'
+	assert panel['settings'] == {'shopping_list_id': 2}
 	assert [d['topic_prefix'] for d in admin.get('/admin/devices')] == ['basil/capture', None]
 	assert any('2 paired devices stayed paired' in n for n in job['notes'])
 	milk = grocy['milk']
@@ -177,6 +189,12 @@ def test_import_from_grocy(grocy, client, config):
 	assert any("Brand: 1 product set from grocy's custom field brand" in n for n in job['notes'])
 	flags = {p['name']: (p['leftover'], p['do_not_buy']) for p in api.get('/objects/products')}
 	assert sorted(flags.values()) == [(0, 1), (1, 0)]
+	# ...and migration 9009's: the Bulk field is found by its caption, a preset by its label
+	more = {p['name']: (p['parent_product'], p['bulk']) for p in api.get('/objects/products')}
+	assert more == {'Milk': (0, 1), 'Beans': (1, 0)}
+	assert [g['expiration_strategy'] for g in api.get('/objects/product_groups')] == ['user_entry']
+	assert [b['auto_print_label'] for b in api.get('/objects/product_barcodes')] == [1]
+	assert any("Expiration strategy: 1 product group set from grocy's custom field" in n for n in job['notes'])
 	assert client.get('/api/files/productpictures/' + base64.b64encode(b'milk.png').decode(),
 		headers={'GROCY-API-KEY': own_key}).content == PNG
 	assert client.get('/api/files/userfiles/' + base64.b64encode(b'label.pdf').decode(),

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+- **More fields are Basil Server's own.** Products have **Parent product** and **Bulk**, product groups have
+  their **Expiration strategy**, and barcodes have **Auto print label** as real fields, like Brand, Leftover and
+  Do Not Buy since 0.2. The Basil apps stop creating custom fields for them.
+- Migration 9009 copies your current values over from those custom fields, which stay as they were. Import from
+  Grocy fills the new fields the same way.
+- **Bulk panels need no field name any more.** The Devices card's "Custom field that marks a bulk item" is gone: a
+  paired Bulk panel shows the products marked Bulk.
+
 ## 0.4.4
 
 - **Import from Grocy works again.** Its wizard showed an empty page after Start an import, since 0.2.2 grouped

@@ -30,7 +30,7 @@ def test_a_bulk_pairs_without_topics_or_the_broker(client, admin):
 	assert paired['api_key']
 	assert paired['device']['kind'] == 'bulk' and paired['device']['name'] == 'Garage Bulk'
 	assert paired['mqtt'] is None  # the broker's password never reaches a panel
-	assert paired['settings'] == {'bulk_field': 'bulk', 'shopping_list_id': 1}
+	assert paired['settings'] == {'shopping_list_id': 1}  # which products: products.bulk (migration 9009)
 	# The key reads the pantry like any grocy client
 	panel = Api(client, paired['api_key'])
 	assert isinstance(panel.get('/objects/products'), list)
@@ -63,19 +63,19 @@ def test_bulk_settings(client, admin):
 	paired = pair(client, admin, kind='bulk')
 	panel = Api(client, paired['api_key'])
 	device_id = paired['device']['id']
-	admin.put(f'/admin/devices/{device_id}', {'settings': {'bulk_field': 'case_item', 'shopping_list_id': 2}},
-		expect=200)
+	admin.put(f'/admin/devices/{device_id}', {'settings': {'shopping_list_id': 2}}, expect=200)
 	config = panel.get('/basil/devices/me/config')
 	assert config['config_version'] == 2
-	assert config['settings'] == {'bulk_field': 'case_item', 'shopping_list_id': 2}
-	for bad in ({'bulk_field': ''}, {'bulk_field': 'has space'}, {'bulk_field': 3}, {'shopping_list_id': 0},
-			{'consume_amount': 2}, {'beeps': {}}):
+	assert config['settings'] == {'shopping_list_id': 2}
+	# bulk_field is gone: a panel reads products.bulk (migration 9009)
+	for bad in ({'bulk_field': 'bulk'}, {'shopping_list_id': 0}, {'consume_amount': 2}, {'beeps': {}}):
 		admin.put(f'/admin/devices/{device_id}', {'settings': bad}, expect=400)
 	admin.put(f'/admin/devices/{device_id}', {'topic_prefix': 'basil/bulk'}, expect=400)
 
 
 def test_a_capture_refuses_bulk_settings(client, admin):
 	paired = pair(client, admin)
+	# Bulk has no setting of its own besides the list, which a Capture has too; bulk_field is gone everywhere
 	admin.put(f"/admin/devices/{paired['device']['id']}", {'settings': {'bulk_field': 'bulk'}}, expect=400)
 
 

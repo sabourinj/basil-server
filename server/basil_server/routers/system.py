@@ -40,6 +40,9 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('barcode_lookup', catalogs.enabled(ctx.config)),
 				('product_brand', True),  # products.brand (migration 9003)
 				('product_flags', True),  # products.leftover and products.do_not_buy (migration 9003)
+				# products.parent_product and .bulk, product_groups.expiration_strategy and
+				# product_barcodes.auto_print_label (migration 9009)
+				('product_fields', True),
 				('device_pairing', True),  # /api/basil/devices (migration 9004)
 				('act_as', True),  # admins' BASIL-ACT-AS header; /api/admin/me says acting_by
 				('module_access', True),  # /api/basil/me/modules; levels set on the admin page's Users card

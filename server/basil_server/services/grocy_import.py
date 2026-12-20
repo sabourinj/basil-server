@@ -367,21 +367,27 @@ def _copy_rows(db: Database, table: str, rows: list, notes: list, extra: dict | 
 	return len(rows)
 
 
-# basil-server's own product columns (migration 9003) that grocy kept, if at all, in products
-# custom fields: column -> (field name, field caption, field types). The migration matches them the
-# same way. A field counts when its name or caption matches (any case), the name winning.
-NATIVE_PRODUCT_FIELDS = {
-	'brand': ('brand', 'brand', ('text-single-line', 'text-multi-line')),
-	'leftover': ('leftover', 'leftover', ('checkbox',)),
-	'do_not_buy': ('do_not_buy', 'do not buy', ('checkbox',)),
+# basil-server's own columns (migrations 9003 and 9009) that grocy kept, if at all, in custom fields:
+# column -> (table, field name, field caption, field types). The migrations match them the same way. A
+# field counts when it's on that table and its name or caption matches (any case), the name winning.
+NATIVE_FIELDS = {
+	'brand': ('products', 'brand', 'brand', ('text-single-line', 'text-multi-line')),
+	'leftover': ('products', 'leftover', 'leftover', ('checkbox',)),
+	'do_not_buy': ('products', 'do_not_buy', 'do not buy', ('checkbox',)),
+	'parent_product': ('products', 'parent_product', 'parent product', ('checkbox',)),
+	'bulk': ('products', 'bulk', 'bulk', ('checkbox',)),
+	'expiration_strategy': ('product_groups', 'expiration_strategy', 'expiration strategy', None),
+	'auto_print_label': ('product_barcodes', 'auto_print_label', 'auto print label', ('checkbox',)),
 }
 TRUE_VALUES = ('1', 'true', 'yes', 'on')
+EXPIRATION_STRATEGIES = ('not_required', 'ai_estimate', 'user_entry')
+TEXT_COLUMNS = ('brand',)
 
 
 def native_field(userfields: list, column: str) -> str | None:
-	"""The name of grocy's products custom field that holds one of basil-server's own columns."""
-	name, caption, types = NATIVE_PRODUCT_FIELDS[column]
-	candidates = [f for f in userfields if f.get('entity') == 'products' and f.get('type') in types]
+	"""The name of grocy's custom field that holds one of basil-server's own columns."""
+	table, name, caption, types = NATIVE_FIELDS[column]
+	candidates = [f for f in userfields if f.get('entity') == table and (types is None or f.get('type') in types)]
 	for key, wanted in (('name', name), ('caption', caption)):
 		for f in candidates:
 			if str(f.get(key) or '').strip().lower() == wanted:
@@ -389,27 +395,38 @@ def native_field(userfields: list, column: str) -> str | None:
 	return None
 
 
+def native_value(column: str, raw) -> object:
+	"""A custom field's value as the column holds it, or None to leave the column's default."""
+	value = str(raw or '').strip()
+	if column in TEXT_COLUMNS:
+		return value or None
+	if column == 'expiration_strategy':
+		# A preset list keeps the chosen preset: Basil's key (ai_estimate) or its label (AI Estimate)
+		value = value.lower().replace(' ', '_')
+		return value if value in EXPIRATION_STRATEGIES else None
+	return 1 if value.lower() in TRUE_VALUES else None
+
+
 def _fill_native_fields(db: Database, data: dict, notes: list) -> int:
-	"""Fills products.brand, .leftover and .do_not_buy (migration 9003) from grocy's custom fields.
+	"""Fills basil-server's own columns (migrations 9003 and 9009) from grocy's custom fields.
 
 	grocy has none of these columns. The custom fields and their values are copied as well, so
 	nothing grocy had is lost.
 	"""
 	filled = 0
-	for column in NATIVE_PRODUCT_FIELDS:
+	for column, (table, *_rest) in NATIVE_FIELDS.items():
 		field = native_field(data['userfields'], column)
 		if field is None:
 			continue
 		count = 0
-		for row in data['products']:
-			value = str((row.get('userfields') or {}).get(field) or '').strip()
-			if column != 'brand':
-				value = 1 if value.lower() in TRUE_VALUES else 0
-			if value:
-				db.execute(f'UPDATE products SET {quote_ident(column)} = ? WHERE id = ?', [value, row['id']])
+		for row in data[table]:
+			value = native_value(column, (row.get('userfields') or {}).get(field))
+			if value is not None:
+				db.execute(f'UPDATE {quote_ident(table)} SET {quote_ident(column)} = ? WHERE id = ?', [value, row['id']])
 				count += 1
 		if count:
-			notes.append(f"{column.replace('_', ' ').capitalize()}: {count} product{'s' if count != 1 else ''} "
+			noun = {'products': 'product', 'product_groups': 'product group', 'product_barcodes': 'barcode'}[table]
+			notes.append(f"{column.replace('_', ' ').capitalize()}: {count} {noun}{'s' if count != 1 else ''} "
 				f"set from grocy's custom field {field}, which was copied too.")
 		filled += count
 	return filled
