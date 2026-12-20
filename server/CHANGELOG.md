@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.2
+
+- **Rename a key** with the new Rename button under API Keys.
+- **Phones name their own key.** A phone paired from Basil Web's Connect a phone sends its name, so its key reads
+  "Pixel 8" instead of "Phone · 12/19/2026". A name you typed is kept.
+- **A Status card** heads the admin page, with one colored line for the server's health: green when all is well,
+  amber for a warning such as HTTPS being off, red for a problem such as the default password still in use.
+- **The cards are reordered:** Users, API Keys and Intelligence (the Gemini card, renamed), then Devices, Label
+  printer and MQTT broker.
+- **Import from Grocy is a button in the Database card**, no longer a card of its own. It opens the same wizard.
+
 ## 0.5.1
 
 - **API keys are shown by their last four characters** (\*\*\*\*1a2b), as the Basil apps show the key they use, so

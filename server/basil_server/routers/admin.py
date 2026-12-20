@@ -7,6 +7,7 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	POST   /api/admin/password            {"current_password", "new_password"}: change your own password
 	GET    /api/admin/api-keys            the caller's keys (all keys for ADMIN), without the secret
 	GET    /api/admin/api-keys/{id}/key   one key's secret (own keys, or any key for ADMIN)
+	PUT    /api/admin/api-keys/{id}       {"description"}: rename a key (own keys, or any key for ADMIN)
 	GET    /api/admin/api-keys/{id}/qr?url=http://host:9283
 	                                      grocy's key QR code (`<url>/api|<key>`, as an SVG), which Basil scans;
 	                                      without url, it uses the public address
@@ -332,6 +333,15 @@ def create_key(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	with ctx.db.transaction():
 		row = apikeys.create_key(ctx.db, int(user_id), body.get('description'), expires=expires)
 	return row
+
+
+@router.put('/api-keys/{key_id}')
+def rename_key(key_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	_own_key(ctx, key_id)
+	description = apikeys.clean_description(body.get('description'))
+	with ctx.db.transaction():
+		apikeys.rename_key(ctx.db, key_id, description)
+	return next(k for k in apikeys.list_keys(ctx.db) if k['id'] == key_id)
 
 
 @router.delete('/api-keys/{key_id}', status_code=204)

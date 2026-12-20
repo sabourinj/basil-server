@@ -6,6 +6,7 @@ import datetime as dt
 import secrets
 
 from ..db import Database
+from ..errors import GrocyError
 
 KEY_TYPE_DEFAULT = 'default'
 KEY_TYPE_CALENDAR_ICAL = 'special-purpose-calendar-ical'
@@ -43,6 +44,27 @@ def list_keys(db: Database, user_id: int | None = None) -> list[dict]:
 	if user_id is None:
 		return db.query(sql + ' ORDER BY k.id')
 	return db.query(sql + ' WHERE k.user_id = ? ORDER BY k.id', [user_id])
+
+
+MAX_DESCRIPTION = 100
+
+
+def clean_description(value) -> str:
+	"""A key's name: text, trimmed, at most MAX_DESCRIPTION characters."""
+	if value is not None and not isinstance(value, str):
+		raise GrocyError('The name must be text')
+	return ' '.join((value or '').split())[:MAX_DESCRIPTION]
+
+
+def made_by_basil(description: str | None) -> bool:
+	"""A name Basil gave a key, which a phone may replace with its own (PUT /api/basil/me/key): none, or
+	Basil Web's Connect a phone ("Phone · 12/19/2026"). A name someone typed stays."""
+	text = (description or '').strip()
+	return not text or text == 'Phone' or text.startswith('Phone · ')
+
+
+def rename_key(db: Database, key_id: int, description: str) -> None:
+	db.execute('UPDATE api_keys SET description = ? WHERE id = ?', [description or None, key_id])
 
 
 def revoke_key(db: Database, key_id: int) -> bool:

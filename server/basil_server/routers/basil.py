@@ -23,6 +23,11 @@
 	                                                              feature flags applied: {"stock": "edit",
 	                                                              "entity:3": "none", ...} (feature "module_access";
 	                                                              see services/module_access.py)
+	PUT  /api/basil/me/key                                        {"name"}, with the key in GROCY-API-KEY: a phone
+	                                                              names the key it signed in with ("Pixel 8"), when
+	                                                              the key has no name of its own yet: none, or Basil
+	                                                              Web's Connect a phone's. -> {"renamed", "description"}
+	                                                              (feature "key_names")
 """
 
 from __future__ import annotations
@@ -37,7 +42,7 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import catalogs, devices, gemini, module_access
+from ..services import apikeys, catalogs, devices, gemini, module_access
 
 log = logging.getLogger('basil_server')
 
@@ -141,6 +146,27 @@ def me(ctx: Ctx = Depends(get_ctx)):
 	ai_allowed false turns Basil's AI off, the server's key and a key of their own alike."""
 	row = ctx.db.one('SELECT scan_only, ai_allowed FROM users WHERE id = ?', [ctx.user_id]) or {}
 	return {'scan_only': bool(row.get('scan_only')), 'ai_allowed': bool(row.get('ai_allowed', 1))}
+
+
+@router.put('/me/key')
+def name_my_key(request: Request, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	"""A phone names the key it signed in with, so the admin page and Basil Web's settings can tell which
+	key is which. A name someone typed is kept: only one Basil made (none, or Connect a phone's) is
+	replaced."""
+	if ctx.auth != 'key':
+		raise GrocyError('Only an API key can name itself')
+	name = apikeys.clean_description(body.get('name'))
+	if not name:
+		raise GrocyError('Give the key a name')
+	row = ctx.db.one('SELECT id, description FROM api_keys WHERE api_key = ?',
+		[request.headers.get(API_KEY_HEADER) or request.query_params.get(API_KEY_HEADER)])
+	if row is None:
+		raise GrocyError('Only an API key can name itself')
+	if not apikeys.made_by_basil(row['description']):
+		return {'renamed': False, 'description': row['description']}
+	with ctx.db.transaction():
+		apikeys.rename_key(ctx.db, row['id'], name)
+	return {'renamed': True, 'description': name}
 
 
 @router.get('/me/modules')

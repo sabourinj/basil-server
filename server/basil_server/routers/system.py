@@ -43,6 +43,7 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				# products.parent_product and .bulk, product_groups.expiration_strategy and
 				# product_barcodes.auto_print_label (migration 9009)
 				('product_fields', True),
+				('key_names', True),  # PUT /api/basil/me/key, PUT /api/admin/api-keys/{id}
 				('device_pairing', True),  # /api/basil/devices (migration 9004)
 				('act_as', True),  # admins' BASIL-ACT-AS header; /api/admin/me says acting_by
 				('module_access', True),  # /api/basil/me/modules; levels set on the admin page's Users card

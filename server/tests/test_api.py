@@ -397,3 +397,37 @@ def test_a_key_is_made_on_first_start_only(tmp_path):
 	# Keys are made on the admin page after that: a restart doesn't add another
 	with TestClient(create_app(config)) as c:
 		assert len(Api(c, key).get('/admin/api-keys')) == 1
+
+
+def test_renaming_keys(api, client):
+	"""PUT /admin/api-keys/{id} renames a key (own, or any for an admin); PUT /basil/me/key lets a phone
+	name the key it signed in with, unless someone already named it (feature key_names)."""
+	assert 'key_names' in api.get('/system/info')['server']['features']
+	key = api.post('/admin/api-keys', {'description': 'Phone · 12/19/2026'})
+	renamed = api.put(f"/admin/api-keys/{key['id']}", {'description': '  Kitchen   tablet '}, expect=200)
+	assert renamed['description'] == 'Kitchen tablet' and renamed['api_key_preview'] == '****' + key['api_key'][-4:]
+	api.put(f"/admin/api-keys/{key['id']}", {'description': 3}, expect=400)
+	api.put('/admin/api-keys/9999', {'description': 'x'}, expect=404)
+
+	# A phone names its own key: Connect a phone's name, or none, is replaced...
+	phone_key = api.post('/admin/api-keys', {'description': 'Phone · 12/19/2026'})
+	phone = Api(client, phone_key['api_key'])
+	assert phone.put('/basil/me/key', {'name': 'Pixel 8'}, expect=200) == {'renamed': True, 'description': 'Pixel 8'}
+	assert next(k for k in api.get('/admin/api-keys') if k['id'] == phone_key['id'])['description'] == 'Pixel 8'
+	# ...but not a name someone gave it, including the phone's own earlier one
+	assert phone.put('/basil/me/key', {'name': 'Pixel 9'}, expect=200) == {'renamed': False, 'description': 'Pixel 8'}
+	unnamed = Api(client, api.post('/admin/api-keys', {})['api_key'])
+	assert unnamed.put('/basil/me/key', {'name': 'PDA'}, expect=200)['renamed'] is True
+	phone.put('/basil/me/key', {'name': ''}, expect=400)
+
+
+def test_only_the_owner_or_an_admin_renames_a_key(api, client):
+	api.post('/users', {'username': 'sam', 'password': 'samsamsam'}, expect=204)
+	sam_id = next(u['id'] for u in api.get('/users') if u['username'] == 'sam')
+	sams = api.post('/admin/api-keys', {'user_id': sam_id, 'description': 'Sam phone'})
+	admins = api.post('/admin/api-keys', {'description': 'Admin phone'})
+	sam = Api(client, sams['api_key'])
+	assert sam.put(f"/admin/api-keys/{sams['id']}", {'description': 'Sam Pixel'}, expect=200)['description'] == 'Sam Pixel'
+	sam.put(f"/admin/api-keys/{admins['id']}", {'description': 'mine now'}, expect=403)
+	# Sam sees just their own keys, as Basil Web's settings list them
+	assert [k['id'] for k in sam.get('/admin/api-keys')] == [sams['id']]

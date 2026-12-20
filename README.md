@@ -69,8 +69,8 @@ To bring your data over from the grocy app, use **Import from Grocy** on the adm
 
 ## Import from Grocy
 
-The admin page's **Import from Grocy** card copies everything from a running grocy server, over grocy's API.
-**Start an import** opens a short wizard that hides the rest of the page until you finish or cancel:
+**Import from Grocy**, a button in the admin page's Database card, copies everything from a running grocy server,
+over grocy's API. It opens a short wizard that hides the rest of the page until you finish or cancel:
 
 1. **Where is grocy?** grocy's address as basil-server reaches it. Under Home Assistant it's filled in with
    `http://a0d7b954-grocy`.
@@ -238,6 +238,7 @@ Over HTTP, the routes the admin page uses. They accept an API key, or the sessio
 | `GET` | `/api/admin/gemini` | `configured`, `hint` (the key's last 4 characters, never the key), `source` (`settings` or `environment`) and `allowed_user_ids` (`ADMIN` only) |
 | `PUT` | `/api/admin/users/{id}/ai` | `{"allowed": false}`: whether that user may use the Gemini key. Everyone may until an admin says otherwise (`ADMIN` only) |
 | `POST` | `/api/admin/api-keys` | `{"description": "...", "user_id": 2, "expires": "2027-01-01 00:00:00"}` → the new key. Only an `ADMIN` can create keys for other users |
+| `PUT` | `/api/admin/api-keys/{id}` | `{"description": "Kitchen tablet"}`: rename a key (your own, or any key for an `ADMIN`) → the key as listed |
 | `DELETE` | `/api/admin/api-keys/{id}` | Revoke a key (your own, or any key for an `ADMIN`) |
 
 These routes are this server's addition. grocy does all this in its own web UI.

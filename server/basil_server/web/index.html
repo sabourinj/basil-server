@@ -55,6 +55,11 @@ form + form, .row + form, form + .row { margin-top:.75rem; }
 .msg { background:#A5D6A7; color:#422939; }
 .err { background:#EF9A9A; color:#422939; }
 .warn { color:#FFCC80; }
+/* The Status card's overall health: green, amber or red */
+.health { display:flex; align-items:center; gap:.5rem; font-weight:600; margin:0 0 .75rem; }
+.health::before { content:''; flex:none; width:.75rem; height:.75rem; border-radius:50%; background:currentColor; }
+.health.ok { color:#A5D6A7; } .health.warn { color:#FFCC80; } .health.bad { color:#EF9A9A; }
+.health + .notes { margin:-.25rem 0 .75rem; }
 .hint { color:#D3D3D3; font-size:14px; margin:.75rem 0 0; }
 /* The credit line, as in the Android app's About */
 .credit { max-width:40rem; margin:2rem auto 1rem; text-align:center; color:#D3D3D3; font-size:13px; opacity:.8; }
@@ -174,7 +179,8 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     Account below: anyone who can reach this page can sign in with it.</div>
 
   <div class="card">
-    <h2>Connect Basil</h2>
+    <h2>Status</h2>
+    <div id="health" class="health" role="status"></div>
     <dl id="server"></dl>
     <p class="hint">In the Basil app, tap Scan QR code and scan a key's QR code (open API Keys below). You can also type the
       address and a key yourself. Any grocy client connects the same way.</p>
@@ -192,6 +198,18 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   <!-- Access -->
   <div class="group">
+  <details class="card fold" id="users-card" data-fold="users" hidden>
+    <summary><h2>Users</h2><span class="sum" id="users-sum"></span></summary>
+    <div id="users"></div>
+    <div class="row sep" id="new-user-row"><button type="button" id="new-user">New user</button></div>
+    <form id="user-form" autocomplete="off" hidden>
+      <input name="username" placeholder="Username" autocomplete="off" required aria-label="Username">
+      <span class="pw"><input name="password" type="password" placeholder="Password" autocomplete="new-password" required minlength="8" aria-label="Password"><button type="button" class="show" aria-label="Show password"></button></span>
+      <span class="pw"><input name="password2" type="password" placeholder="Repeat password" autocomplete="new-password" required minlength="8" aria-label="Repeat password"><button type="button" class="show" aria-label="Show password"></button></span>
+      <div class="form-actions"><button>Add user</button><button type="button" class="secondary" id="user-cancel">Cancel</button></div>
+    </form>
+  </details>
+
   <details class="card fold" id="keys-card" data-fold="keys">
     <summary><h2>API Keys</h2><span class="sum" id="keys-sum"></span></summary>
     <div id="keys"></div>
@@ -205,7 +223,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   </details>
 
   <details class="card fold" id="ai-card" data-fold="ai" hidden>
-    <summary><h2>Gemini</h2><span class="sum" id="ai-sum"></span></summary>
+    <summary><h2>Intelligence</h2><span class="sum" id="ai-sum"></span></summary>
     <p class="hint" style="margin-top:0">Basil's AI features (filling in new products, shelf life, prices, meal ideas)
       use Google Gemini. With a key here, every Basil app with AI turned on uses it, so phones and browsers don't
       need their own. The key stays on this server. Choose who may use it under Users.</p>
@@ -218,22 +236,21 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     <div class="row" id="ai-remove-row" hidden><button type="button" class="small secondary" id="ai-remove">Remove key</button></div>
     <p class="hint" id="ai-status"></p>
   </details>
-
-  <details class="card fold" id="users-card" data-fold="users" hidden>
-    <summary><h2>Users</h2><span class="sum" id="users-sum"></span></summary>
-    <div id="users"></div>
-    <div class="row sep" id="new-user-row"><button type="button" id="new-user">New user</button></div>
-    <form id="user-form" autocomplete="off" hidden>
-      <input name="username" placeholder="Username" autocomplete="off" required aria-label="Username">
-      <span class="pw"><input name="password" type="password" placeholder="Password" autocomplete="new-password" required minlength="8" aria-label="Password"><button type="button" class="show" aria-label="Show password"></button></span>
-      <span class="pw"><input name="password2" type="password" placeholder="Repeat password" autocomplete="new-password" required minlength="8" aria-label="Repeat password"><button type="button" class="show" aria-label="Show password"></button></span>
-      <div class="form-actions"><button>Add user</button><button type="button" class="secondary" id="user-cancel">Cancel</button></div>
-    </form>
-  </details>
   </div>
 
   <!-- Devices -->
   <div class="group">
+  <details class="card fold" id="devices-card" data-fold="devices" hidden>
+    <summary><h2>Devices</h2><span class="sum" id="devices-sum"></span></summary>
+    <p class="hint" style="margin-top:0">Basil Capture scanners and Basil Bulk panels pair with this server. Add one,
+      then scan the pairing code with a Capture's barcode scanner (or type it on its web page, port 8088), or type the
+      address and code on a Bulk panel's screen. Each device gets its own key, and you change its settings here.
+      Remove a device and it stops working at once.</p>
+    <div id="devices"></div>
+    <div class="row sep"><button type="button" id="pair-new">Add a device</button></div>
+    <div id="pair-box" class="qr" hidden></div>
+  </details>
+
   <details class="card fold" id="printer-card" data-fold="printer" hidden>
     <summary><h2>Label printer</h2><span class="sum" id="printer-sum"></span></summary>
     <p class="hint" style="margin-top:0">Basil apps print product and stock labels through this server, which sends
@@ -267,17 +284,6 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     </form>
     <p class="hint" id="mqtt-status"></p>
   </details>
-
-  <details class="card fold" id="devices-card" data-fold="devices" hidden>
-    <summary><h2>Devices</h2><span class="sum" id="devices-sum"></span></summary>
-    <p class="hint" style="margin-top:0">Basil Capture scanners and Basil Bulk panels pair with this server. Add one,
-      then scan the pairing code with a Capture's barcode scanner (or type it on its web page, port 8088), or type the
-      address and code on a Bulk panel's screen. Each device gets its own key, and you change its settings here.
-      Remove a device and it stops working at once.</p>
-    <div id="devices"></div>
-    <div class="row sep"><button type="button" id="pair-new">Add a device</button></div>
-    <div id="pair-box" class="qr" hidden></div>
-  </details>
   </div>
 
   <!-- Data -->
@@ -288,13 +294,15 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     <h3 class="sub">Rows</h3>
     <dl id="db-tables" class="counts"></dl>
     <div class="row" style="margin-top:.75rem"><button type="button" class="small secondary" id="db-refresh">Refresh</button>
+      <button type="button" class="small secondary" id="db-import">Import from Grocy</button>
       <a class="small-link" href="database" target="_blank" rel="noopener">Browse tables</a></div>
   </details>
 
-  <details class="card fold" id="grocy-card" data-fold="grocy" hidden>
-    <summary><h2>Import from Grocy</h2><span class="sum" id="grocy-sum"></span></summary>
+  <!-- The import wizard: shown alone while it's open -->
+  <div class="card" id="grocy-card" hidden>
+    <h2>Import from Grocy</h2>
     <div id="grocy-wizard" class="wiz"></div>
-  </details>
+  </div>
   </div>
 
   <!-- Scanning -->
@@ -540,7 +548,6 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     // Through Home Assistant there is no session of ours to end
     $('signout-row').hidden = me.auth !== 'session';
     renderServer();
-    $('grocy-card').hidden = !me.is_admin;
     $('db-card').hidden = !me.is_admin;
     $('ai-card').hidden = !me.is_admin;
     $('lookup-card').hidden = !me.is_admin;
@@ -608,9 +615,30 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
       // Reached through a proxy, such as Cloudflare, that provides the HTTPS
       add('HTTPS', 'Provided by the proxy in front of this server');
     } else {
-      add('HTTPS', h('span', { class: 'warn', text: 'Off. Keys travel unencrypted over HTTP. See the README to turn it on.' }));
+      add('HTTPS', 'Off. See the README to turn it on.');
     }
     add('Version', 'basil-server ' + me.server_version + ' · grocy API ' + me.grocy_api_version);
+    renderHealth();
+  }
+
+  // One line for the whole server, from what this page knows: red for a problem, amber for a warning
+  function renderHealth() {
+    var bad = [], warn = [];
+    if (me.default_password) bad.push('The default password is still in use. Change it under Account.');
+    var expires = me.https && me.https.expires ? Date.parse(me.https.expires.replace(/ +/g, ' ')) : NaN;
+    if (!isNaN(expires)) {
+      var days = (expires - Date.now()) / 864e5;
+      if (days < 0) bad.push('The HTTPS certificate has expired. Apps refuse to connect over HTTPS.');
+      else if (days < 14) warn.push('The HTTPS certificate expires in ' + plural(Math.ceil(days), 'day') + '.');
+    }
+    if (!me.https && location.protocol !== 'https:') warn.push('HTTPS is off, so keys travel unencrypted.');
+    var level = bad.length ? 'bad' : warn.length ? 'warn' : 'ok';
+    var box = $('health');
+    box.className = 'health ' + level;
+    box.textContent = level === 'bad' ? 'Needs attention' : level === 'warn' ? 'Running, with a warning' : 'Healthy';
+    var next = box.nextElementSibling;
+    if (next && next.classList.contains('notes')) next.remove();
+    if (bad.length || warn.length) box.after(notesList(bad.concat(warn), level === 'warn' ? 'warn' : ''));
   }
 
   function redrawQrs() {
@@ -675,6 +703,14 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
       copyBtn.addEventListener('click', action(async function () {
         await copy((await api('GET', 'admin/api-keys/' + k.id + '/key')).api_key);
       }));
+      var rename = h('button', { class: 'small secondary', text: 'Rename' });
+      rename.addEventListener('click', action(async function () {
+        var name = prompt('Name this key', k.description || '');
+        if (name === null || name.trim() === (k.description || '')) return;
+        await api('PUT', 'admin/api-keys/' + k.id, { description: name.trim() });
+        flash('Key renamed.');
+        await loadKeys();
+      }));
       var revoke = h('button', { class: 'small secondary', text: 'Revoke' });
       revoke.addEventListener('click', action(async function () {
         if (!confirm('Revoke "' + (k.description || 'this key') + '"? Anything using it stops working.')) return;
@@ -689,7 +725,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
         h('div', { class: 'meta', text: k.api_key_preview + owner + ' · created ' + when(k.row_created_timestamp) +
           ' · last used ' + when(k.last_used) + (k.expires && k.expires.indexOf('2999-') !== 0 ? ' · expires ' + when(k.expires) : '') }),
         secret, qr,
-        h('div', { class: 'row' }, qrBtn, show, copyBtn, revoke)));
+        h('div', { class: 'row' }, qrBtn, show, copyBtn, rename, revoke)));
     });
   }
 
@@ -1266,7 +1302,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     wiz.step = step;
     wiz.error = '';
     $('app').classList.toggle('wizard', step !== 'start');
-    if (step !== 'start') openFold('grocy-card');
+    $('grocy-card').hidden = step === 'start';
     renderWizard();
     if (step !== 'start') {
       window.scrollTo({ top: 0 });
@@ -1299,14 +1335,8 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   }
 
   var WIZARD_STEPS = {
-    start: function () {
-      return [
-        h('p', { class: 'hint', text: 'Copy everything from a grocy server into basil-server: products, stock and its ' +
-          'history, shopping lists, recipes, the meal plan, tasks, chores, custom fields and entities, users, ' +
-          'pictures and files. It replaces what basil-server has now, which is saved to a backup first.' }),
-        h('div', { class: 'actions' }, button('Start an import', function () { setStep('address'); }, ' '))
-      ];
-    },
+    // Closed: the Database card's "Import from Grocy" button opens it
+    start: function () { return []; },
 
     address: function () {
       var input = h('input', { type: 'url', name: 'url', required: '', spellcheck: 'false', autocomplete: 'off',
@@ -1459,6 +1489,8 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   }
 
   // --------------------------------------------------------------- events
+
+  $('db-import').addEventListener('click', function () { setStep('address'); });
 
   $('login-form').addEventListener('submit', action(async function (e) {
     var data = await api('POST', 'admin/login', formData(e.target));
