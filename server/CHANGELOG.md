@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.3
+
+- **API keys are under their user.** Each user in the Users card has an "API keys" section that folds open, with
+  their keys and a Create key of its own. The separate API Keys card is gone.
+
 ## 0.5.2
 
 - **Rename a key** with the new Rename button under API Keys.

@@ -1,5 +1,5 @@
 name: Basil Server
-version: "0.5.2"
+version: "0.5.3"
 slug: basil_server
 description: A grocy-compatible API server for Basil, with a page for API keys and users
 url: https://github.com/sabourinj/basil-server

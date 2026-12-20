@@ -127,6 +127,11 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
 .pair .pw { flex-basis:11rem; }
 .form-actions { display:flex; gap:.5rem; flex-wrap:wrap; flex-basis:100%; }
 .item form { margin-top:.5rem; }
+/* A user's API keys, folded under them */
+.keys { margin-top:.5rem; }
+.keys > summary { cursor:pointer; color:#D3D3D3; font-size:14px; width:fit-content; }
+.keys > summary:hover, .keys > summary:focus-visible { color:#fff; }
+.keys > .list { margin:.5rem 0 0 .35rem; padding-left:.9rem; border-left:2px solid #5D3A50; }
 #devices { margin-top:.75rem; }
 form.dev { display:grid; grid-template-columns:repeat(auto-fill, minmax(13rem, 1fr)); gap:.6rem 1rem; align-items:end; }
 form.dev .field { display:flex; flex-direction:column; gap:.3rem; font-size:14px; color:#D3D3D3; }
@@ -182,7 +187,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     <h2>Status</h2>
     <div id="health" class="health" role="status"></div>
     <dl id="server"></dl>
-    <p class="hint">In the Basil app, tap Scan QR code and scan a key's QR code (open API Keys below). You can also type the
+    <p class="hint">In the Basil app, tap Scan QR code and scan a key's QR code (a user's API keys, under Users). You can also type the
       address and a key yourself. Any grocy client connects the same way.</p>
     <div class="sep">
       <label class="label" for="public-url">Public address</label>
@@ -208,18 +213,8 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
       <span class="pw"><input name="password2" type="password" placeholder="Repeat password" autocomplete="new-password" required minlength="8" aria-label="Repeat password"><button type="button" class="show" aria-label="Show password"></button></span>
       <div class="form-actions"><button>Add user</button><button type="button" class="secondary" id="user-cancel">Cancel</button></div>
     </form>
-  </details>
-
-  <details class="card fold" id="keys-card" data-fold="keys">
-    <summary><h2>API Keys</h2><span class="sum" id="keys-sum"></span></summary>
-    <div id="keys"></div>
-    <form id="key-form">
-      <input name="description" placeholder="What it's for, e.g. Kitchen tablet" maxlength="100">
-      <select name="user_id" id="key-owner" hidden title="Whose key it is"></select>
-      <button>Create key</button>
-    </form>
-    <p class="hint">A key acts as its owner, with all of their permissions. Revoke a key and anything using it
-      stops working at once.</p>
+    <p class="hint">Each user's API keys are under their name. A key acts as its owner, with all of their
+      permissions. Revoke a key and anything using it stops working at once.</p>
   </details>
 
   <details class="card fold" id="ai-card" data-fold="ai" hidden>
@@ -557,7 +552,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     $('mqtt-card').hidden = !me.is_admin;
     $('devices-card').hidden = !me.is_admin;
     if (me.is_admin) await loadGemini();
-    await Promise.all([loadKeys(), me.is_admin ? loadUsers() : null, me.is_admin ? loadGrocyImport() : null,
+    await Promise.all([me.is_admin ? loadUsers() : null, me.is_admin ? loadGrocyImport() : null,
       me.is_admin ? loadDatabase() : null, me.is_admin ? loadMqtt() : null, me.is_admin ? loadDevices() : null]);
   }
 
@@ -645,14 +640,27 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     for (var id in openQr) openQr[id]();
   }
 
+  // Each user's keys go in the fold under them (keyFolds, made by loadUsers)
+  var keyFolds = {};
+
   async function loadKeys(showQrFor) {
     var keys = await api('GET', 'admin/api-keys');
-    summarize('keys', plural(keys.length, 'key'));
-    var list = $('keys');
-    list.replaceChildren();
+    summarize('users', plural(Object.keys(keyFolds).length, 'user') + ' \u00b7 ' + plural(keys.length, 'key'));
     openQr = {};
-    if (!keys.length) list.append(h('p', { class: 'hint', style: 'margin:0', text: 'No keys yet. Create one below.' }));
-    keys.forEach(function (k) {
+    for (var id in keyFolds) {
+      var fold = keyFolds[id];
+      var mine = keys.filter(function (k) { return String(k.user_id) === id; });
+      fold.count.textContent = 'API keys \u00b7 ' + mine.length;
+      fold.list.replaceChildren();
+      if (!mine.length) fold.list.append(h('p', { class: 'meta', style: 'margin:0', text: 'No keys yet.' }));
+      mine.forEach(function (k) {
+        fold.list.append(keyItem(k, showQrFor));
+        if (showQrFor === k.id) fold.box.open = true;
+      });
+    }
+  }
+
+  function keyItem(k, showQrFor) {
       var secret = h('code', { class: 'secret', hidden: '' });
       var show = h('button', { class: 'small secondary', text: 'Show' });
       show.addEventListener('click', action(async function () {
@@ -718,15 +726,13 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
         flash('Key revoked.');
         await loadKeys();
       }));
-      var owner = me.is_admin ? ' · ' + (k.username || 'user ' + k.user_id) : '';
-      list.append(h('div', { class: 'item' },
+      return h('div', { class: 'item' },
         h('div', {}, h('strong', { text: k.description || 'Untitled key' }),
           k.key_type !== 'default' ? h('span', { class: 'tag', text: k.key_type }) : null),
-        h('div', { class: 'meta', text: k.api_key_preview + owner + ' · created ' + when(k.row_created_timestamp) +
+        h('div', { class: 'meta', text: k.api_key_preview + ' · created ' + when(k.row_created_timestamp) +
           ' · last used ' + when(k.last_used) + (k.expires && k.expires.indexOf('2999-') !== 0 ? ' · expires ' + when(k.expires) : '') }),
         secret, qr,
-        h('div', { class: 'row' }, qrBtn, show, copyBtn, rename, revoke)));
-    });
+        h('div', { class: 'row' }, qrBtn, show, copyBtn, rename, revoke));
   }
 
   // ------------------------------------------------------------ unknown barcodes
@@ -1047,13 +1053,12 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     var users = await api('GET', 'users?order=username');
     summarize('users', plural(users.length, 'user'));
     $('users-card').hidden = false;
-    var owner = $('key-owner');
-    owner.replaceChildren();
-    owner.hidden = users.length < 2;
     var list = $('users');
     list.replaceChildren();
+    var wasOpen = {};
+    for (var id in keyFolds) wasOpen[id] = keyFolds[id].box.open;
+    keyFolds = {};
     users.forEach(function (u) {
-      owner.append(h('option', { value: u.id, text: 'Owner: ' + u.username }));
       var self = u.id === me.user.id;
       // Your own password is changed under Account, with your current one
       var reset = self ? null : h('button', { class: 'small secondary', text: 'Set password' });
@@ -1084,7 +1089,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
         if (!confirm('Delete ' + u.username + '? Their API keys stop working.')) return;
         await api('DELETE', 'users/' + u.id);
         flash(u.username + ' deleted.');
-        await Promise.all([loadUsers(), loadKeys()]);
+        await loadUsers();
       }));
       var tags = h('span', {});
       var accessBtn = h('button', { class: 'small secondary', text: 'Access' });
@@ -1095,7 +1100,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
         summary,
         self ? h('div', { class: 'row' }, accessBtn, h('span', { class: 'meta', text: 'Change your own password under Account.' }))
           : h('div', { class: 'row' }, accessBtn, reset, del),
-        pwForm, access);
+        pwForm, access, keyFold(u, wasOpen[String(u.id)]));
       accessBtn.addEventListener('click', function () {
         access.hidden = !access.hidden;
         accessBtn.textContent = access.hidden ? 'Access' : 'Done';
@@ -1103,7 +1108,27 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
       list.append(item);
       loadAccess(u, self, tags, summary, access);
     });
-    owner.value = String(me.user.id);
+    await loadKeys();
+  }
+
+  // "API keys · 2" under a user: their keys, and a form to make them one
+  function keyFold(u, open) {
+    var count = h('summary', { text: 'API keys' });
+    var keyList = h('div');
+    var name = h('input', { name: 'description', maxlength: '100', 'aria-label': 'New key\u2019s name',
+      placeholder: 'What it\u2019s for, e.g. Kitchen tablet' });
+    var form = h('form', {}, name, h('button', { class: 'small', text: 'Create key' }));
+    form.addEventListener('submit', action(async function (e) {
+      e.preventDefault();
+      var key = await api('POST', 'admin/api-keys', { description: name.value, user_id: u.id });
+      name.value = '';
+      flash('Key created. Scan its QR code with the Basil app, or use Show or Copy. It stays listed here.');
+      await loadKeys(key.id);
+    }));
+    var box = h('details', { class: 'keys' }, count, h('div', { class: 'list' }, keyList, form));
+    box.open = !!open;
+    keyFolds[String(u.id)] = { box: box, count: count, list: keyList };
+    return box;
   }
 
 
@@ -1498,15 +1523,6 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     e.target.reset();
     flash('');
     await load();
-  }));
-
-  $('key-form').addEventListener('submit', action(async function (e) {
-    var body = formData(e.target);
-    if (!body.user_id) delete body.user_id;
-    var key = await api('POST', 'admin/api-keys', body);
-    e.target.description.value = '';
-    flash('Key created. Scan its QR code with the Basil app, or use Show or Copy. It stays listed here.');
-    await loadKeys(key.id);
   }));
 
   $('public-form').addEventListener('submit', action(async function () {
