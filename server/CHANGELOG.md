@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.3
+
+- **Users' access stays current.** A list added or deleted in Basil Web while the admin page was open kept its old
+  place in each user's Access until the page was reloaded. The admin page now reloads Users when you come back to
+  its tab, unless an Access panel or password form is open there.
+
 ## 0.6.2
 
 - **Each user's start screen follows them.** A user can pick the screen Basil Web and the Android app open to, such

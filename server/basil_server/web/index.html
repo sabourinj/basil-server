@@ -1198,7 +1198,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
       }));
       var tags = h('span', {});
       var accessBtn = h('button', { class: 'small secondary', text: 'Access' });
-      var access = h('div', { hidden: '' });
+      var access = h('div', { class: 'access-panel', hidden: '' });
       var summary = h('div', { class: 'meta' });
       var item = h('div', { class: 'item' },
         h('div', {}, h('strong', { text: userLabel(u) }), self ? h('span', { class: 'tag', text: 'you' }) : null, tags),
@@ -1215,6 +1215,15 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     });
     await loadKeys();
   }
+
+  // Back on this tab: lists added or deleted in Basil Web meanwhile show in each user's access as they
+  // are now. Not while one is being changed (an access panel or password form open, or typing there)
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible' || !me || !me.is_admin || $('users-card').hidden) return;
+    var list = $('users');
+    if (list.contains(document.activeElement) || list.querySelector('.access-panel:not([hidden]), .item > form:not([hidden])')) return;
+    loadUsers().catch(function () {});
+  });
 
   // "API keys · 2" under a user: their keys, and a form to make them one
   function keyFold(u, open) {
