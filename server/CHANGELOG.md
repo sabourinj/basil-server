@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- The admin page no longer spells out each user's access under their name. Open their Access section to see and change it; the admin and AI tags still show beside the name.
+
 ## 0.7.0
 
 - **Item labels for custom lists, library style.** Each item can carry a code of its own, so two copies of the same book can be told apart. Give a list a code prefix such as BK and its new items are numbered BK-0001, BK-0002 and so on. Any item can take a pre-printed sticker's code instead.

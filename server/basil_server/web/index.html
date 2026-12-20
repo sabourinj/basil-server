@@ -1250,14 +1250,13 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
       var accessFold = h('details', { class: 'keys access-fold' }, h('summary', { text: 'Access' }), access);
       accessFold.open = !!accessOpen[String(u.id)];
       accessFold.dataset.user = String(u.id);
-      var summary = h('div', { class: 'meta' });
       var item = h('div', { class: 'item' },
         h('div', { class: 'user-head' },
           h('div', { class: 'name' }, h('strong', { text: userLabel(u) }), self ? h('span', { class: 'tag', text: 'you' }) : null, tags),
           self ? h('span', { class: 'meta', text: 'Change your password under Account.' }) : reset, del && !self ? del : null),
-        summary, pwForm, accessFold, keyFold(u, wasOpen[String(u.id)]));
+        pwForm, accessFold, keyFold(u, wasOpen[String(u.id)]));
       list.append(item);
-      loadAccess(u, self, tags, summary, access);
+      loadAccess(u, self, tags, access);
     });
     await loadKeys();
   }
@@ -1298,7 +1297,6 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   // to day, Manage also sets it up (products and locations, the lists, chore definitions, a custom
   // entity's fields). Admins can do everything. (services/module_access.py)
   var LEVELS = [['none', 'None'], ['view', 'View'], ['edit', 'Edit'], ['manage', 'Manage']];
-  var LEVEL_NAMES = { none: 'None', view: 'View', edit: 'Edit', manage: 'Manage' };
 
   // Material's auto_awesome: the same sparkles Basil Web and the Android app use for AI
   var SPARKLES = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 ' +
@@ -1317,20 +1315,10 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     return mark;
   }
 
-  function accessSummary(a) {
-    var scan = a.scan_only ? ' Scan only.' : '';
-    if (a.is_admin) return 'Admin: can use and set up everything.' + scan;
-    var limited = a.modules.filter(function (m) { return m.access !== 'edit'; });
-    if (!limited.length) return 'Edit on everything.' + scan;
-    return limited.map(function (m) { return m.name + ': ' + LEVEL_NAMES[m.access]; }).join(' · ') +
-      '. Edit on the rest.' + scan;
-  }
-
-  async function loadAccess(u, self, tags, summary, box) {
+  async function loadAccess(u, self, tags, box) {
     var a = await api('GET', 'admin/users/' + u.id + '/modules');
     var draw = function () {
       tags.replaceChildren(a.is_admin ? h('span', { class: 'tag', text: 'admin' }) : '', aiMark(u));
-      summary.textContent = accessSummary(a);
       var admin = h('input', { type: 'checkbox' });
       admin.checked = a.is_admin;
       admin.disabled = self;
@@ -1348,7 +1336,6 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
         try {
           a = await api('PUT', 'admin/users/' + u.id + '/modules', { scan_only: scanOnly.checked });
         } catch (err) { scanOnly.checked = !scanOnly.checked; throw err; }
-        summary.textContent = accessSummary(a);
       }));
       var rows = [h('label', { class: 'meta check' }, admin,
         self ? 'Admin (you can\u2019t take this away from yourself)' : 'Admin: can use and set up everything, and manage this server'),
@@ -1387,7 +1374,6 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
             } catch (err) { pick.value = m.access; throw err; }
             m.access = pick.value;
             pick.className = pick.value;
-            summary.textContent = accessSummary(a);
           }));
           grid.append(h('span', { text: m.name }), pick);
         });
