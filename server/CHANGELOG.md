@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.4
+
+- **Where Basil came from:** the admin page's credit adds that Basil grew from Basil v1, a 2010 hobby project, and
+  grocy, which revitalized it as this advanced version.
+
 ## 0.5.3
 
 - **API keys are under their user.** Each user in the Users card has an "API keys" section that folds open, with
