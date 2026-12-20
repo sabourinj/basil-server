@@ -1,11 +1,15 @@
 """Looking up a code typed or scanned into a custom field in a public database, to fill the entity's other
 fields (userfields.lookup, migration 9012). Every source is free and needs no account:
 
-	books     ISBN-10 or ISBN-13   Open Library, then Google Books
+	books     ISBN-10 or ISBN-13   Open Library, then Google Books; a cover from the book's other editions on
+	                               Open Library, or else the barcode catalogs, when its own has none
 	music     CD or vinyl barcode  MusicBrainz, with the cover from the Cover Art Archive
 	vehicles  VIN                  NHTSA's vPIC (vehicles sold in North America decode best)
 	products  UPC or EAN           the server's barcode catalogs, in the admin's order (services/catalogs.py)
 	papers    DOI                  Crossref
+
+A source's first database that knows the code answers; what it leaves empty (a book with no cover) is filled
+from the next ones, which are asked only while a picture is missing.
 
 Each source answers with the same attribute ids every time, listed in SOURCES; an "image" attribute is a
 picture's address, for a picture or file field. A field's lookup setting maps attribute ids to the names of
@@ -90,6 +94,15 @@ def clean_doi(code: str) -> str | None:
 	return c if re.fullmatch(r'10\.[0-9]{4,9}/\S+', c) else None
 
 
+def isbn13(isbn: str) -> str:
+	"""A clean ISBN as ISBN-13, the barcode printed on the book."""
+	if len(isbn) == 13:
+		return isbn
+	body = '978' + isbn[:9]
+	check = (10 - sum(int(ch) * (1 if i % 2 == 0 else 3) for i, ch in enumerate(body)) % 10) % 10
+	return body + str(check)
+
+
 def clean_barcode(code: str) -> str | None:
 	c = re.sub(r'[\s-]', '', code)
 	return c if catalogs.valid_barcode(c) else None
@@ -123,8 +136,27 @@ def _open_library(client: httpx.Client, isbn: str) -> dict | None:
 		'publisher': ', '.join(_t(p.get('name')) for p in book.get('publishers') or [] if _t(p.get('name'))),
 		'year': _year(book.get('publish_date')),
 		'pages': _t(book.get('number_of_pages')),
-		'cover': _t(cover.get('large') or cover.get('medium')),
+		'cover': _t(cover.get('large') or cover.get('medium')) or _work_cover(client, _t(book.get('key'))),
 	}
+
+
+def _work_cover(client: httpx.Client, edition_key: str) -> str:
+	"""An edition without a cover of its own often has one on its work, the record its editions share.
+	'' when it hasn't, or Open Library doesn't answer: the book is still found."""
+	if not re.fullmatch(r'/books/OL[0-9]+M', edition_key):
+		return ''
+	try:
+		edition = client.get(f'https://openlibrary.org{edition_key}.json')
+		edition.raise_for_status()
+		work = next((_t(w.get('key')) for w in edition.json().get('works') or [] if isinstance(w, dict)), '')
+		if not re.fullmatch(r'/works/OL[0-9]+W', work):
+			return ''
+		res = client.get(f'https://openlibrary.org{work}.json')
+		res.raise_for_status()
+		covers = [c for c in res.json().get('covers') or [] if isinstance(c, int) and c > 0]
+	except (httpx.HTTPError, ValueError, AttributeError):
+		return ''
+	return f'https://covers.openlibrary.org/b/id/{covers[0]}-L.jpg' if covers else ''
 
 
 def _google_books(client: httpx.Client, isbn: str) -> dict | None:
@@ -213,6 +245,20 @@ def _crossref(client: httpx.Client, doi: str) -> dict | None:
 	}
 
 
+def _book_catalogs(client: httpx.Client, isbn: str, config) -> dict | None:
+	"""A book's barcode is its ISBN-13, and shops list books in the barcode catalogs: UPCitemdb has covers that
+	Open Library and Google Books lack. Asked last, for what they left empty, and only while a catalog is on."""
+	on = [p['id'] for p in catalogs.providers(config) if p['on']]
+	if not on:
+		return None
+	hit, unreachable = catalogs.lookup(isbn13(isbn), client, on)
+	if unreachable:
+		raise httpx.ConnectError('no catalog answered')
+	if not hit:
+		return None
+	return {'title': hit['name'], 'cover': hit['image_url'], '_found_in': catalogs.PROVIDERS.get(hit['source'], hit['source'])}
+
+
 def _products(client: httpx.Client, code: str, config) -> dict | None:
 	on = [p['id'] for p in catalogs.providers(config) if p['on']]
 	hit, unreachable = catalogs.lookup(code, client, on)
@@ -227,7 +273,8 @@ def _products(client: httpx.Client, code: str, config) -> dict | None:
 # source -> [(database name, ask)], tried in order
 def _chain(source: str, config):
 	return {
-		'books': [('Open Library', _open_library), ('Google Books', _google_books)],
+		'books': [('Open Library', _open_library), ('Google Books', _google_books),
+			('the barcode catalogs', lambda client, code: _book_catalogs(client, code, config))],
 		'music': [('MusicBrainz', _musicbrainz)],
 		'vehicles': [('NHTSA vPIC', _vpic)],
 		'papers': [('Crossref', _crossref)],
@@ -249,6 +296,8 @@ def lookup(source: str, code: str, config, client: httpx.Client | None = None) -
 	client = client or httpx.Client(timeout=TIMEOUT, headers={'User-Agent': catalogs.USER_AGENT}, follow_redirects=True)
 	chain = _chain(source, config)
 	failed = []
+	found_in = None
+	values = {}
 	try:
 		for name, ask in chain:
 			try:
@@ -256,13 +305,24 @@ def lookup(source: str, code: str, config, client: httpx.Client | None = None) -
 			except (httpx.HTTPError, ValueError):
 				failed.append(name)
 				continue
-			if hit:
-				found_in = hit.pop('_found_in', name)
+			if not hit:
+				continue
+			their_name = hit.pop('_found_in', name)
+			if found_in is None:
+				# The first database that knows it answers; the rest only fill what it left empty
+				found_in = their_name
 				values = {a['id']: _t(hit.get(a['id'])) for a in spec['attributes']}
-				return {'source': source, 'code': clean, 'found_in': found_in, 'values': values}
+			else:
+				values.update({k: _t(hit.get(k)) for k, v in values.items() if not v and _t(hit.get(k))})
+			# Later databases are asked only for a missing picture: other fields can rightly be empty (most books
+			# have no subtitle), and a catalog like UPCitemdb allows few lookups a day
+			if all(values[a['id']] for a in spec['attributes'] if a['type'] == 'image'):
+				break
 	finally:
 		if own:
 			client.close()
+	if found_in is not None:
+		return {'source': source, 'code': clean, 'found_in': found_in, 'values': values}
 	if len(failed) == len(chain):
 		raise LookupError_(502, "The server couldn't reach " + ' or '.join(failed) + '.')
 	raise LookupError_(404, f"No match for {spec['code']} {clean}.")

@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from basil_server.services import field_lookup
+from test_web import session_api
 
 BOOK = {'ISBN:9780306406157': {
 	'title': 'Thermal Physics', 'authors': [{'name': 'Ann Author'}, {'name': 'Bo Writer'}],
@@ -17,6 +18,14 @@ RELEASE = {'releases': [{'id': 'abc', 'title': 'Blue', 'date': '1971-06-22',
 	'artist-credit': [{'name': 'Joni Mitchell', 'joinphrase': ''}],
 	'label-info': [{'label': {'name': 'Reprise'}}], 'media': [{'format': 'CD'}, {'format': 'CD'}]}]}
 VIN = {'Results': [{'Make': 'HONDA', 'Model': 'Civic', 'ModelYear': '2012', 'Trim': 'EX', 'BodyClass': 'Sedan/Saloon'}]}
+# Open Library knows these but has no cover for the edition: the first's work has one, the others' don't
+NO_COVER = {
+	'9781524785024': ('Llama Llama Loses a Tooth', '/books/OL30584919M', '/works/OL22533870W', [-1, 10527519]),
+	'9780131103627': ('The C Programming Language', '/books/OL2M', '/works/OL2W', []),
+	'9780593135204': ('Project Hail Mary', '/books/OL3M', '/works/OL3W', []),
+}
+UPC = {'items': [{'title': 'Llama Llama Loses a Tooth (Paperback)', 'brand': '',
+	'images': ['ftp://nope', 'https://covers.example.com/hail-mary.jpg']}]}
 PAPER = {'message': {'title': ['A Result'], 'author': [{'given': 'Ada', 'family': 'Lovelace'}, {'name': 'The Group'}],
 	'container-title': ['Journal of Things'], 'publisher': 'Pub Co', 'issued': {'date-parts': [[2019, 3]]}}}
 
@@ -30,10 +39,26 @@ def databases(client):
 		host, path, params = request.url.host, request.url.path, request.url.params
 		if 'unreachable' in str(request.url) or params.get('bibkeys') == 'ISBN:0306406152':
 			raise httpx.ConnectError('no route')
-		if host == 'openlibrary.org':
+		if host == 'openlibrary.org' and path == '/api/books':
+			isbn = params['bibkeys'].removeprefix('ISBN:')
+			if isbn in NO_COVER:
+				title, edition, _, _ = NO_COVER[isbn]
+				return httpx.Response(200, json={params['bibkeys']: {'title': title, 'key': edition}})
 			return httpx.Response(200, json=BOOK if params['bibkeys'] in BOOK else {})
+		if host == 'openlibrary.org':
+			for _, edition, work, covers in NO_COVER.values():
+				if path == edition + '.json':
+					return httpx.Response(200, json={'works': [{'key': work}]})
+				if path == work + '.json':
+					return httpx.Response(200, json={'covers': covers} if covers else {'title': 'x'})
+			return httpx.Response(404)
 		if host == 'www.googleapis.com':
+			if params['q'] == 'isbn:9780131103627':
+				return httpx.Response(200, json={'items': [{'volumeInfo': {'title': 'C', 'subtitle': 'Second Edition',
+					'imageLinks': {'thumbnail': 'http://books.google.com/k-and-r.jpg'}}}]})
 			return httpx.Response(200, json=GOOGLE if params['q'] == 'isbn:9780262033848' else {'totalItems': 0})
+		if host == 'api.upcitemdb.com':
+			return httpx.Response(200, json=UPC if params['upc'] == '9780593135204' else {'items': []})
 		if host == 'musicbrainz.org':
 			return httpx.Response(200, json=RELEASE if params['query'] == 'barcode:075992719925' else {'releases': []})
 		if host == 'coverartarchive.org':
@@ -42,6 +67,8 @@ def databases(client):
 			return httpx.Response(200, json=VIN if path.endswith('1HGCP2F31CA000000') else {'Results': [{'Make': ''}]})
 		if host == 'api.crossref.org':
 			return httpx.Response(200, json=PAPER) if path == '/works/10.1000/xyz123' else httpx.Response(404)
+		if host in ('world.openfoodfacts.org', 'world.openproductsfacts.org') and not path.endswith('/111111.json'):
+			return httpx.Response(200, json={'status': 0})
 		if host == 'world.openfoodfacts.org':
 			return httpx.Response(200, json={'status': 1, 'product': {'product_name': 'Oat Milk', 'brands': 'Oatly',
 				'categories': 'Milks', 'image_url': 'https://images.openfoodfacts.org/o.jpg'}})
@@ -72,6 +99,51 @@ def test_books_fall_back_to_google(api, databases):
 	assert hit['found_in'] == 'Google Books'
 	assert hit['values']['title'] == 'Only In Google' and hit['values']['year'] == '2004'
 	assert hit['values']['cover'] == 'https://books.google.com/c.jpg'
+
+
+def test_a_cover_found_stops_there(api, databases):
+	api.get('/basil/lookup/books/9780306406157')
+	assert [r.url.host for r in databases] == ['openlibrary.org']
+
+
+def test_an_edition_without_a_cover_takes_its_works(api, databases):
+	hit = api.get('/basil/lookup/books/9781524785024')
+	assert hit['found_in'] == 'Open Library'
+	assert hit['values']['title'] == 'Llama Llama Loses a Tooth'
+	assert hit['values']['cover'] == 'https://covers.openlibrary.org/b/id/10527519-L.jpg'
+	# Open Library had it: Google Books and the catalogs weren't asked
+	assert {r.url.host for r in databases} == {'openlibrary.org'}
+
+
+def test_google_books_fills_a_missing_cover(api, databases):
+	hit = api.get('/basil/lookup/books/9780131103627')
+	# Open Library's answer stands; Google Books only fills what it left empty
+	assert hit['found_in'] == 'Open Library'
+	assert hit['values']['title'] == 'The C Programming Language'
+	assert hit['values']['subtitle'] == 'Second Edition'
+	assert hit['values']['cover'] == 'https://books.google.com/k-and-r.jpg'
+	assert 'api.upcitemdb.com' not in {r.url.host for r in databases}
+
+
+def test_the_barcode_catalogs_fill_a_cover_last(api, databases):
+	hit = api.get('/basil/lookup/books/9780593135204')
+	assert hit['found_in'] == 'Open Library'
+	assert hit['values']['title'] == 'Project Hail Mary'
+	assert hit['values']['cover'] == 'https://covers.example.com/hail-mary.jpg'
+	assert [r.url.params['upc'] for r in databases if r.url.host == 'api.upcitemdb.com'] == ['9780593135204']
+
+
+def test_catalogs_turned_off_are_not_asked_for_covers(api, client, databases):
+	session_api(client).put('/admin/settings', {'barcode_lookup': False})
+	hit = api.get('/basil/lookup/books/9780593135204')
+	assert hit['values']['title'] == 'Project Hail Mary' and hit['values']['cover'] == ''
+	assert 'api.upcitemdb.com' not in {r.url.host for r in databases}
+
+
+def test_isbn13_is_the_books_barcode():
+	assert field_lookup.isbn13('0306406152') == '9780306406157'
+	assert field_lookup.isbn13('080442957X') == '9780804429573'
+	assert field_lookup.isbn13('9780306406157') == '9780306406157'
 
 
 def test_isbn_check_digits():

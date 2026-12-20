@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2
+
+- Book lookups find more covers. When Open Library has the book but no cover for that edition, the cover comes from the one Open Library keeps for the book as a whole (its work), then from Google Books, then from the barcode catalogs (UPCitemdb lists many books with covers). These are asked only while the cover is missing, and the catalogs only while one is turned on. The first database that knows the book still gives its details; the later ones only fill what it left empty.
+
 ## 0.7.1
 
 - The admin page no longer spells out each user's access under their name. Open their Access section to see and change it; the admin and AI tags still show beside the name.
