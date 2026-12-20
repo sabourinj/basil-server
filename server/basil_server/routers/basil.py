@@ -28,6 +28,10 @@
 	                                                              the key has no name of its own yet: none, or Basil
 	                                                              Web's Connect a phone's. -> {"renamed", "description"}
 	                                                              (feature "key_names")
+	GET  /api/basil/me/nav                                        {"items": ["scan", "stock", ...]}: the caller's menu
+	                                                              order, [] for the default (feature "nav_order")
+	PUT  /api/basil/me/nav                                        {"items": [...]}: saves it; [] goes back to the
+	                                                              default (see services/preferences.py)
 """
 
 from __future__ import annotations
@@ -42,7 +46,7 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import apikeys, catalogs, devices, gemini, module_access
+from ..services import apikeys, catalogs, devices, gemini, module_access, preferences
 
 log = logging.getLogger('basil_server')
 
@@ -167,6 +171,21 @@ def name_my_key(request: Request, body: dict = Depends(json_body), ctx: Ctx = De
 	with ctx.db.transaction():
 		apikeys.rename_key(ctx.db, row['id'], name)
 	return {'renamed': True, 'description': name}
+
+
+@router.get('/me/nav')
+def my_nav(ctx: Ctx = Depends(get_ctx)):
+	"""The caller's menu order, which follows them to every app: ids such as "scan", "recipes" or
+	"entity/3" (Basil Web's). Apps drop ids they don't show and add any missing at the end."""
+	return {'items': preferences.nav_order(ctx.db, ctx.user_id)}
+
+
+@router.put('/me/nav')
+def set_my_nav(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	items = preferences.clean_nav_order(body.get('items'))
+	with ctx.db.transaction():
+		preferences.set_nav_order(ctx.db, ctx.user_id, items)
+	return {'items': items}
 
 
 @router.get('/me/modules')

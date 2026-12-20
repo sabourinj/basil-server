@@ -184,6 +184,29 @@ def test_migration_keeps_what_grocy_allowed(tmp_path):
 	db.close()
 
 
+def test_each_user_keeps_their_own_menu_order(api, client):
+	"""/basil/me/nav: the menu's order follows the user to every app (migration 9010)."""
+	uid, sam = _user(api, client)
+	assert 'nav_order' in api.get('/system/info')['server']['features']
+	assert sam.get('/basil/me/nav') == {'items': []}
+	order = ['shop', 'scan', 'entity/3', 'recipes']
+	assert sam.put('/basil/me/nav', {'items': order + ['shop']}, expect=200) == {'items': order}
+	assert sam.get('/basil/me/nav') == {'items': order}
+	assert api.get('/basil/me/nav') == {'items': []}  # admin's own is untouched
+	assert api.get('/basil/me/nav', headers={'BASIL-ACT-AS': str(uid)}) == {'items': order}
+	sam.put('/basil/me/nav', {'items': 'shop'}, expect=400)
+	sam.put('/basil/me/nav', {'items': ['x' * 65]}, expect=400)
+	sam.put('/basil/me/nav', {'items': [3]}, expect=400)
+	assert sam.put('/basil/me/nav', {'items': []}, expect=200) == {'items': []}
+	assert sam.get('/basil/me/nav') == {'items': []}
+	sam.put('/basil/me/nav', {'items': order}, expect=200)
+	api.delete(f'/users/{uid}', expect=204)
+	from basil_server.db import Database
+	db = Database(client.app.state.config.db_path)
+	assert db.scalar('SELECT COUNT(*) FROM basil_user_preferences WHERE user_id = ?', [uid]) == 0
+	db.close()
+
+
 def test_scan_only_and_ai_for_the_apps(api, client):
 	"""/basil/me: what an admin set that the apps follow (migrations 9008 and 9002)."""
 	uid, sam = _user(api, client)

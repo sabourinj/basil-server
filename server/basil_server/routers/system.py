@@ -44,6 +44,7 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				# product_barcodes.auto_print_label (migration 9009)
 				('product_fields', True),
 				('key_names', True),  # PUT /api/basil/me/key, PUT /api/admin/api-keys/{id}
+				('nav_order', True),  # /api/basil/me/nav: each user's menu order (migration 9010)
 				('device_pairing', True),  # /api/basil/devices (migration 9004)
 				('act_as', True),  # admins' BASIL-ACT-AS header; /api/admin/me says acting_by
 				('module_access', True),  # /api/basil/me/modules; levels set on the admin page's Users card

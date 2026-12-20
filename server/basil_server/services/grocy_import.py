@@ -11,6 +11,8 @@ What grocy's API can't give, and what happens instead:
   * Passwords: grocy never reveals them. A user whose name already exists in basil-server keeps
     their basil-server password; anyone else needs one set on the admin page.
   * User settings: grocy only shows the settings of the user whose key is used.
+  * basil-server's own per-user data (AI allowed, scan only, menu order) has no grocy counterpart:
+    a user whose name already exists in basil-server keeps theirs.
 """
 
 from __future__ import annotations
@@ -49,7 +51,7 @@ TABLES = (
 # Emptied in the new database before the copy: the tables above, the ones filled separately,
 # and grocy's caches, which are rebuilt from the copied data at the end
 CLEARED = TABLES + (
-	'users', 'user_permissions', 'basil_module_access', 'user_settings', 'userfield_values', 'api_keys', 'sessions',
+	'users', 'user_permissions', 'basil_module_access', 'basil_user_preferences', 'user_settings', 'userfield_values', 'api_keys', 'sessions',
 	'cache__quantity_unit_conversions_resolved', 'cache__products_average_price', 'cache__products_last_purchased',
 )
 
@@ -530,6 +532,11 @@ def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: 
 	for d in live.get('basil_devices', []):
 		db.insert('basil_devices', {**d, 'user_id': id_by_name.get(old_names.get(d['user_id']), importer_id)})
 	counts['devices'] = len(live.get('basil_devices', []))
+	# ...and each user's own preferences (grocy has none), for a name both have
+	for p in live.get('basil_user_preferences', []):
+		user_id = id_by_name.get(old_names.get(p['user_id']))
+		if user_id is not None:
+			db.insert('basil_user_preferences', {**p, 'user_id': user_id})
 	counts['users'] = db.scalar('SELECT COUNT(*) FROM users')
 
 	for t in triggers:
@@ -559,6 +566,7 @@ def run(config, source: GrocySource, importer: dict, job: Job | None = None) -> 
 				'api_keys': live_db.query('SELECT * FROM api_keys'),
 				'sessions': live_db.query('SELECT * FROM sessions'),
 				'basil_devices': live_db.query('SELECT * FROM basil_devices'),
+				'basil_user_preferences': live_db.query('SELECT * FROM basil_user_preferences'),
 			}
 		finally:
 			live_db.close()

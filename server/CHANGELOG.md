@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- **Each user's menu order follows them.** In Basil Web and the Android app, tap and hold a menu item to arrange
+  the menu. Basil Server keeps each user's order, so every device they sign in on shows it. It's in a new table
+  of per-user preferences (migration 9010). Import from Grocy keeps the order of a user whose name already exists
+  here, since grocy has nothing like it.
+
 ## 0.5.4
 
 - **Where Basil came from:** the admin page's credit adds that Basil grew from Basil v1, a 2010 hobby project, and
