@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.9
+
+- The admin page's footer is just the credit line now; the note on where Basil came from is gone.
+
 ## 0.6.8
 
 - **Equipment and batteries are custom lists now.** Basil drops grocy's equipment and batteries. Anything already there moves on update: equipment becomes the custom entity Equipment (name, description, and the manual as a file field), and batteries become Batteries (name, description, used in, charge interval, last charged, and how many times it was charged). Their custom fields move with them.
