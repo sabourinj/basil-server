@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.3
+
+- **Only admins can sign in to this admin page.** A user who isn't an admin gets a message instead, and is signed
+  out again. They still sign in to Basil Web and the apps as before.
+
 ## 0.4.2
 
 - **AI moved under Access.** Each user's AI switch is now in their **Access** panel on the Users card, next to

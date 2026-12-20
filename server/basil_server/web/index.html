@@ -519,6 +519,16 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   async function load() {
     me = await api('GET', 'admin/me');
+    // This page is for admins. Basil Web signs everyone in through the same route, so the server takes a
+    // non-admin's password; the page turns them away, as Capture's does.
+    if (!me.is_admin) {
+      var who = me.user.username;
+      if (me.auth === 'session') { try { await api('POST', 'admin/logout'); } catch (e) { /* signed out here either way */ } }
+      localStorage.removeItem(TOKEN);
+      showLogin();
+      flash(who + ' isn\u2019t an admin. Only Basil Server\u2019s admins can sign in here: use Basil Web or the app.', true);
+      return;
+    }
     $('login').hidden = true;
     $('app').hidden = false;
     $('default-pw').hidden = !me.default_password;
