@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.10
+
+- A new custom entity is admin-only to start with: everyone else gets None on it until an admin gives them access on the admin page. Entities that already exist keep the access they have.
+
 ## 0.6.9
 
 - The admin page's footer is just the credit line now; the note on where Basil came from is gone.

@@ -8,6 +8,8 @@ per-entity rights.
   definitions, meal plan sections, a custom entity's fields.
 
 No row means DEFAULT. Admins (grocy's ADMIN permission) can do everything and have no rows.
+A custom entity made after a user exists starts out None for them (hide_new_entity), so a new entity
+is admin-only until an admin opens it up.
 
 grocy's action permissions (STOCK_CONSUME and the rest) are answered from these levels, so the checks
 already in the routes keep working (UsersService.has_permission). Setting a user's grocy permissions
@@ -145,6 +147,13 @@ def set_levels(db, user_id: int, changes: dict[str, str]):
 		db.execute('DELETE FROM basil_module_access WHERE user_id = ? AND module = ?', [user_id, module])
 		if access != DEFAULT:
 			db.insert('basil_module_access', {'user_id': user_id, 'module': module, 'access': access})
+
+
+def hide_new_entity(db, entity_id, user_ids):
+	"""A new custom entity starts out admin-only: every user given here (the ones who aren't admins) gets
+	None on it, until an admin opens it up on the admin page."""
+	for user_id in user_ids:
+		set_levels(db, user_id, {entity_module(entity_id): 'none'})
 
 
 # ---------------------------------------------------------------------------- from grocy's permissions

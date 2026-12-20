@@ -111,6 +111,14 @@ def test_custom_entities(api, client):
 	# Making a new entity stays an admin's job
 	sam.post('/objects/userentities', {'name': 'cars', 'caption': 'Cars'}, expect=403)
 
+	# A new entity is admin-only until an admin opens it up
+	cars = api.post('/objects/userentities', {'name': 'cars', 'caption': 'Cars'})['created_object_id']
+	assert {m['key']: m['access'] for m in api.get(f'/admin/users/{uid}/modules')['modules']}[f'entity:{cars}'] == 'none'
+	assert 'cars' not in [e['name'] for e in sam.get('/objects/userentities')]
+	assert any(e['name'] == 'cars' for e in api.get('/objects/userentities'))
+	_set(api, uid, **{f'entity:{cars}': 'edit'})
+	assert 'cars' in [e['name'] for e in sam.get('/objects/userentities')]
+
 	# Deleting an entity forgets its levels
 	api.delete(f'/objects/userentities/{books}')
 	assert f'entity:{books}' not in api.get(f'/admin/users/{uid}/modules')['modules']

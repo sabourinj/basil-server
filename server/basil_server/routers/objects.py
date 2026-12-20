@@ -169,6 +169,10 @@ def add_object(entity: str, body: dict = Depends(json_body), ctx: Ctx = Depends(
 	with ctx.db.transaction():
 		new_id = ctx.db.insert(entity, body)
 		_auto_add_missing(ctx, entity)
+		if entity == 'userentities':
+			# Only admins see a new custom entity until an admin gives others access
+			others = [u['id'] for u in ctx.db.query('SELECT id FROM users') if not ctx.users.is_admin(u['id'])]
+			module_access.hide_new_entity(ctx.db, new_id, others)
 	return {'created_object_id': new_id}
 
 
