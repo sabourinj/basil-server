@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.4
+
+- **Notices pop up at the bottom.** The admin page's messages (saved, an error, someone made an admin) now appear
+  over the bottom of the screen and go by themselves, like the Android app's, instead of scrolling the page back
+  to the top while you're working further down. Tap one to close it sooner.
+
 ## 0.6.3
 
 - **Users' access stays current.** A list added or deleted in Basil Web while the admin page was open kept its old

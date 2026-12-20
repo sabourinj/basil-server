@@ -51,7 +51,12 @@ input { padding:.6rem; border-radius:8px; border:0; flex:1 1 10rem; min-width:0;
 .item .check { margin-top:.4rem; }
 form, .row { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
 form + form, .row + form, form + .row { margin-top:.75rem; }
-#flash { white-space:pre-wrap; }
+/* Notices pop up at the bottom, over the page, like the Android app's: nothing scrolls away from what you're doing */
+#flash { position:fixed; left:50%; bottom:calc(16px + env(safe-area-inset-bottom)); z-index:50; margin:0;
+  width:max-content; max-width:min(560px, calc(100vw - 32px)); white-space:pre-wrap; cursor:pointer;
+  box-shadow:0 6px 24px rgba(0,0,0,.35); transform:translate(-50%, 0); opacity:1;
+  transition:transform .2s ease, opacity .2s ease; }
+#flash.out { transform:translate(-50%, 16px); opacity:0; }
 .msg { background:#A5D6A7; color:#422939; }
 .err { background:#EF9A9A; color:#422939; }
 .warn { color:#FFCC80; }
@@ -181,7 +186,6 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 <body>
 <main>
 <h1 aria-label="Basil Server"><span>Basil</span><img src="logo.png" class="sprig" alt="" draggable="false"><span class="module">Server</span></h1>
-<div id="flash" class="card" hidden></div>
 
 <!-- Signed out -->
 <section id="login" hidden>
@@ -341,6 +345,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   </details>
 </section>
 </main>
+<div id="flash" class="card" role="status" aria-live="polite" hidden></div>
 <footer class="credit">Developed with ❤️ in Massachusetts by Justin Sabourin<br>Grew from Basil v1, my 2010 hobby
   project, and <a href="https://grocy.info" target="_blank" rel="noopener">grocy</a>, which revitalized it as this advanced version.</footer>
 
@@ -367,13 +372,25 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     return el;
   }
 
+  // A notice at the bottom of the screen that goes by itself (errors stay longer); tap it to close it now
+  var flashTimer = null;
   function flash(text, isError) {
     var f = $('flash');
+    clearTimeout(flashTimer);
+    if (!text) { f.hidden = true; return; }
     f.textContent = text;
-    f.className = 'card ' + (isError ? 'err' : 'msg');
-    f.hidden = !text;
-    if (text) window.scrollTo({ top: 0, behavior: 'smooth' });
+    f.className = 'card out ' + (isError ? 'err' : 'msg');
+    f.hidden = false;
+    requestAnimationFrame(function () { f.classList.remove('out'); });
+    flashTimer = setTimeout(hideFlash, Math.max(isError ? 7000 : 4000, text.length * 60));
   }
+  function hideFlash() {
+    var f = $('flash');
+    clearTimeout(flashTimer);
+    f.classList.add('out');
+    flashTimer = setTimeout(function () { f.hidden = true; }, 200);
+  }
+  $('flash').addEventListener('click', hideFlash);
 
   async function api(method, path, body, raw) {
     var headers = { Accept: 'application/json' };
