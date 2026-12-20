@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.4
+
+- **Import from Grocy works again.** Its wizard showed an empty page after Start an import, since 0.2.2 grouped
+  the admin page's cards.
+
 ## 0.4.3
 
 - **Only admins can sign in to this admin page.** A user who isn't an admin gets a message instead, and is signed
