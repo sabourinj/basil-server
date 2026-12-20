@@ -146,6 +146,7 @@ def test_import_from_grocy(grocy, client, config):
 	admin.put(f"/admin/devices/{bulk['device']['id']}", {'settings': {'shopping_list_id': 2}}, expect=200)
 	# basil-server's own menu order for admin, a name grocy has too
 	admin.put('/basil/me/nav', {'items': ['shop', 'scan']}, expect=200)
+	admin.put('/basil/me/start', {'screen': 'shop'}, expect=200)
 
 	info = admin.post('/admin/grocy-import/check', body)
 	assert info['url'] == 'http://grocy.test'
@@ -177,6 +178,7 @@ def test_import_from_grocy(grocy, client, config):
 	assert paired['user']['username'] == 'admin'
 	# admin kept their menu order; grocy's other users have none
 	assert admin.get('/basil/me/nav') == {'items': ['shop', 'scan']}
+	assert admin.get('/basil/me/start') == {'screen': 'shop'}
 	assert sqlite3.connect(config.db_path).execute('SELECT COUNT(*) FROM basil_user_preferences').fetchone()[0] == 1
 	panel = Api(client, bulk['api_key']).get('/basil/devices/me/config')
 	assert panel['device']['kind'] == 'bulk' and panel['mqtt'] is None

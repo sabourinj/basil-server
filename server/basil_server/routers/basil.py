@@ -32,6 +32,11 @@
 	                                                              order, [] for the default (feature "nav_order")
 	PUT  /api/basil/me/nav                                        {"items": [...]}: saves it; [] goes back to the
 	                                                              default (see services/preferences.py)
+	GET  /api/basil/me/start                                      {"screen": "stock"}: the menu item the caller's
+	                                                              apps open to, null for each app's default
+	                                                              (feature "start_screen")
+	PUT  /api/basil/me/start                                      {"screen": "entity/3"}: saves it; null goes back
+	                                                              to the default
 """
 
 from __future__ import annotations
@@ -190,6 +195,21 @@ def set_my_nav(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	with ctx.db.transaction():
 		preferences.set_nav_order(ctx.db, ctx.user_id, items)
 	return {'items': items}
+
+
+@router.get('/me/start')
+def my_start(ctx: Ctx = Depends(get_ctx)):
+	"""The menu item the caller's apps open to, an id from the same set as /me/nav's. An app that
+	can't show it (a module set to None, a deleted list) opens to its own default instead."""
+	return {'screen': preferences.start_screen(ctx.db, ctx.user_id)}
+
+
+@router.put('/me/start')
+def set_my_start(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	screen = preferences.clean_start_screen(body.get('screen'))
+	with ctx.db.transaction():
+		preferences.set_start_screen(ctx.db, ctx.user_id, screen)
+	return {'screen': screen}
 
 
 @router.get('/me/modules')

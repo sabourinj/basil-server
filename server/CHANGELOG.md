@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.2
+
+- **Each user's start screen follows them.** A user can pick the screen Basil Web and the Android app open to, such
+  as Chores or one of their own lists, and every device they sign in on starts there. It's a new column in the
+  per-user preferences table (migration 9011). Import from Grocy keeps the start screen of a user whose name
+  already exists here, since grocy has nothing like it.
+
 ## 0.6.1
 
 - **Choose the barcode catalogs and their order.** The admin page's Unknown barcodes card lists Open Food Facts,

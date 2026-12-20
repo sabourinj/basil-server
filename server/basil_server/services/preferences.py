@@ -1,5 +1,5 @@
 """Each user's own preferences, which follow them to every Basil app (table basil_user_preferences,
-migration 9010). For now, the menu's order."""
+migrations 9010 and 9011): the menu's order, and the screen the apps open to."""
 
 from __future__ import annotations
 
@@ -43,3 +43,27 @@ def set_nav_order(db: Database, user_id: int, items: list[str]) -> None:
 	db.execute('''INSERT INTO basil_user_preferences (user_id, nav_order) VALUES (?, ?)
 		ON CONFLICT(user_id) DO UPDATE SET nav_order = excluded.nav_order,
 		row_updated_timestamp = datetime('now', 'localtime')''', [user_id, json.dumps(items)])
+
+
+def start_screen(db: Database, user_id: int) -> str | None:
+	"""The menu item the user's apps open to ("stock", "entity/3", ...), or None for each app's own
+	default. An app falls back to its default when the user can't open that item (any more)."""
+	return db.scalar('SELECT start_screen FROM basil_user_preferences WHERE user_id = ?', [user_id]) or None
+
+
+def clean_start_screen(screen) -> str | None:
+	if screen is None or screen == '':
+		return None
+	if not isinstance(screen, str) or not screen.strip() or len(screen.strip()) > MAX_ID:
+		raise GrocyError(f'screen must be an id of 1 to {MAX_ID} characters, or null')
+	return screen.strip()
+
+
+def set_start_screen(db: Database, user_id: int, screen: str | None) -> None:
+	"""Saves it; None goes back to the default."""
+	if screen is None:
+		db.execute('UPDATE basil_user_preferences SET start_screen = NULL WHERE user_id = ?', [user_id])
+		return
+	db.execute('''INSERT INTO basil_user_preferences (user_id, start_screen) VALUES (?, ?)
+		ON CONFLICT(user_id) DO UPDATE SET start_screen = excluded.start_screen,
+		row_updated_timestamp = datetime('now', 'localtime')''', [user_id, screen])

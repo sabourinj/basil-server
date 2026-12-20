@@ -207,6 +207,30 @@ def test_each_user_keeps_their_own_menu_order(api, client):
 	db.close()
 
 
+def test_each_user_keeps_their_own_start_screen(api, client):
+	"""/basil/me/start: the screen every app opens to follows the user (migration 9011)."""
+	uid, sam = _user(api, client)
+	assert 'start_screen' in api.get('/system/info')['server']['features']
+	assert sam.get('/basil/me/start') == {'screen': None}
+	assert sam.put('/basil/me/start', {'screen': ' entity/3 '}, expect=200) == {'screen': 'entity/3'}
+	assert sam.get('/basil/me/start') == {'screen': 'entity/3'}
+	assert api.get('/basil/me/start') == {'screen': None}  # admin's own is untouched
+	assert api.get('/basil/me/start', headers={'BASIL-ACT-AS': str(uid)}) == {'screen': 'entity/3'}
+	# The menu order and the start screen share a row without clearing each other
+	sam.put('/basil/me/nav', {'items': ['shop', 'scan']}, expect=200)
+	assert sam.get('/basil/me/start') == {'screen': 'entity/3'}
+	sam.put('/basil/me/nav', {'items': []}, expect=200)
+	assert sam.get('/basil/me/start') == {'screen': 'entity/3'}
+	assert sam.put('/basil/me/start', {'screen': 'chores'}, expect=200) == {'screen': 'chores'}
+	assert sam.get('/basil/me/nav') == {'items': []}
+	sam.put('/basil/me/start', {'screen': 3}, expect=400)
+	sam.put('/basil/me/start', {'screen': 'x' * 65}, expect=400)
+	sam.put('/basil/me/start', {'screen': ['stock']}, expect=400)
+	assert sam.put('/basil/me/start', {'screen': None}, expect=200) == {'screen': None}
+	assert sam.get('/basil/me/start') == {'screen': None}
+	assert sam.put('/basil/me/start', {}, expect=200) == {'screen': None}
+
+
 def test_scan_only_and_ai_for_the_apps(api, client):
 	"""/basil/me: what an admin set that the apps follow (migrations 9008 and 9002)."""
 	uid, sam = _user(api, client)
