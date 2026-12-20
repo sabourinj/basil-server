@@ -34,6 +34,7 @@ h2 { font-size:.95rem; font-weight:600; letter-spacing:.03em;
 /* Related cards sit together; a wider gap sets each group apart */
 .group { display:flex; flex-direction:column; gap:1rem; margin-bottom:2rem; }
 .group > .card { margin-bottom:0; }
+.col > .card:last-child { margin-bottom:2rem; }
 /* A group whose cards are all hidden (not an admin) leaves no gap */
 .group:not(:has(> .card:not([hidden]))) { display:none; }
 dl { display:grid; grid-template-columns:auto 1fr; gap:.25rem 1rem; margin:0; }
@@ -107,7 +108,17 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
 #grocy-card .meta { color:#D3D3D3; font-size:14px; }
 /* While the import wizard is open it is the only thing on the page */
 /* (the card sits in a group: the group stays, its other cards go) */
-#app.wizard > :not(.group:has(#grocy-card)), #app.wizard .group > :not(#grocy-card) { display:none !important; }
+#app.wizard > :not(.cols), #app.wizard .col > :not(.group:has(#grocy-card)),
+#app.wizard .group > :not(#grocy-card) { display:none !important; }
+/* A wide screen, signed in: two columns, people on the left, devices and data on the right. One column when
+   the right has nothing to show (not an admin) or while the import wizard is open. */
+@media (min-width:1100px) {
+  main:has(> #app:not([hidden])) { max-width:84rem; }
+  .cols { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:0 1.5rem; align-items:start; }
+  .cols:not(:has(> .col:last-child .card:not([hidden]))), #app.wizard .cols { grid-template-columns:minmax(0, 40rem);
+    justify-content:center; }
+  #default-pw { max-width:40rem; margin-left:auto; margin-right:auto; }
+}
 .wiz .steps { color:#D3D3D3; font-size:14px; margin:0 0 .25rem; }
 .wiz .title { font-size:1.15rem; font-weight:600; margin:0 0 .5rem; }
 .wiz .hint:first-of-type { margin-top:0; }
@@ -137,6 +148,14 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
 .keys > summary { cursor:pointer; color:#D3D3D3; font-size:14px; width:fit-content; }
 .keys > summary:hover, .keys > summary:focus-visible { color:#fff; }
 .keys > .list { margin:.5rem 0 0 .35rem; padding-left:.9rem; border-left:2px solid #5D3A50; }
+/* A user's name, with Set password and the trash icon on its right */
+.user-head { display:flex; align-items:center; gap:.5rem; }
+.user-head .name { flex:1; min-width:0; }
+.icon-btn { width:36px; height:36px; padding:0; border-radius:50%; display:inline-grid; place-items:center;
+  background:none; color:#fff; flex:none; }
+.icon-btn svg { width:20px; height:20px; fill:currentColor; }
+.icon-btn:hover, .icon-btn:focus-visible { background:#5D3A50; }
+.icon-btn.danger { color:#FFB4A9; }
 #devices { margin-top:.75rem; }
 form.dev { display:grid; grid-template-columns:repeat(auto-fill, minmax(13rem, 1fr)); gap:.6rem 1rem; align-items:end; }
 form.dev .field { display:flex; flex-direction:column; gap:.3rem; font-size:14px; color:#D3D3D3; }
@@ -203,22 +222,24 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   <div id="default-pw" class="card err" hidden>You are still using the default password. Change it under
     Account below: anyone who can reach this page can sign in with it.</div>
 
+  <div class="cols">
+  <div class="col">
   <div class="card">
     <h2>Status</h2>
     <div id="health" class="health" role="status"></div>
     <dl id="server"></dl>
     <p class="hint">In the Basil app, tap Scan QR code and scan a key's QR code (a user's API keys, under Users). You can also type the
       address and a key yourself. Any grocy client connects the same way.</p>
-    <div class="sep">
-      <label class="label" for="public-url">Public address</label>
-      <form id="public-form">
-        <input id="public-url" type="url" placeholder="https://basil.example.org" spellcheck="false" autocomplete="off">
+    <details class="sep keys" id="public-fold">
+      <summary id="public-sum">Public address</summary>
+      <form id="public-form" style="margin-top:.5rem">
+        <input id="public-url" type="url" aria-label="Public address" placeholder="https://basil.example.org" spellcheck="false" autocomplete="off">
         <button class="secondary" id="public-save">Save</button>
       </form>
       <p class="hint" style="margin-top:.4rem" id="public-hint">Where Basil reaches this server from anywhere, such
         as your Cloudflare hostname. When it's set, the QR codes below use it. Leave it empty to use the local
         address.</p>
-    </div>
+    </details>
   </div>
 
   <!-- Access -->
@@ -253,6 +274,20 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   </details>
   </div>
 
+  <details class="card fold" id="account-card" data-fold="account">
+    <summary><h2>Account</h2><span class="sum" id="account-sum"></span></summary>
+    <dl><dt>Signed in as</dt><dd id="whoami"></dd></dl>
+    <form id="pw-form" style="margin-top:.75rem">
+      <div class="pw-line"><span class="pw"><input name="current_password" type="password" placeholder="Current password" autocomplete="current-password" required aria-label="Current password"><button type="button" class="show" aria-label="Show password"></button></span>
+        <button class="secondary">Change password</button></div>
+      <div class="pw-line pair">      <span class="pw"><input name="new_password" type="password" placeholder="New password" autocomplete="new-password" required minlength="8" aria-label="New password"><button type="button" class="show" aria-label="Show password"></button></span>
+      <span class="pw"><input name="new_password2" type="password" placeholder="Repeat new password" autocomplete="new-password" required minlength="8" aria-label="Repeat new password"><button type="button" class="show" aria-label="Show password"></button></span></div>
+    </form>
+    <div class="row" id="signout-row" style="margin-top:.75rem"><button class="secondary" id="signout">Sign out</button></div>
+  </details>
+  </div>
+
+  <div class="col">
   <!-- Devices -->
   <div class="group">
   <details class="card fold" id="devices-card" data-fold="devices" hidden>
@@ -332,17 +367,8 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   </details>
   </div>
 
-  <details class="card fold" id="account-card" data-fold="account">
-    <summary><h2>Account</h2><span class="sum" id="account-sum"></span></summary>
-    <dl><dt>Signed in as</dt><dd id="whoami"></dd></dl>
-    <form id="pw-form" style="margin-top:.75rem">
-      <div class="pw-line"><span class="pw"><input name="current_password" type="password" placeholder="Current password" autocomplete="current-password" required aria-label="Current password"><button type="button" class="show" aria-label="Show password"></button></span>
-        <button class="secondary">Change password</button></div>
-      <div class="pw-line pair">      <span class="pw"><input name="new_password" type="password" placeholder="New password" autocomplete="new-password" required minlength="8" aria-label="New password"><button type="button" class="show" aria-label="Show password"></button></span>
-      <span class="pw"><input name="new_password2" type="password" placeholder="Repeat new password" autocomplete="new-password" required minlength="8" aria-label="Repeat new password"><button type="button" class="show" aria-label="Show password"></button></span></div>
-    </form>
-    <div class="row" id="signout-row" style="margin-top:.75rem"><button class="secondary" id="signout">Sign out</button></div>
-  </details>
+  </div>
+  </div>
 </section>
 </main>
 <div id="flash" class="card" role="status" aria-live="polite" hidden></div>
@@ -630,6 +656,9 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   function renderServer() {
     $('public-url').value = me.public_url || '';
+    // Set once and rarely changed: folded away when it's set, open until then
+    $('public-sum').textContent = me.public_url ? 'Public address \u00b7 ' + me.public_url : 'Public address';
+    $('public-fold').open = !me.public_url;
     $('public-url').readOnly = !me.is_admin;
     $('public-save').hidden = !me.is_admin;
     if (!me.is_admin) $('public-hint').textContent = 'Where Basil reaches this server from anywhere. An admin sets it.';
@@ -1176,9 +1205,10 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     summarize('users', plural(users.length, 'user'));
     $('users-card').hidden = false;
     var list = $('users');
-    list.replaceChildren();
-    var wasOpen = {};
+    var wasOpen = {}, accessOpen = {};
     for (var id in keyFolds) wasOpen[id] = keyFolds[id].box.open;
+    list.querySelectorAll('details.access-fold[open]').forEach(function (d) { accessOpen[d.dataset.user] = true; });
+    list.replaceChildren();
     keyFolds = {};
     users.forEach(function (u) {
       var self = u.id === me.user.id;
@@ -1206,7 +1236,9 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
           flash('Password changed for ' + u.username + '.');
         }));
       }
-      var del = h('button', { class: 'small secondary', text: 'Delete' });
+      // Delete: the subtle trash icon Basil Web uses, top right
+      var del = h('button', { class: 'icon-btn danger', title: 'Delete ' + u.username, 'aria-label': 'Delete ' + u.username });
+      del.innerHTML = TRASH;
       del.addEventListener('click', action(async function () {
         if (!confirm('Delete ' + u.username + '? Their API keys stop working.')) return;
         await api('DELETE', 'users/' + u.id);
@@ -1214,19 +1246,17 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
         await loadUsers();
       }));
       var tags = h('span', {});
-      var accessBtn = h('button', { class: 'small secondary', text: 'Access' });
-      var access = h('div', { class: 'access-panel', hidden: '' });
+      // Access folds like API keys; each change saves as it's made
+      var access = h('div', { class: 'list' });
+      var accessFold = h('details', { class: 'keys access-fold' }, h('summary', { text: 'Access' }), access);
+      accessFold.open = !!accessOpen[String(u.id)];
+      accessFold.dataset.user = String(u.id);
       var summary = h('div', { class: 'meta' });
       var item = h('div', { class: 'item' },
-        h('div', {}, h('strong', { text: userLabel(u) }), self ? h('span', { class: 'tag', text: 'you' }) : null, tags),
-        summary,
-        self ? h('div', { class: 'row' }, accessBtn, h('span', { class: 'meta', text: 'Change your own password under Account.' }))
-          : h('div', { class: 'row' }, accessBtn, reset, del),
-        pwForm, access, keyFold(u, wasOpen[String(u.id)]));
-      accessBtn.addEventListener('click', function () {
-        access.hidden = !access.hidden;
-        accessBtn.textContent = access.hidden ? 'Access' : 'Done';
-      });
+        h('div', { class: 'user-head' },
+          h('div', { class: 'name' }, h('strong', { text: userLabel(u) }), self ? h('span', { class: 'tag', text: 'you' }) : null, tags),
+          self ? h('span', { class: 'meta', text: 'Change your password under Account.' }) : reset, del && !self ? del : null),
+        summary, pwForm, accessFold, keyFold(u, wasOpen[String(u.id)]));
       list.append(item);
       loadAccess(u, self, tags, summary, access);
     });
@@ -1234,11 +1264,11 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   }
 
   // Back on this tab: lists added or deleted in Basil Web meanwhile show in each user's access as they
-  // are now. Not while one is being changed (an access panel or password form open, or typing there)
+  // are now. Not while one is being changed (a password form open, or focus in the list)
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState !== 'visible' || !me || !me.is_admin || $('users-card').hidden) return;
     var list = $('users');
-    if (list.contains(document.activeElement) || list.querySelector('.access-panel:not([hidden]), .item > form:not([hidden])')) return;
+    if (list.contains(document.activeElement) || list.querySelector('.item > form:not([hidden])')) return;
     loadUsers().catch(function () {});
   });
 
@@ -1275,6 +1305,9 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   var SPARKLES = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 ' +
     '2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 ' +
     '19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></svg>';
+
+  // Material's delete, as Basil Web's trash icon
+  var TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
 
   function aiAllowed(u) { return gemini.allowed_user_ids.indexOf(u.id) >= 0; }
 
@@ -1364,6 +1397,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
           'Edit uses it day to day. Manage also sets it up: products and locations, the shopping lists, chores, ' +
           'a custom entity\u2019s fields.' }));
       }
+      rows.push(h('p', { class: 'hint', text: 'Changes save as you make them.' }));
       box.replaceChildren.apply(box, rows);
     };
     draw();

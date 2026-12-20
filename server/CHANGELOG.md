@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.5
+
+- On a wide screen the admin page uses two columns: status, users and your account on the left; devices, data and barcode catalogs on the right.
+- Each user's access is now a fold, like their API keys, and every change saves as you make it.
+- Set password sits to the right of the user's name, and Delete is a trash icon beside it, as in Basil Web.
+- Once the public address is saved it folds away under Status, showing the address.
+
 ## 0.6.4
 
 - **Notices pop up at the bottom.** The admin page's messages (saved, an error, someone made an admin) now appear
