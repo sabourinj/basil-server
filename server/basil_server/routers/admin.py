@@ -12,8 +12,11 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	                                      grocy's key QR code (`<url>/api|<key>`, as an SVG), which Basil scans;
 	                                      without url, it uses the public address
 	PUT    /api/admin/settings            {"public_url": "https://basil.example.org", "gemini_api_key": "...",
-	                                       "barcode_lookup": true, "label_printer_webhook": "http://host:8000/print"}
-	                                      (ADMIN; any may be left out, and "" clears it)
+	                                       "barcode_providers": [{"id": "openfoodfacts", "on": true}, ...],
+	                                       "label_printer_webhook": "http://host:8000/print"}
+	                                      (ADMIN; any may be left out, and "" clears it). barcode_providers is the
+	                                      catalogs' order and switches; "barcode_lookup": true|false, from before
+	                                      0.6.1, turns every catalog on or off and keeps the order
 	POST   /api/admin/label-printer/test  prints a test label through the label printer webhook (ADMIN)
 	GET    /api/admin/gemini              whether there's a Gemini key (only its end), and who may use it (ADMIN)
 	PUT    /api/admin/users/{id}/ai       {"allowed": true|false}: may this user use the Gemini key (ADMIN)
@@ -146,8 +149,10 @@ def me(request: Request, ctx: Ctx = Depends(get_ctx)):
 		'home_assistant': {'hostname': socket.gethostname()} if os.environ.get('SUPERVISOR_TOKEN') else None,
 		'lan_address': _lan_address(),
 		'public_url': ctx.config.public_url,
-		# Whether /api/basil/barcode-lookup asks the public catalogs about unknown barcodes
+		# Whether /api/basil/barcode-lookup asks the public catalogs about unknown barcodes (any is on),
+		# and which it asks, in order: [{"id", "name", "on"}]
 		'barcode_lookup': catalogs.enabled(ctx.config),
+		'barcode_providers': catalogs.providers(ctx.config),
 		# The label printer webhook (grocy's LABEL_PRINTER_WEBHOOK), and whether the admin page or the settings set it
 		'label_printer': {
 			'webhook': labels.webhook(ctx.config) or None,
@@ -170,10 +175,18 @@ def save_settings(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 		if key and not gemini.valid_key(key):
 			raise GrocyError("That doesn't look like a Gemini API key (from aistudio.google.com)")
 		ctx.config.save_server_settings({'gemini_api_key': key or None})
-	if 'barcode_lookup' in body:
+	if 'barcode_providers' in body:
+		try:
+			listed = catalogs.clean_providers(body['barcode_providers'])
+		except ValueError as ex:
+			raise GrocyError(str(ex))
+		# barcode_providers replaces the old one switch
+		ctx.config.save_server_settings({'barcode_providers': listed, 'barcode_lookup': None})
+	elif 'barcode_lookup' in body:
 		if not isinstance(body['barcode_lookup'], bool):
 			raise GrocyError('barcode_lookup must be true or false')
-		ctx.config.save_server_settings({'barcode_lookup': body['barcode_lookup']})
+		listed = [{'id': p['id'], 'on': body['barcode_lookup']} for p in catalogs.providers(ctx.config)]
+		ctx.config.save_server_settings({'barcode_providers': listed, 'barcode_lookup': None})
 	if 'label_printer_webhook' in body:
 		raw = str(body.get('label_printer_webhook') or '').strip()
 		if raw and (not raw.lower().startswith(('http://', 'https://')) or len(raw) > 500 or any(c.isspace() for c in raw)):

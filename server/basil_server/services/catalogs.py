@@ -1,12 +1,15 @@
-"""Looking up a barcode Basil doesn't know in the public catalogs Basil's apps use: Open Food Facts, then
-Open Products Facts, then UPCitemdb. The first that knows it wins.
+"""Looking up a barcode Basil doesn't know in the public catalogs Basil's apps use: Open Food Facts, Open
+Products Facts and UPCitemdb. They're asked in the admin's order, skipping any the admin turned off, and
+the first that knows the barcode wins.
 
 This only finds what the catalogs say. The app that asked then adds the product its own way (its
 group, unit and picture), as it always has. grocy's /stock/barcodes/external-lookup is separate and
 unchanged: it asks Open Food Facts alone and creates the product itself.
 
-An admin can turn it off on the admin page (`barcode_lookup` in basil-settings.json; on unless set
-false), and then clients add unknown barcodes by hand.
+The admin page sets the order and turns each catalog on or off: `barcode_providers` in
+basil-settings.json, `[{"id": "openfoodfacts", "on": true}, ...]`. Before 0.6.1 there was one switch,
+`barcode_lookup` (on unless set false); without `barcode_providers`, that means every catalog on in the
+order above, or every one off. With every catalog off, clients add unknown barcodes by hand.
 """
 
 from __future__ import annotations
@@ -24,8 +27,48 @@ OFF_FIELDS = 'product_name,product_name_en,generic_name,brands,categories,quanti
 BARCODE = re.compile(r'^[0-9]{6,14}$')
 
 
+# id -> name, in the order a new install asks them
+PROVIDERS = {
+	'openfoodfacts': 'Open Food Facts',
+	'openproductsfacts': 'Open Products Facts',
+	'upcitemdb': 'UPCitemdb',
+}
+
+
+def providers(config) -> list[dict]:
+	"""Every catalog, in the admin's order: [{"id", "name", "on"}]."""
+	settings = config.server_settings()
+	saved = settings.get('barcode_providers')
+	all_on = settings.get('barcode_lookup', True) is not False
+	listed = []
+	if isinstance(saved, list):
+		for p in saved:
+			if isinstance(p, dict) and p.get('id') in PROVIDERS and p['id'] not in {x['id'] for x in listed}:
+				listed.append({'id': p['id'], 'on': p.get('on') is not False})
+	else:
+		listed = [{'id': pid, 'on': all_on} for pid in PROVIDERS]
+	# A catalog added in a later version goes last, on
+	listed += [{'id': pid, 'on': True} for pid in PROVIDERS if pid not in {x['id'] for x in listed}]
+	return [{'id': p['id'], 'name': PROVIDERS[p['id']], 'on': p['on']} for p in listed]
+
+
+def clean_providers(value) -> list[dict]:
+	"""An admin's [{"id", "on"}] for barcode_providers, checked. Catalogs it leaves out go last, off."""
+	if not isinstance(value, list):
+		raise ValueError('barcode_providers must be a list of {"id", "on"}')
+	out = []
+	for p in value:
+		if not isinstance(p, dict) or p.get('id') not in PROVIDERS or not isinstance(p.get('on'), bool):
+			raise ValueError(f'barcode_providers: each needs an id ({", ".join(PROVIDERS)}) and on: true or false')
+		if p['id'] in {x['id'] for x in out}:
+			raise ValueError(f'barcode_providers lists {p["id"]} twice')
+		out.append({'id': p['id'], 'on': p['on']})
+	return out + [{'id': pid, 'on': False} for pid in PROVIDERS if pid not in {x['id'] for x in out}]
+
+
 def enabled(config) -> bool:
-	return config.server_settings().get('barcode_lookup', True) is not False
+	"""Whether any catalog is on."""
+	return any(p['on'] for p in providers(config))
 
 
 def valid_barcode(code: str) -> bool:
@@ -81,16 +124,18 @@ def _upcitemdb(client: httpx.Client, code: str) -> dict | None:
 	}
 
 
-def lookup(code: str, client: httpx.Client | None = None) -> tuple[dict | None, bool]:
-	"""(what a catalog knows, None if none does; whether every catalog that didn't know it failed to answer)."""
+def lookup(code: str, client: httpx.Client | None = None, order: list[str] | None = None) -> tuple[dict | None, bool]:
+	"""(what a catalog knows, None if none does; whether every catalog that didn't know it failed to answer).
+	order: the catalogs' ids to ask, in order (providers() gives the admin's); all of them if left out."""
 	own = client is None
 	client = client or httpx.Client(timeout=TIMEOUT, headers={'User-Agent': USER_AGENT}, follow_redirects=True)
 	failures = 0
-	sources = (
-		lambda: _open_facts(client, 'world.openfoodfacts.org', 'openfoodfacts', code),
-		lambda: _open_facts(client, 'world.openproductsfacts.org', 'openproductsfacts', code),
-		lambda: _upcitemdb(client, code),
-	)
+	ask = {
+		'openfoodfacts': lambda: _open_facts(client, 'world.openfoodfacts.org', 'openfoodfacts', code),
+		'openproductsfacts': lambda: _open_facts(client, 'world.openproductsfacts.org', 'openproductsfacts', code),
+		'upcitemdb': lambda: _upcitemdb(client, code),
+	}
+	sources = [ask[pid] for pid in (list(PROVIDERS) if order is None else order) if pid in ask]
 	try:
 		for source in sources:
 			try:
@@ -101,7 +146,7 @@ def lookup(code: str, client: httpx.Client | None = None) -> tuple[dict | None, 
 			if hit:
 				hit['barcode'] = code
 				return hit, False
-		return None, failures == len(sources)
+		return None, bool(sources) and failures == len(sources)
 	finally:
 		if own:
 			client.close()

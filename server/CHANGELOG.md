@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1
+
+- **Choose the barcode catalogs and their order.** The admin page's Unknown barcodes card lists Open Food Facts,
+  Open Products Facts and UPCitemdb, each with its own switch. Drag one by its handle, or focus the handle and use
+  the up and down arrow keys, to change the order they're asked in; the first that knows a barcode wins. An
+  existing server keeps its setting: on means every catalog on in the old order, off means every one off. Basil
+  Web and the Android app need no update.
+
 ## 0.6.0
 
 - **Each user's menu order follows them.** In Basil Web and the Android app, tap and hold a menu item to arrange

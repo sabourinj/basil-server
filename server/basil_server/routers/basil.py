@@ -6,7 +6,7 @@
 	                                                              (feature "gemini"; see services/gemini.py)
 	GET  /api/basil/barcode-lookup/{barcode}                      what Open Food Facts, Open Products Facts or
 	                                                              UPCitemdb know about a barcode
-	                                                              (feature "barcode_lookup"; see services/catalogs.py)
+	                                                              (feature "barcode_lookup": any catalog on; see services/catalogs.py)
 	POST /api/basil/devices/pair                                  {"code", "kind", "name", "hostname", "hardware_id",
 	                                                              "version"}, no key: pair a device ("capture", the
 	                                                              default, or "bulk") with a code from the admin page;
@@ -100,19 +100,23 @@ def device_heartbeat(request: Request, body: dict = Depends(json_body), ctx: Ctx
 
 @router.get('/barcode-lookup/{barcode}')
 def barcode_lookup(barcode: str, request: Request, ctx: Ctx = Depends(get_ctx)):
-	if not catalogs.enabled(ctx.config):
+	on = [p for p in catalogs.providers(ctx.config) if p['on']]
+	if not on:
 		return _error(404, 'Looking up unknown barcodes is off on this server. An admin can turn it on on the '
 			'admin page.')
 	code = barcode.strip()
 	if not catalogs.valid_barcode(code):
 		return _error(400, f'{code} is not a product barcode (6 to 14 digits)')
 	# Tests point this at fake catalogs instead of the network
-	hit, unreachable = catalogs.lookup(code, getattr(request.app.state, 'catalog_http_client', None))
+	hit, unreachable = catalogs.lookup(code, getattr(request.app.state, 'catalog_http_client', None),
+		[p['id'] for p in on])
 	if hit:
 		return hit
 	if unreachable:
 		log.warning('No barcode catalog could be reached')
-		return _error(502, "The server couldn't reach Open Food Facts, Open Products Facts or UPCitemdb.")
+		names = [p['name'] for p in on]
+		return _error(502, "The server couldn't reach " + (' or '.join(names) if len(names) < 3
+			else ', '.join(names[:-1]) + ' or ' + names[-1]) + '.')
 	return _error(404, f'No catalog knows {code}.')
 
 

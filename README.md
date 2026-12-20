@@ -233,7 +233,7 @@ Over HTTP, the routes the admin page uses. They accept an API key, or the sessio
 | `GET` | `/api/admin/db/tables` | The database viewer's tables and views: `name`, `type` (`table` or `view`), `columns` (`name`, `type`, `pk`, `hidden` for the secret ones) and `rows` for tables (`ADMIN` only) |
 | `GET` | `/api/admin/db/tables/{name}?limit=50&offset=0&order=name:asc&search=milk&query[]=amount>2` | One page of a table or view: `columns`, `rows` (arrays, in column order; a blob as `{"blob": size, "hex": "..."}`), `total` matching, `limit`, `offset`. `search` looks in every column; `query[]` takes grocy's filters. Up to 500 rows a page (`ADMIN` only) |
 | `POST` | `/api/admin/db/sql` | `{"sql": "SELECT ..."}` → `columns`, `rows`, `truncated`: one read-only statement (`SELECT`, `WITH`, informational `PRAGMA`s), the first 1,000 rows, 5 seconds at most (`ADMIN` only) |
-| `PUT` | `/api/admin/settings` | `{"public_url": "https://basil.example.org", "gemini_api_key": "...", "barcode_lookup": true, "label_printer_webhook": "http://192.168.1.10:8000/print"}`: the public address QR codes use, the Gemini key Basil's apps share, whether unknown barcodes are looked up, and where labels are printed (`ADMIN` only; any can be left out, and `""` clears the text ones). Kept in `data/basil-settings.json` |
+| `PUT` | `/api/admin/settings` | `{"public_url": "https://basil.example.org", "gemini_api_key": "...", "barcode_providers": [{"id": "openfoodfacts", "on": true}, ...], "label_printer_webhook": "http://192.168.1.10:8000/print"}`: the public address QR codes use, the Gemini key Basil's apps share, which catalogs unknown barcodes are looked up in and in what order (`"barcode_lookup": true` or `false` still turns them all on or off), and where labels are printed (`ADMIN` only; any can be left out, and `""` clears the text ones). Kept in `data/basil-settings.json` |
 | `POST` | `/api/admin/label-printer/test` | Prints a test label through the label printer webhook, with the same errors as the apps get (`ADMIN` only) |
 | `GET` | `/api/admin/gemini` | `configured`, `hint` (the key's last 4 characters, never the key), `source` (`settings` or `environment`) and `allowed_user_ids` (`ADMIN` only) |
 | `PUT` | `/api/admin/users/{id}/ai` | `{"allowed": false}`: whether that user may use the Gemini key. Everyone may until an admin says otherwise (`ADMIN` only) |
@@ -254,14 +254,16 @@ Gemini only then, and a key saved in an app still comes first.
 
 ### Looking up unknown barcodes
 
-`GET /api/basil/barcode-lookup/{barcode}` asks Open Food Facts, then Open Products Facts, then UPCitemdb about a
-barcode (6 to 14 digits) and returns what the first that knows it says: `source`, `name`, `brand`, `categories`,
+`GET /api/basil/barcode-lookup/{barcode}` asks the catalogs an admin turned on (Open Food Facts, Open Products
+Facts and UPCitemdb, in that order unless they changed it) about a barcode (6 to 14 digits) and returns what the
+first that knows it says: `source`, `name`, `brand`, `categories`,
 `notes` (the package size, like `Package: 400 g`) and `image_url`. It's 404 when none knows it and 502 when none
 could be reached. Only the barcode leaves the server. The app that asked then adds the product its own way.
 
-It's on unless an admin turns it off under **Unknown barcodes** on the admin page (`barcode_lookup` in
-`data/basil-settings.json`); `/api/system/info` lists `barcode_lookup` in `server.features` while it's on, and
-Basil's apps add unknown barcodes by hand when it isn't. grocy's own `/api/stock/barcodes/external-lookup` is
+Under **Unknown barcodes** on the admin page, an admin turns each catalog on or off and drags them into the order
+they're asked (`barcode_providers` in `data/basil-settings.json`; before 0.6.1 it was one `barcode_lookup` switch,
+read as every catalog on or every one off). `/api/system/info` lists `barcode_lookup` in `server.features` while
+any catalog is on, and Basil's apps add unknown barcodes by hand when none is. grocy's own `/api/stock/barcodes/external-lookup` is
 separate and unchanged.
 
 ### Printing labels

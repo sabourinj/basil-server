@@ -159,6 +159,22 @@ details.fold > summary:hover h2, details.fold > summary:focus-visible h2 { color
 details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset:-2px; }
 /* A line between parts of a card, like the ones between list items */
 .sep { border-top:1px solid #5D3A50; margin-top:.75rem; padding-top:.75rem; }
+/* The catalogs for unknown barcodes: drag one by its handle (or use the arrow keys on it) to reorder them */
+.providers { list-style:none; margin:.75rem 0 0; padding:0; }
+.providers li { display:flex; align-items:center; gap:.5rem; padding:.35rem 0; border-top:1px solid #5D3A50;
+  background:#422939; }
+.providers li:first-child { border-top:0; }
+.providers .n { flex:none; width:1.25rem; text-align:right; color:#B59AB0; font-size:14px; }
+.providers li.off .n { visibility:hidden; }
+.providers li.off .check { color:#B59AB0; }
+.providers .check { flex:1; }
+.providers .drag-handle { flex:none; display:grid; place-items:center; width:34px; height:40px; margin-left:-6px;
+  border-radius:8px; color:#B59AB0; cursor:grab; touch-action:none; }
+.providers .drag-handle svg { width:22px; height:22px; fill:currentColor; opacity:.7; }
+.providers .drag-handle:focus-visible { outline:2px solid #A5D6A7; }
+.providers li.dragging { position:relative; z-index:2; border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.35); }
+.row-dragging { cursor:grabbing; -webkit-user-select:none; user-select:none; }
+.row-dragging * { cursor:grabbing !important; }
 [hidden] { display:none !important; }
 </style>
 </head>
@@ -304,10 +320,11 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   <div class="group">
   <details class="card fold" id="lookup-card" data-fold="lookup" hidden>
     <summary><h2>Unknown barcodes</h2><span class="sum" id="lookup-sum"></span></summary>
-    <p class="hint" style="margin-top:0">When a Basil app scans a barcode this server doesn't know, it can ask Open Food
-      Facts, Open Products Facts and UPCitemdb for its name, brand and picture, and add the product from that. Turned
-      off, unknown barcodes are added by hand. The server asks; the barcode is all it sends.</p>
-    <label class="check" style="margin-top:.75rem"><input type="checkbox" id="lookup-on"> Look up unknown barcodes</label>
+    <p class="hint" style="margin-top:0">When a Basil app scans a barcode this server doesn't know, the server can ask
+      these catalogs for its name, brand and picture, top to bottom, and the app adds the product from the first that
+      knows it. Drag a catalog by its handle, or use the arrow keys on the handle, to change the order. With every
+      catalog off, unknown barcodes are added by hand. The server asks; the barcode is all it sends.</p>
+    <ol class="providers" id="lookup-providers"></ol>
   </details>
   </div>
 
@@ -547,7 +564,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     $('db-card').hidden = !me.is_admin;
     $('ai-card').hidden = !me.is_admin;
     $('lookup-card').hidden = !me.is_admin;
-    showLookup(me.barcode_lookup);
+    showLookup(me.barcode_providers);
     $('printer-card').hidden = !me.is_admin;
     showPrinter(me.label_printer);
     $('mqtt-card').hidden = !me.is_admin;
@@ -738,21 +755,108 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   // ------------------------------------------------------------ unknown barcodes
 
-  function showLookup(on) {
-    $('lookup-on').checked = !!on;
-    summarize('lookup', on ? 'Looked up' : 'Added by hand');
+  // [{id, name, on}] in the order the server asks them
+  var providers = [];
+  var GRIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18c0 1.1-.9 2-2 2s-2-.9-2-2 .9-2 2-2 2 .9 2 2zm-2-8c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0-6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm6 4c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>';
+
+  function showLookup(list) {
+    providers = (list || []).map(function (p) { return { id: p.id, name: p.name, on: !!p.on }; });
+    var ol = $('lookup-providers'), n = 0;
+    ol.replaceChildren.apply(ol, providers.map(function (p) {
+      var box = h('input', { type: 'checkbox' });
+      box.checked = p.on;
+      box.addEventListener('change', action(function () {
+        return saveProviders(providers.map(function (x) { return x.id === p.id ? { id: x.id, on: box.checked } : x; }));
+      }));
+      var handle = h('span', { class: 'drag-handle', tabindex: '0', role: 'button', title: 'Drag to reorder',
+        'aria-label': 'Move ' + p.name + ': drag, or use the up and down arrow keys' });
+      handle.innerHTML = GRIP;
+      return h('li', { 'data-id': p.id, class: p.on ? '' : 'off' },
+        h('span', { class: 'n', text: p.on ? String(++n) : '' }),
+        h('label', { class: 'check' }, box, ' ' + p.name), handle);
+    }));
+    var on = providers.filter(function (p) { return p.on; });
+    summarize('lookup', on.length ? on.map(function (p) { return p.name; }).join(', ') : 'Added by hand');
   }
 
-  $('lookup-on').addEventListener('change', action(async function () {
-    var on = $('lookup-on').checked;
+  // Saves the order and switches, then shows what the server kept; shows the old ones again if it fails
+  async function saveProviders(list) {
+    var before = providers;
     try {
-      await api('PUT', 'admin/settings', { barcode_lookup: on });
-      showLookup(on);
+      await api('PUT', 'admin/settings', { barcode_providers: list.map(function (p) { return { id: p.id, on: p.on }; }) });
+      var byId = {};
+      before.forEach(function (p) { byId[p.id] = p.name; });
+      showLookup(list.map(function (p) { return { id: p.id, name: byId[p.id], on: p.on }; }));
     } catch (e) {
-      showLookup(!on);
+      showLookup(before);
       throw e;
     }
-  }));
+  }
+
+  function providerOrder() {
+    var byId = {};
+    providers.forEach(function (p) { byId[p.id] = p; });
+    return Array.prototype.map.call($('lookup-providers').children, function (li) { return byId[li.dataset.id]; });
+  }
+
+  // Dragging a catalog by its handle. The row follows the finger or mouse; the others make room as it
+  // passes their middle; letting go saves the new order.
+  $('lookup-providers').addEventListener('pointerdown', function (ev) {
+    var handle = ev.target.closest('.drag-handle');
+    if (!handle || ev.button > 0) return;
+    ev.preventDefault();
+    var list = $('lookup-providers'), row = handle.closest('li');
+    var before = providerOrder().map(function (p) { return p.id; }).join(',');
+    var lastY = ev.clientY, shift = 0;
+    row.classList.add('dragging');
+    document.body.classList.add('row-dragging');
+    handle.setPointerCapture(ev.pointerId);
+    function move(m) {
+      shift += m.clientY - lastY;
+      lastY = m.clientY;
+      // Past a neighbour's middle, swap with it (and the next one too, on a fast move)
+      for (;;) {
+        var prev = row.previousElementSibling, next = row.nextElementSibling;
+        if (shift < 0 && prev && shift < -prev.offsetHeight / 2) {
+          shift += prev.offsetHeight;
+          list.insertBefore(row, prev);
+        } else if (shift > 0 && next && shift > next.offsetHeight / 2) {
+          shift -= next.offsetHeight;
+          list.insertBefore(next, row);
+        } else break;
+      }
+      row.style.transform = 'translateY(' + shift + 'px)';
+    }
+    var ends = ['pointerup', 'pointercancel', 'lostpointercapture'];
+    function end() {
+      handle.removeEventListener('pointermove', move);
+      ends.forEach(function (e) { handle.removeEventListener(e, end); });
+      row.classList.remove('dragging');
+      row.style.transform = '';
+      document.body.classList.remove('row-dragging');
+      var order = providerOrder();
+      if (order.map(function (p) { return p.id; }).join(',') !== before)
+        action(function () { return saveProviders(order); })();
+    }
+    handle.addEventListener('pointermove', move);
+    ends.forEach(function (e) { handle.addEventListener(e, end); });
+  });
+
+  // The up and down arrow keys move a catalog whose handle has focus
+  $('lookup-providers').addEventListener('keydown', function (ev) {
+    var handle = ev.target.closest('.drag-handle');
+    if (!handle || (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown')) return;
+    ev.preventDefault();
+    var list = providers.slice(), id = handle.closest('li').dataset.id;
+    var i = list.findIndex(function (p) { return p.id === id; }), j = i + (ev.key === 'ArrowUp' ? -1 : 1);
+    if (j < 0 || j >= list.length) return;
+    var t = list[i]; list[i] = list[j]; list[j] = t;
+    action(async function () {
+      await saveProviders(list);
+      var moved = $('lookup-providers').querySelector('[data-id="' + id + '"] .drag-handle');
+      if (moved) moved.focus();
+    })();
+  });
 
   // ------------------------------------------------------------ label printer
 
