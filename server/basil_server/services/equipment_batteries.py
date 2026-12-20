@@ -16,6 +16,9 @@ files, do what equipment did, and chores do what battery reminders did.
 * grocy's custom fields on equipment and batteries move to the new entity, values and all, after the fields
   above (a field whose name is taken gets "_grocy" added).
 * No rows, no entity. A custom entity or chore whose name is taken gets a number added.
+* Once item labels exist (migration 9015, so on Import from Grocy, not in 9014 itself): each battery keeps
+  its grocy label's code, grcy:b:<battery id>, as its item code, so old stickers still scan, and the Name
+  field prints on labels.
 
 Module access: none is stored, so everyone starts at the default, as with any new custom entity.
 """
@@ -93,6 +96,7 @@ def convert(db, storage: Path | None, equipment: list[dict], batteries: list[dic
 	Returns {'entities': ..., 'objects': ..., 'chores': ..., 'missing_manuals': [names]}.
 	"""
 	out = {'entities': 0, 'objects': 0, 'chores': 0, 'missing_manuals': []}
+	labelled = db.one("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'basil_item_codes'") is not None
 	charges: dict[str, list[str]] = {}
 	for c in cycles:
 		if not int(c.get('undone') or 0) and c.get('tracked_time'):
@@ -116,6 +120,7 @@ def convert(db, storage: Path | None, equipment: list[dict], batteries: list[dic
 				'entity': entity, 'name': name, 'caption': caption, 'type': type_, 'sort_number': i,
 				'show_as_column_in_tables': 1 if name in ('name', 'used_in', 'last_charged') else 0,
 				'input_required': 1 if name == 'name' else 0,
+				**({'on_label': 1 if name == 'name' else 0} if labelled else {}),
 			})
 			taken.add(name.lower())
 		moved = {}  # grocy's field name -> its name on the entity
@@ -155,6 +160,8 @@ def convert(db, storage: Path | None, equipment: list[dict], batteries: list[dic
 				done = sorted(charges.get(str(r['id']), []))
 				interval = int(r.get('charge_interval_days') or 0)
 				last = done[-1] if done else None
+				if labelled:
+					db.insert('basil_item_codes', {'code': f"grcy:b:{r['id']}", 'userobject_id': object_id})
 				put(object_id, 'used_in', r.get('used_in'))
 				put(object_id, 'charge_interval_days', interval or None)
 				put(object_id, 'last_charged', last[:10] if last else None)

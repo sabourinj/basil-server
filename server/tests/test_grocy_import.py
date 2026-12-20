@@ -257,6 +257,10 @@ def test_import_from_grocy(grocy, client, config):
 	assert api.get(f'/userfields/userentity-pets/{tom}')['species'] == 'Cat'
 	# grocy has no scan or lookup settings: imported fields start without them (migration 9012)
 	assert all(f['scan_barcode'] == 0 and f['lookup'] is None for f in api.get('/objects/userfields'))
+	# ...nor item labels: no code prefix, nothing on the label, no item codes (migration 9015)
+	assert all(e['code_prefix'] is None and e['code_next'] == 1 for e in api.get('/objects/userentities'))
+	assert all(f['on_label'] == 0 for f in api.get('/objects/userfields'))
+	assert all(o['basil_code'] is None for o in api.get('/objects/userobjects'))
 	assert not api.get(f'/userfields/userentity-pets/{tom}').get('photo')
 	# ...and they can still be edited
 	api.put(f'/userfields/userentity-pets/{tom}', {'species': 'Tabby cat'})
@@ -395,6 +399,11 @@ def test_import_converts_equipment_and_batteries(grocy, client, config):
 	assert not any(entity in ('equipment', 'batteries') for entity, _ in fields)
 
 	items = {o['userfields']['name']: o for o in api.get('/objects/userobjects') if 'name' in o['userfields']}
+	# Batteries keep their grocy label's code, so old stickers still scan; equipment had no labels
+	assert items['AA pack']['basil_code'] == 'grcy:b:3' and items['Spare 9V']['basil_code'] == 'grcy:b:4'
+	assert items['Drill']['basil_code'] is None
+	assert api.get('/basil/items/by-code/grcy:b:3')['object']['userfields']['name'] == 'AA pack'
+	assert fields[('userentity-batteries', 'name')]['on_label'] == 1
 	drill = items['Drill']['userfields']
 	assert drill['description'] == 'Cordless, 18 V' and drill['serial'] == 'D-42'
 	assert drill['description_grocy'] == 'Garage shelf'

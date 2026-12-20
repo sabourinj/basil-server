@@ -10,7 +10,7 @@ from ..db import quote_ident
 from ..deps import get_ctx, json_body
 from ..errors import GrocyError, NotFound
 from ..query import filtered, query_list
-from ..services import field_lookup, module_access, userfields
+from ..services import field_lookup, item_codes, module_access, userfields
 from ..services.stock import StockService
 
 router = APIRouter()
@@ -92,15 +92,25 @@ def _visible_userobjects(ctx: Ctx, rows: list[dict]) -> list[dict]:
 	return [r for r in rows if ok(r.get('userentity_id'))]
 
 
+def _flag(v):
+	return 1 if v in (1, True, '1', 'true') else 0 if v in (0, False, None, '', '0', 'false') else v
+
+
 def _clean_userfield(entity: str, body: dict):
-	"""A custom field's Basil settings (migration 9012), checked: lookup is saved as its JSON text."""
+	"""Basil's settings on custom fields (migrations 9012 and 9015) and custom entities (9015), checked:
+	lookup is saved as its JSON text, a code prefix in capitals without its dash."""
+	if entity == 'userentities':
+		if 'code_prefix' in body:
+			body['code_prefix'] = item_codes.clean_prefix(body['code_prefix'])
+		if 'code_next' in body:
+			body['code_next'] = item_codes.clean_next(body['code_next'])
 	if entity != 'userfields':
 		return
 	if 'lookup' in body:
 		body['lookup'] = field_lookup.clean_setting(body['lookup'])
-	if 'scan_barcode' in body:
-		v = body['scan_barcode']
-		body['scan_barcode'] = 1 if v in (1, True, '1', 'true') else 0 if v in (0, False, None, '', '0', 'false') else v
+	for key in ('scan_barcode', 'on_label'):
+		if key in body:
+			body[key] = _flag(body[key])
 
 
 def _userfield_ref(entity: str) -> str:
@@ -127,6 +137,10 @@ def get_objects(entity: str, request: Request, ctx: Ctx = Depends(get_ctx)):
 		# A custom entity's values live under userentity-<name>; send them along so a client gets a whole
 		# custom entity in one request instead of one /userfields request per row.
 		userfields.attach_to_userobjects(ctx.db, rows)
+		# ...and each item's label code (migration 9015)
+		have = item_codes.codes(ctx.db)
+		for row in rows:
+			row['basil_code'] = have.get(row.get('id'))
 		return rows
 
 	fields = userfields.get_fields(ctx.db, entity)
@@ -152,6 +166,7 @@ def get_object(entity: str, object_id: str, ctx: Ctx = Depends(get_ctx)):
 	if entity == 'userobjects':
 		ctx.require_module(module_access.entity_module(row.get('userentity_id')), 'view')
 		userfields.attach_to_userobjects(ctx.db, [row])
+		row['basil_code'] = item_codes.code_of(ctx.db, row['id'])
 		return row
 	values = userfields.get_values(ctx.db, entity, row.get(_userfield_ref(entity)))
 	row['userfields'] = values or None
@@ -169,6 +184,9 @@ def add_object(entity: str, body: dict = Depends(json_body), ctx: Ctx = Depends(
 	with ctx.db.transaction():
 		new_id = ctx.db.insert(entity, body)
 		_auto_add_missing(ctx, entity)
+		if entity == 'userobjects':
+			# An entity with a code prefix numbers its new items
+			item_codes.assign_if_numbered(ctx.db, new_id)
 		if entity == 'userentities':
 			# Only admins see a new custom entity until an admin gives others access
 			others = [u['id'] for u in ctx.db.query('SELECT id FROM users') if not ctx.users.is_admin(u['id'])]

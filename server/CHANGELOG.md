@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- **Item labels for custom lists, library style.** Each item can carry a code of its own, so two copies of the same book can be told apart. Give a list a code prefix such as BK and its new items are numbered BK-0001, BK-0002 and so on. Any item can take a pre-printed sticker's code instead.
+- Tick "Print on label" on a list's fields to choose what its labels show: the first ticked field is the label's name, the rest print as smaller lines under it. Labels print through the label printer webhook, with the item's code as a 2D code and as readable text (the Brother QL labels add-on prints that text from its next version).
+- Scanning an item's label finds it, whichever list it's in. Apps get each item's code with the list, and new API under /api/basil/items.
+- Import from Grocy: grocy has no item codes, so imported lists and fields start without them. Batteries turned into items keep their grocy label's code (grcy:b:...), so old battery stickers still scan.
+
 ## 0.6.10
 
 - A new custom entity is admin-only to start with: everyone else gets None on it until an admin gives them access on the admin page. Entities that already exist keep the access they have.

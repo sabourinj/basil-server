@@ -12,6 +12,15 @@
 	                                                              custom field can look its code up in (feature "field_lookup")
 	GET  /api/basil/lookup/{source}/{code}                        {"source", "code", "found_in", "values": {attribute: text}}
 	                                                              (see services/field_lookup.py)
+	GET  /api/basil/items/by-code/{code}                          {"entity": {"id", "name", "caption"}, "object": the item,
+	                                                              with "userfields" and "basil_code"}: the custom entity
+	                                                              item whose label holds this code (feature "item_labels")
+	PUT  /api/basil/items/{object_id}/code                        {"code": "..."} gives an item that code (a pre-printed
+	                                                              sticker's); {} or {"code": ""} its entity's next number;
+	                                                              {"code": null} takes its code away. -> {"code"}
+	GET  /api/basil/items/{object_id}/printlabel                  prints the item's label (numbering it first if it
+	                                                              has no code), like grocy's printlabel routes; returns
+	                                                              what was sent (see services/item_codes.py)
 	POST /api/basil/devices/pair                                  {"code", "kind", "name", "hostname", "hardware_id",
 	                                                              "version"}, no key: pair a device ("capture", the
 	                                                              default, or "bulk") with a code from the admin page;
@@ -60,7 +69,7 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import apikeys, catalogs, devices, field_lookup, gemini, module_access, preferences
+from ..services import apikeys, catalogs, devices, field_lookup, gemini, item_codes, labels, module_access, preferences, userfields
 
 log = logging.getLogger('basil_server')
 
@@ -148,6 +157,59 @@ def lookup_code(source: str, code: str, request: Request, ctx: Ctx = Depends(get
 		if ex.status == 502:
 			log.warning('Field lookup: %s', ex)
 		return _error(ex.status, str(ex))
+
+
+def _item(ctx: Ctx, object_id, level: str) -> dict:
+	row = ctx.db.get('userobjects', object_id)
+	if row is None:
+		raise GrocyError('Item not found', 404)
+	ctx.require_module(module_access.entity_module(row['userentity_id']), level)
+	return row
+
+
+@router.get('/items/by-code/{code:path}')
+def item_by_code(code: str, ctx: Ctx = Depends(get_ctx)):
+	object_id = item_codes.find(ctx.db, code)
+	if object_id is None:
+		raise GrocyError(f'No item has the code {code}', 404)
+	row = _item(ctx, object_id, 'view')
+	userfields.attach_to_userobjects(ctx.db, [row])
+	row['basil_code'] = item_codes.code_of(ctx.db, object_id)
+	entity = ctx.db.get('userentities', row['userentity_id'])
+	return {'entity': {k: entity.get(k) for k in ('id', 'name', 'caption')}, 'object': row}
+
+
+@router.put('/items/{object_id}/code')
+def set_item_code(object_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	_item(ctx, object_id, 'edit')
+	with ctx.db.transaction():
+		if 'code' in body and body['code'] is None:
+			item_codes.remove(ctx.db, object_id)
+			return {'code': None}
+		code = str(body.get('code') or '').strip()
+		if code:
+			return {'code': item_codes.set_code(ctx.db, object_id, code)}
+		return {'code': item_codes.assign_next(ctx.db, object_id)}
+
+
+@router.get('/items/{object_id}/printlabel')
+def print_item_label(object_id: int, ctx: Ctx = Depends(get_ctx)):
+	code = item_codes.code_of(ctx.db, object_id)
+	row = _item(ctx, object_id, 'view' if code else 'edit')
+	if not code:
+		with ctx.db.transaction():
+			code = item_codes.assign_next(ctx.db, object_id)
+	name, lines = item_codes.label(ctx.db, object_id)
+	entity = ctx.db.get('userentities', row['userentity_id'])
+	data = labels.label_data(ctx.config, {
+		'product': name,
+		'grocycode': code,
+		'code_text': code,
+		'lines': lines,
+		'entity': entity.get('caption') or entity['name'],
+	})
+	labels.print_now(ctx.config, data)
+	return data
 
 
 @router.api_route('/gemini/{path:path}', methods=['GET', 'POST'])
