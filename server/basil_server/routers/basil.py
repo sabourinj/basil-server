@@ -7,6 +7,11 @@
 	GET  /api/basil/barcode-lookup/{barcode}                      what Open Food Facts, Open Products Facts or
 	                                                              UPCitemdb know about a barcode
 	                                                              (feature "barcode_lookup": any catalog on; see services/catalogs.py)
+	GET  /api/basil/lookup                                        {"sources": [{"id", "name", "code", "hint", "attributes":
+	                                                              [{"id", "name", "type"}]}]}: the public databases a
+	                                                              custom field can look its code up in (feature "field_lookup")
+	GET  /api/basil/lookup/{source}/{code}                        {"source", "code", "found_in", "values": {attribute: text}}
+	                                                              (see services/field_lookup.py)
 	POST /api/basil/devices/pair                                  {"code", "kind", "name", "hostname", "hardware_id",
 	                                                              "version"}, no key: pair a device ("capture", the
 	                                                              default, or "bulk") with a code from the admin page;
@@ -51,7 +56,7 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import apikeys, catalogs, devices, gemini, module_access, preferences
+from ..services import apikeys, catalogs, devices, field_lookup, gemini, module_access, preferences
 
 log = logging.getLogger('basil_server')
 
@@ -123,6 +128,22 @@ def barcode_lookup(barcode: str, request: Request, ctx: Ctx = Depends(get_ctx)):
 		return _error(502, "The server couldn't reach " + (' or '.join(names) if len(names) < 3
 			else ', '.join(names[:-1]) + ' or ' + names[-1]) + '.')
 	return _error(404, f'No catalog knows {code}.')
+
+
+@router.get('/lookup')
+def lookup_sources(ctx: Ctx = Depends(get_ctx)):
+	return {'sources': field_lookup.sources(ctx.config)}
+
+
+@router.get('/lookup/{source}/{code:path}')
+def lookup_code(source: str, code: str, request: Request, ctx: Ctx = Depends(get_ctx)):
+	try:
+		# Tests point this at fake databases instead of the network
+		return field_lookup.lookup(source, code, ctx.config, getattr(request.app.state, 'catalog_http_client', None))
+	except field_lookup.LookupError_ as ex:
+		if ex.status == 502:
+			log.warning('Field lookup: %s', ex)
+		return _error(ex.status, str(ex))
 
 
 @router.api_route('/gemini/{path:path}', methods=['GET', 'POST'])

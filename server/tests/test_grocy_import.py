@@ -217,6 +217,8 @@ def test_import_from_grocy(grocy, client, config):
 	assert rex_values['species'] == 'Dog'
 	assert client.get('/api/files/userfiles/' + rex_values['photo'], headers={'GROCY-API-KEY': own_key}).content == PNG
 	assert api.get(f'/userfields/userentity-pets/{tom}')['species'] == 'Cat'
+	# grocy has no scan or lookup settings: imported fields start without them (migration 9012)
+	assert all(f['scan_barcode'] == 0 and f['lookup'] is None for f in api.get('/objects/userfields'))
 	assert not api.get(f'/userfields/userentity-pets/{tom}').get('photo')
 	# ...and they can still be edited
 	api.put(f'/userfields/userentity-pets/{tom}', {'species': 'Tabby cat'})

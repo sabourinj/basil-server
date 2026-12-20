@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.6
+
+- A custom field can offer a barcode scan, and can look its code up in a public database to fill in the entry's other fields: books by ISBN (Open Library, then Google Books), music by barcode (MusicBrainz, with covers), vehicles by VIN (NHTSA), products by UPC or EAN (the Unknown barcodes catalogs) and papers by DOI (Crossref). Only the code is sent. Basil Web and the Android app add the settings and the scan button next.
+- Fields imported from Grocy start with neither setting.
+
 ## 0.6.5
 
 - On a wide screen the admin page uses two columns: status, users and your account on the left; devices, data and barcode catalogs on the right.

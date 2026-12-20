@@ -10,7 +10,7 @@ from ..db import quote_ident
 from ..deps import get_ctx, json_body
 from ..errors import GrocyError, NotFound
 from ..query import filtered, query_list
-from ..services import module_access, userfields
+from ..services import field_lookup, module_access, userfields
 from ..services.stock import StockService
 
 router = APIRouter()
@@ -92,6 +92,17 @@ def _visible_userobjects(ctx: Ctx, rows: list[dict]) -> list[dict]:
 	return [r for r in rows if ok(r.get('userentity_id'))]
 
 
+def _clean_userfield(entity: str, body: dict):
+	"""A custom field's Basil settings (migration 9012), checked: lookup is saved as its JSON text."""
+	if entity != 'userfields':
+		return
+	if 'lookup' in body:
+		body['lookup'] = field_lookup.clean_setting(body['lookup'])
+	if 'scan_barcode' in body:
+		v = body['scan_barcode']
+		body['scan_barcode'] = 1 if v in (1, True, '1', 'true') else 0 if v in (0, False, None, '', '0', 'false') else v
+
+
 def _userfield_ref(entity: str) -> str:
 	return 'stock_id' if entity == 'stock' else 'id'
 
@@ -154,6 +165,7 @@ def add_object(entity: str, body: dict = Depends(json_body), ctx: Ctx = Depends(
 		raise GrocyError('Entity does not exist or is not exposed')
 	if entity in spec.edit_requires_admin():
 		ctx.require('ADMIN')
+	_clean_userfield(entity, body)
 	with ctx.db.transaction():
 		new_id = ctx.db.insert(entity, body)
 		_auto_add_missing(ctx, entity)
@@ -170,6 +182,7 @@ def edit_object(entity: str, object_id: str, body: dict = Depends(json_body), ct
 		raise GrocyError('Entity does not exist or is not exposed')
 	if entity in spec.edit_requires_admin():
 		ctx.require('ADMIN')
+	_clean_userfield(entity, body)
 	with ctx.db.transaction():
 		if ctx.db.get(entity, object_id) is None:
 			raise GrocyError('Object not found')
