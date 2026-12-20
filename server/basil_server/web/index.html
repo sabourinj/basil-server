@@ -85,6 +85,9 @@ code { font-size:.9em; }
 button.link { background:none; color:#fff; padding:0; font-weight:600; text-decoration:underline; font-size:14px; }
 .tag { font-size:12px; background:#5D3A50; border-radius:999px; padding:.05rem .5rem;
        margin-left:.35rem; vertical-align:middle; color:#D3D3D3; }
+/* Users card: AI is on for this user */
+.ai-mark { display:inline-flex; margin-left:.4rem; vertical-align:middle; color:#A5D6A7; }
+.ai-mark svg { width:1rem; height:1rem; fill:currentColor; }
 /* Import from Grocy */
 .bar { height:6px; background:#5D3A50; border-radius:999px; overflow:hidden; margin:.5rem 0; }
 .bar span { display:block; height:100%; width:0; background:#A5D6A7; transition:width .3s; }
@@ -1038,17 +1041,6 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
         flash(u.username + ' deleted.');
         await Promise.all([loadUsers(), loadKeys()]);
       }));
-      var ai = h('input', { type: 'checkbox' });
-      ai.checked = gemini.allowed_user_ids.indexOf(u.id) >= 0;
-      ai.addEventListener('change', action(async function () {
-        try {
-          await api('PUT', 'admin/users/' + u.id + '/ai', { allowed: ai.checked });
-        } catch (err) { ai.checked = !ai.checked; throw err; }
-        gemini.allowed_user_ids = ai.checked ? gemini.allowed_user_ids.concat([u.id])
-          : gemini.allowed_user_ids.filter(function (id) { return id !== u.id; });
-        flash(u.username + (ai.checked ? ' may use' : ' may no longer use') + ' the Gemini key.');
-      }));
-      var aiRow = gemini.configured ? h('label', { class: 'meta check' }, ai, 'May use the Gemini key') : null;
       var tags = h('span', {});
       var accessBtn = h('button', { class: 'small secondary', text: 'Access' });
       var access = h('div', { hidden: '' });
@@ -1058,7 +1050,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
         summary,
         self ? h('div', { class: 'row' }, accessBtn, h('span', { class: 'meta', text: 'Change your own password under Account.' }))
           : h('div', { class: 'row' }, accessBtn, reset, del),
-        aiRow, pwForm, access);
+        pwForm, access);
       accessBtn.addEventListener('click', function () {
         access.hidden = !access.hidden;
         accessBtn.textContent = access.hidden ? 'Access' : 'Done';
@@ -1078,6 +1070,20 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   var LEVELS = [['none', 'None'], ['view', 'View'], ['edit', 'Edit'], ['manage', 'Manage']];
   var LEVEL_NAMES = { none: 'None', view: 'View', edit: 'Edit', manage: 'Manage' };
 
+  // Material's auto_awesome: the same sparkles Basil Web and the Android app use for AI
+  var SPARKLES = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 ' +
+    '2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 ' +
+    '19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></svg>';
+
+  function aiAllowed(u) { return gemini.allowed_user_ids.indexOf(u.id) >= 0; }
+
+  function aiMark(u) {
+    if (!aiAllowed(u)) return '';
+    var mark = h('span', { class: 'ai-mark', title: 'AI on', 'aria-label': 'AI on' });
+    mark.innerHTML = SPARKLES;
+    return mark;
+  }
+
   function accessSummary(a) {
     var scan = a.scan_only ? ' Scan only.' : '';
     if (a.is_admin) return 'Admin: can use and set up everything.' + scan;
@@ -1090,7 +1096,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   async function loadAccess(u, self, tags, summary, box) {
     var a = await api('GET', 'admin/users/' + u.id + '/modules');
     var draw = function () {
-      tags.replaceChildren(a.is_admin ? h('span', { class: 'tag', text: 'admin' }) : '');
+      tags.replaceChildren(a.is_admin ? h('span', { class: 'tag', text: 'admin' }) : '', aiMark(u));
       summary.textContent = accessSummary(a);
       var admin = h('input', { type: 'checkbox' });
       admin.checked = a.is_admin;
@@ -1115,6 +1121,20 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
         self ? 'Admin (you can\u2019t take this away from yourself)' : 'Admin: can use and set up everything, and manage this server'),
         h('label', { class: 'meta check' }, scanOnly,
           'Scan only: Basil Web and the Android app show Scan and nothing else, and it can\u2019t be switched off on the device')];
+      // AI in the apps: the server's Gemini key, or the user's own. Off, neither works for them.
+      var ai = h('input', { type: 'checkbox' });
+      ai.checked = aiAllowed(u);
+      ai.addEventListener('change', action(async function () {
+        try {
+          await api('PUT', 'admin/users/' + u.id + '/ai', { allowed: ai.checked });
+        } catch (err) { ai.checked = !ai.checked; throw err; }
+        gemini.allowed_user_ids = ai.checked ? gemini.allowed_user_ids.concat([u.id])
+          : gemini.allowed_user_ids.filter(function (id) { return id !== u.id; });
+        tags.replaceChildren(a.is_admin ? h('span', { class: 'tag', text: 'admin' }) : '', aiMark(u));
+      }));
+      rows.push(h('label', { class: 'meta check' }, ai,
+        gemini.configured ? 'AI: may use this server\u2019s Gemini key, or a key of their own in the apps'
+          : 'AI: may use a Gemini key of their own in the apps'));
       if (!a.is_admin) {
         var grid = h('div', { class: 'access' }, h('div', { class: 'head', text: 'Modules' }));
         var entitiesHead = false;

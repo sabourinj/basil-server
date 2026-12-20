@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2
+
+- **AI moved under Access.** Each user's AI switch is now in their **Access** panel on the Users card, next to
+  Admin and Scan only, and it shows even when the server has no Gemini key of its own. Users with AI on have a
+  sparkles mark beside their name.
+
 ## 0.4.1
 
 - **Scan only, per user.** The Users card's **Access** has a Scan only switch: Basil Web and the Android app
