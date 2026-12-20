@@ -479,7 +479,7 @@ def grocy_import_status(ctx: Ctx = Depends(get_ctx)):
 # The tables counted on the admin page, in the order it shows them
 METRIC_TABLES = (
 	'products', 'product_barcodes', 'stock', 'stock_log', 'locations', 'shopping_list', 'recipes', 'meal_plan',
-	'tasks', 'chores', 'chores_log', 'batteries', 'equipment', 'userfields', 'userfield_values', 'userentities',
+	'tasks', 'chores', 'chores_log', 'userfields', 'userfield_values', 'userentities',
 	'userobjects', 'users', 'api_keys',
 )
 

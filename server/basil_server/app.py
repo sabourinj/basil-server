@@ -23,8 +23,6 @@ log = logging.getLogger('basil_server')
 # client can tell "not implemented" from "wrong URL".
 NOT_IMPLEMENTED = [
 	('POST', '/chores/{p1}/merge/{p2}'),
-	('GET', '/batteries'), ('GET', '/batteries/{p1}'), ('POST', '/batteries/{p1}/charge'),
-	('POST', '/batteries/charge-cycles/{p1}/undo'), ('GET', '/batteries/{p1}/printlabel'),
 	('GET', '/calendar/ical'), ('GET', '/calendar/ical/sharing-link'),
 	('GET', '/print/shoppinglist/thermal'),
 ]

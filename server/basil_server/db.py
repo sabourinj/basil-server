@@ -208,10 +208,15 @@ def _php_migration(db: Database, number: int, config):
 		# Basil's own, in Python because each user's module levels come from their grocy permissions
 		from .services import module_access
 		module_access.migrate_9006(db)
+	elif number == 9014:
+		# Basil's own: grocy's equipment and batteries become custom entities and chores, and their
+		# manuals move to the custom field files (services/equipment_batteries.py)
+		from .services import equipment_batteries
+		return equipment_batteries.migrate_9014(db, getattr(config, 'storage_path', None))
 
 
-# grocy's PHP migrations, ported, and Basil's own that need Python (9006)
-PHP_MIGRATIONS = {27, 31, 63, 144, 162, 240, 242, 8888, 9006}
+# grocy's PHP migrations, ported, and Basil's own that need Python (9006, 9014)
+PHP_MIGRATIONS = {27, 31, 63, 144, 162, 240, 242, 8888, 9006, 9014}
 DOALWAYS_MIGRATION_ID = 8888
 
 
@@ -246,9 +251,11 @@ def migrate(config) -> int:
 					raise
 			else:
 				with db.transaction():
-					_php_migration(db, number, config)
+					after = _php_migration(db, number, config)
 					if not always:
 						db.execute('INSERT INTO migrations (migration) VALUES (?)', [number])
+				if after:
+					after()  # Once it's committed: e.g. removing files it copied
 			if not always:
 				done.add(number)
 				applied += 1

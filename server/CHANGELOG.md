@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.8
+
+- **Equipment and batteries are custom lists now.** Basil drops grocy's equipment and batteries. Anything already there moves on update: equipment becomes the custom entity Equipment (name, description, and the manual as a file field), and batteries become Batteries (name, description, used in, charge interval, last charged, and how many times it was charged). Their custom fields move with them.
+- A battery with a charge interval also gets a chore, "Charge <name>", due that many days after its last charge.
+- Import from Grocy converts grocy's equipment and batteries the same way, manuals included. Its check says beforehand how many there are and what they'll become.
+- Equipment and Batteries are gone from each user's access and the admin page's database list. Basil Server tells apps that know grocy that it has neither, so they hide them.
+
 ## 0.6.7
 
 - How each person likes their lists shown now follows them to every Basil app: Stock's sort, Chores by when or by person, Chores' My turn filter, and each custom list's list, grid or tiles view. Basil Web and the Android app use it next; until then each device keeps its own.

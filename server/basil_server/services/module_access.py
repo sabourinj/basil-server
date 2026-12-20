@@ -4,7 +4,7 @@ per-entity rights.
 
 * None hides the module: the server refuses its reads and writes, and the apps leave it out.
 * View reads it. Edit uses it day to day: consumes, ticks, executes, adds an item to a custom entity.
-* Manage sets it up as well: products and locations, the shopping lists themselves, chore and battery
+* Manage sets it up as well: products and locations, the shopping lists themselves, chore
   definitions, meal plan sections, a custom entity's fields.
 
 No row means DEFAULT. Admins (grocy's ADMIN permission) can do everything and have no rows.
@@ -28,8 +28,6 @@ MODULES = (
 	('meal_plan', 'Meal plan', 'FEATURE_FLAG_RECIPES'),
 	('chores', 'Chores', 'FEATURE_FLAG_CHORES'),
 	('tasks', 'Tasks', 'FEATURE_FLAG_TASKS'),
-	('batteries', 'Batteries', 'FEATURE_FLAG_BATTERIES'),
-	('equipment', 'Equipment', 'FEATURE_FLAG_EQUIPMENT'),
 	('calendar', 'Calendar', 'FEATURE_FLAG_CALENDAR'),
 )
 MODULE_NAMES = {m[0]: m[1] for m in MODULES}
@@ -51,13 +49,9 @@ ACTIONS = {
 	'CHORES': ('chores', 'edit'),
 	'CHORE_TRACK_EXECUTION': ('chores', 'edit'),
 	'CHORE_UNDO_EXECUTION': ('chores', 'edit'),
-	'BATTERIES': ('batteries', 'edit'),
-	'BATTERIES_TRACK_CHARGE_CYCLE': ('batteries', 'edit'),
-	'BATTERIES_UNDO_CHARGE_CYCLE': ('batteries', 'edit'),
 	'TASKS': ('tasks', 'edit'),
 	'TASKS_UNDO_EXECUTION': ('tasks', 'edit'),
 	'TASKS_MARK_COMPLETED': ('tasks', 'edit'),
-	'EQUIPMENT': ('equipment', 'edit'),
 	'CALENDAR': ('calendar', 'edit'),
 }
 
@@ -91,9 +85,6 @@ ENTITIES = {
 	'chores_log': ('chores', 'view', None, None),
 	'tasks': ('tasks', 'view', 'edit', 'edit'),
 	'task_categories': ('tasks', 'view', 'manage', 'manage'),
-	'batteries': ('batteries', 'view', 'manage', 'manage'),
-	'battery_charge_cycles': ('batteries', 'view', None, None),
-	'equipment': ('equipment', 'view', 'edit', 'manage'),
 }
 # The meal plan lists recipes by name, so Recipes can be read where the meal plan can
 ALSO_READABLE_FROM = {'recipes': ('meal_plan',), 'recipes_pos': ('meal_plan',), 'recipes_pos_resolved': ('meal_plan',),
@@ -107,8 +98,6 @@ READ_PATHS = (
 	('/chores', 'chores'),
 	('/recipes', 'recipes'),
 	('/tasks', 'tasks'),
-	('/batteries', 'batteries'),
-	('/equipment', 'equipment'),
 	('/calendar', 'calendar'),
 )
 
@@ -163,7 +152,7 @@ def set_levels(db, user_id: int, changes: dict[str, str]):
 # Each module's root permission in grocy's tree; having it, or any permission under it, is Edit
 GROCY_ROOTS = {
 	'stock': 'STOCK', 'shopping_list': 'SHOPPINGLIST', 'recipes': 'RECIPES', 'meal_plan': 'RECIPES_MEALPLAN',
-	'chores': 'CHORES', 'tasks': 'TASKS', 'batteries': 'BATTERIES', 'equipment': 'EQUIPMENT', 'calendar': 'CALENDAR',
+	'chores': 'CHORES', 'tasks': 'TASKS', 'calendar': 'CALENDAR',
 }
 
 

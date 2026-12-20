@@ -13,6 +13,9 @@ What grocy's API can't give, and what happens instead:
   * User settings: grocy only shows the settings of the user whose key is used.
   * basil-server's own per-user data (AI allowed, scan only, menu order) has no grocy counterpart:
     a user whose name already exists in basil-server keeps theirs.
+
+Basil has no equipment or batteries: grocy's become custom entities, and batteries with a charge
+interval chores, the way migration 9014 converts them (services/equipment_batteries.py).
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ import httpx
 
 from ..db import Database, migrate, quote_ident
 from .files import VALID_NAME
-from . import module_access
+from . import equipment_batteries, module_access
 from .users import UsersService, hash_password
 
 log = logging.getLogger('basil_server')
@@ -44,9 +47,11 @@ TABLES = (
 	'quantity_units', 'locations', 'shopping_locations', 'product_groups', 'products',
 	'quantity_unit_conversions', 'product_barcodes', 'stock', 'stock_log', 'shopping_lists', 'shopping_list',
 	'recipes', 'recipes_pos', 'recipes_nestings', 'meal_plan_sections', 'meal_plan', 'task_categories', 'tasks',
-	'equipment', 'chores', 'chores_log', 'batteries', 'battery_charge_cycles', 'userfields', 'userentities',
-	'userobjects',
+	'chores', 'chores_log', 'userfields', 'userentities', 'userobjects',
 )
+# Read from grocy but not copied: they become custom entities and chores (services/equipment_batteries.py)
+CONVERTED = equipment_batteries.GROCY_TABLES
+CONVERTED_FIELD_ENTITIES = ('equipment', 'batteries')
 
 # Emptied in the new database before the copy: the tables above, the ones filled separately,
 # and grocy's caches, which are rebuilt from the copied data at the end
@@ -68,7 +73,6 @@ CACHES = {
 FILE_COLUMNS = (
 	('products', 'picture_file_name', 'productpictures'),
 	('recipes', 'picture_file_name', 'recipepictures'),
-	('equipment', 'instruction_manual_file_name', 'equipmentmanuals'),
 	('users', 'picture_file_name', 'userpictures'),
 )
 # Userfields of these types hold a base64-encoded name of a file in the userfiles group
@@ -161,6 +165,18 @@ def check(source: GrocySource, config) -> dict:
 	if not version.startswith('4.'):
 		warnings.append(f'This grocy is version {version}; basil-server follows grocy 4. Anything grocy {version} '
 			"stores that grocy 4 doesn't is left out.")
+	equipment, batteries = (len(source.get(f'/objects/{t}')) for t in ('equipment', 'batteries'))
+	if equipment or batteries:
+		with_interval = sum(1 for b in source.get('/objects/batteries') if int(b.get('charge_interval_days') or 0) > 0) if batteries else 0
+		have = ' and '.join(x for x in (
+			f"{equipment} piece{'s' if equipment != 1 else ''} of equipment" if equipment else '',
+			f"{batteries} batter{'ies' if batteries != 1 else 'y'}" if batteries else '') if x)
+		become = ' and '.join(x for x in (
+			'the custom entity Equipment (with their manuals)' if equipment else '',
+			'the custom entity Batteries' if batteries else '') if x)
+		warnings.append(f"grocy has {have}, which Basil doesn't have: they'll become {become}"
+			+ (f", and each of the {with_interval} batter{'ies' if with_interval != 1 else 'y'} with a charge interval "
+				'gets a chore to charge it.' if with_interval else '.'))
 	remote_currency = _remote_config(source).get('CURRENCY')
 	if remote_currency and remote_currency != config['CURRENCY']:
 		warnings.append(f"grocy's currency is {remote_currency}; basil-server's is {config['CURRENCY']}. "
@@ -241,25 +257,26 @@ def _run(config, source: GrocySource, importer: dict, job: Job):
 # ---------------------------------------------------------------------------------- reading
 
 def _read(source: GrocySource, job: Job) -> dict:
-	steps = len(TABLES) + 4
+	tables = TABLES + CONVERTED
+	steps = len(tables) + 4
 	data: dict = {}
-	for i, table in enumerate(TABLES):
+	for i, table in enumerate(tables):
 		job.progress(f'Reading {table.replace("_", " ")}', i, steps)
 		rows = source.get(f'/objects/{table}')
 		if not isinstance(rows, list):
 			raise ImportFailed(f'grocy sent something other than a list for {table}')
 		data[table] = rows
 
-	job.progress('Reading users and permissions', len(TABLES), steps)
+	job.progress('Reading users and permissions', len(tables), steps)
 	data['owner'] = _owner(source)
 	data['users'] = source.get('/users')
 	data['permissions'] = {u['id']: source.get(f"/users/{u['id']}/permissions") for u in data['users']}
 
-	job.progress('Reading settings', len(TABLES) + 1, steps)
+	job.progress('Reading settings', len(tables) + 1, steps)
 	data['user_settings'] = source.get('/user/settings')
 
 	# Userentities' objects aren't listed with their userfields, so ask for each one
-	job.progress('Reading custom entities', len(TABLES) + 2, steps)
+	job.progress('Reading custom entities', len(tables) + 2, steps)
 	data['userentity_values'] = []
 	entities_with_fields = {f['entity'] for f in data['userfields']}
 	for ue in data['userentities']:
@@ -292,7 +309,7 @@ def _files(data: dict) -> list[tuple[str, str, str]]:
 					except ValueError:
 						continue
 					found[('userfiles', decoded)] = value
-		for table in TABLES + ('users',):
+		for table in TABLES + CONVERTED + ('users',):
 			for row in data[table]:
 				take(table, row.get('userfields'))
 		for entity, _, values in data['userentity_values']:
@@ -330,6 +347,7 @@ class _At:
 	def __init__(self, config, db_path: Path):
 		self.data_dir = db_path.parent
 		self.db_path = db_path
+		self.storage_path = db_path.parent / 'storage'
 		self._config = config
 
 	def __getitem__(self, key):
@@ -434,7 +452,30 @@ def _fill_native_fields(db: Database, data: dict, notes: list) -> int:
 	return filled
 
 
-def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: list) -> dict:
+def _convert_equipment_batteries(db: Database, data: dict, storage: Path, read_manual, notes: list) -> dict:
+	"""grocy's equipment and batteries, as custom entities and chores (as migration 9014 does it)."""
+	fields = [f for f in data['userfields'] if f.get('entity') in CONVERTED_FIELD_ENTITIES]
+	values = {}
+	for entity in CONVERTED_FIELD_ENTITIES:
+		for row in data[entity]:
+			if row.get('userfields'):
+				values[(entity, str(row['id']))] = row['userfields']
+	done = equipment_batteries.convert(db, storage, data['equipment'], data['batteries'],
+		data['battery_charge_cycles'], fields, values, read_manual)
+	if data['equipment']:
+		notes.append(f"grocy's {len(data['equipment'])} piece(s) of equipment are now the custom entity Equipment, "
+			'manuals included.')
+	if data['batteries']:
+		notes.append(f"grocy's {len(data['batteries'])} batteries are now the custom entity Batteries"
+			+ (f", with a chore to charge each of the {done['chores']} that have a charge interval." if done['chores'] else '.'))
+	if done['missing_manuals']:
+		notes.append(f"{len(done['missing_manuals'])} equipment manual(s) couldn't be copied (missing in grocy too?): "
+			+ ', '.join(done['missing_manuals'][:5]))
+	return done
+
+
+def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: list,
+		storage: Path | None = None, read_manual=None) -> dict:
 	# grocy's triggers would add rows of their own while copying (inverse unit conversions,
 	# meal plan recipes, ...), so they're set aside and put back afterwards
 	triggers = db.query("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND sql IS NOT NULL")
@@ -444,7 +485,11 @@ def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: 
 		db.execute(f'DELETE FROM {quote_ident(table)}')
 	db.execute(f"DELETE FROM sqlite_sequence WHERE name IN ({','.join('?' for _ in CLEARED)})", list(CLEARED))
 
-	counts = {table: _copy_rows(db, table, data[table], notes) for table in TABLES}
+	copied = dict(data)
+	copied['userfields'] = [f for f in data['userfields'] if f.get('entity') not in CONVERTED_FIELD_ENTITIES]
+	counts = {table: _copy_rows(db, table, copied[table], notes) for table in TABLES}
+	converted = _convert_equipment_batteries(db, data, storage, read_manual or (lambda name: None), notes)
+	counts['converted_objects'] = converted['objects']
 
 	# Users: grocy's ids, and basil-server's password, AI permission and scan-only for a name both
 	# have. grocy has neither ai_allowed nor scan_only: anyone new gets the columns' defaults
@@ -565,6 +610,10 @@ def run(config, source: GrocySource, importer: dict, job: Job | None = None) -> 
 		files = _files(data)
 		saved = _download(source, files, staging / 'storage', job, notes)
 
+		def read_manual(name: str) -> bytes | None:
+			job.progress('Copying equipment manuals')
+			return source.get_file('equipmentmanuals', base64.b64encode(name.encode()).decode())
+
 		job.progress('Building the new database')
 		live_db = Database(config.db_path)
 		try:
@@ -585,7 +634,7 @@ def run(config, source: GrocySource, importer: dict, job: Job | None = None) -> 
 		db = Database(new_path)
 		try:
 			with db.transaction():
-				counts = _build(db, config, data, live, importer, notes)
+				counts = _build(db, config, data, live, importer, notes, staging / 'storage', read_manual)
 			result = db.scalar('PRAGMA integrity_check')
 			if result != 'ok':
 				raise ImportFailed(f'The new database failed its integrity check: {result}')

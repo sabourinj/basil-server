@@ -24,11 +24,12 @@ def test_new_users_get_edit_and_are_not_admins(api, client):
 	assert got['is_admin'] is False
 	assert {m['access'] for m in got['modules']} == {'edit'}
 	assert [m['key'] for m in got['modules']][:2] == ['stock', 'shopping_list']
-	assert 'batteries' not in [m['key'] for m in got['modules']]  # switched off on this server
+	assert 'calendar' not in [m['key'] for m in got['modules']]  # switched off on this server
+	assert not {'batteries', 'equipment'} & {m['key'] for m in got['modules']}  # not modules at all (9014)
 	me = sam.get('/basil/me/modules')
 	assert me['stock'] == 'edit' and me['chores'] == 'edit'
-	# Batteries and the calendar are switched off on this server
-	assert me['batteries'] == 'none' and me['calendar'] == 'none'
+	# The calendar is switched off on this server
+	assert me['calendar'] == 'none' and 'batteries' not in me
 	# ...and admins get Manage on everything
 	assert set(api.get('/basil/me/modules').values()) == {'manage', 'none'}
 	assert 'module_access' in api.get('/system/info')['server']['features']

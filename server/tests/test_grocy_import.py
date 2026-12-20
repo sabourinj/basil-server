@@ -1,9 +1,11 @@
 """Import from Grocy, with another basil-server (which speaks grocy's API) standing in for grocy."""
 
 import base64
+import json
 import sqlite3
 import time
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -109,6 +111,32 @@ def grocy(tmp_path, monkeypatch):
 	return {'client': client, 'config': config, 'key': key, 'api': api, 'milk': milk, 'pets': {'rex': rex, 'tom': tom}}
 
 
+class GrocyWithEquipment:
+	"""The stand-in grocy's client, plus what basil-server no longer has and grocy does: equipment,
+	batteries, their charge cycles and the equipment manuals (empty unless given)."""
+
+	def __init__(self, client, equipment=(), batteries=(), cycles=(), manuals=None):
+		self.client = client
+		self.objects = {'equipment': list(equipment), 'batteries': list(batteries), 'battery_charge_cycles': list(cycles)}
+		self.manuals = manuals or {}
+
+	def get(self, url, headers=None):
+		path = url.split('/api', 1)[1]
+		request = httpx.Request('GET', url)
+		for table, listed in self.objects.items():
+			if path == f'/objects/{table}':
+				return httpx.Response(200, content=json.dumps(listed), request=request)
+		if path.startswith('/files/equipmentmanuals/'):
+			name = base64.b64decode(path.rsplit('/', 1)[1]).decode()
+			if name in self.manuals:
+				return httpx.Response(200, content=self.manuals[name], request=request)
+			return httpx.Response(404, content=b'{}', request=request)
+		return self.client.get(url, headers=headers)
+
+	def close(self):
+		pass
+
+
 def rows(db_path, table):
 	con = sqlite3.connect(db_path)
 	con.row_factory = sqlite3.Row
@@ -129,7 +157,7 @@ def wait_for(api, timeout=30):
 
 
 def test_import_from_grocy(grocy, client, config):
-	client.app.state.grocy_http_client = grocy['client']
+	client.app.state.grocy_http_client = GrocyWithEquipment(grocy['client'])  # none of either
 	admin = session_api(client)
 	admin.put(f"/admin/users/{admin.get('/admin/me')['user']['id']}/ai", {'allowed': False})
 	# ...and is scan-only here (migration 9008), which grocy has no column for either
@@ -154,6 +182,7 @@ def test_import_from_grocy(grocy, client, config):
 
 	info = admin.post('/admin/grocy-import/check', body)
 	assert info['url'] == 'http://grocy.test'
+	assert not any('equipment' in w or 'batter' in w for w in info['warnings'])
 	assert info['counts']['products'] == 2 and info['counts']['users'] == 2 and info['counts']['recipes'] >= 1
 
 	job = admin.post('/admin/grocy-import', body, expect=202)
@@ -215,8 +244,11 @@ def test_import_from_grocy(grocy, client, config):
 	assert api.get('/recipes/fulfillment')
 	assert len(api.get('/objects/meal_plan')) == 1
 
-	# Custom entities: the entities, their rows, the rows' values and a picture in one of them
+	# Custom entities: the entities, their rows, the rows' values and a picture in one of them. grocy had no
+	# equipment or batteries, so there's no custom entity or chore for them either
 	assert sorted(e['name'] for e in api.get('/objects/userentities')) == ['notes', 'pets', 'rooms']
+	assert api.get('/objects/chores') == []
+	assert not any('equipment' in n.lower() or 'batteries' in n.lower() for n in job['notes'])
 	assert len(api.get('/objects/userobjects')) == 4
 	rex, tom = grocy['pets']['rex'], grocy['pets']['tom']
 	rex_values = api.get(f'/userfields/userentity-pets/{rex}')
@@ -304,3 +336,92 @@ def test_native_fields_are_found_by_name_or_caption():
 		{'entity': 'products', 'name': 'b1', 'caption': 'Brand', 'type': text},
 		{'entity': 'products', 'name': 'Brand', 'caption': 'Maker', 'type': 'text-multi-line'},
 	], 'brand') == 'Brand'
+
+
+def test_import_converts_equipment_and_batteries(grocy, client, config):
+	"""grocy's equipment and batteries become custom entities, and a battery with a charge interval a chore,
+	as migration 9014 converts them."""
+	source = grocy['api']
+	source.post('/objects/userfields', {'entity': 'equipment', 'name': 'serial', 'caption': 'Serial number',
+		'type': 'text-single-line', 'show_as_column_in_tables': 1})
+	# A name Basil's own fields take: it moves as description_grocy
+	source.post('/objects/userfields', {'entity': 'equipment', 'name': 'description', 'caption': 'Notes',
+		'type': 'text-single-line'})
+	source.post('/objects/userfields', {'entity': 'batteries', 'name': 'chemistry', 'caption': 'Chemistry',
+		'type': 'text-single-line'})
+	grocy_ids = {(f['entity'], f['name']) for f in source.get('/objects/userfields')}
+	assert ('equipment', 'serial') in grocy_ids
+	client.app.state.grocy_http_client = GrocyWithEquipment(grocy['client'],
+		equipment=[
+			{'id': 1, 'name': 'Drill', 'description': 'Cordless, 18 V', 'instruction_manual_file_name': 'a1b2_drill manual.pdf',
+				'row_created_timestamp': '2025-03-01 10:00:00', 'userfields': {'serial': 'D-42', 'description': 'Garage shelf'}},
+			{'id': 2, 'name': 'Ladder', 'description': None, 'instruction_manual_file_name': 'gone.pdf', 'userfields': None},
+		],
+		batteries=[
+			{'id': 3, 'name': 'AA pack', 'description': 'Eneloop', 'used_in': 'TV remote', 'charge_interval_days': 30,
+				'active': 1, 'userfields': {'chemistry': 'NiMH'}},
+			{'id': 4, 'name': 'Spare 9V', 'description': None, 'used_in': None, 'charge_interval_days': 0, 'active': 1,
+				'userfields': None},
+		],
+		cycles=[
+			{'id': 1, 'battery_id': 3, 'tracked_time': '2026-11-01 08:00:00', 'undone': 0},
+			{'id': 2, 'battery_id': 3, 'tracked_time': '2026-12-01 09:30:00', 'undone': 0},
+			{'id': 3, 'battery_id': 3, 'tracked_time': '2026-12-10 07:00:00', 'undone': 1},
+		],
+		manuals={'a1b2_drill manual.pdf': b'%PDF-1.4 drill'})
+	admin = session_api(client)
+	# The check says what will happen to them before anything is copied
+	info = admin.post('/admin/grocy-import/check', {'url': 'http://grocy.test', 'api_key': grocy['key']})
+	assert any("2 pieces of equipment and 2 batteries" in w and 'custom entity Equipment' in w
+		and 'each of the 1 battery with a charge interval gets a chore' in w for w in info['warnings']), info['warnings']
+	admin.post('/admin/grocy-import', {'url': 'http://grocy.test', 'api_key': grocy['key']}, expect=202)
+	job = wait_for(admin)
+	assert job['state'] == 'done', job['error']
+	own_key = (config.data_dir / 'initial-api-key.txt').read_text().strip()
+	api = Api(client, own_key)
+
+	entities = {e['name']: e for e in api.get('/objects/userentities')}
+	assert entities['equipment']['caption'] == 'Equipment' and entities['batteries']['caption'] == 'Batteries'
+	fields = {(f['entity'], f['name']): f for f in api.get('/objects/userfields')}
+	assert [f['name'] for f in sorted((f for f in fields.values() if f['entity'] == 'userentity-equipment'),
+		key=lambda f: f['sort_number'])] == ['name', 'description', 'manual', 'description_grocy', 'serial']
+	assert fields[('userentity-equipment', 'manual')]['type'] == 'file'
+	assert fields[('userentity-equipment', 'serial')]['caption'] == 'Serial number'
+	assert fields[('userentity-equipment', 'serial')]['show_as_column_in_tables'] == 1
+	assert [f['name'] for f in sorted((f for f in fields.values() if f['entity'] == 'userentity-batteries'),
+		key=lambda f: f['sort_number'])] == ['name', 'description', 'used_in', 'charge_interval_days', 'last_charged',
+		'charges', 'chemistry']
+	# grocy's own custom fields on equipment and batteries aren't copied as they were
+	assert not any(entity in ('equipment', 'batteries') for entity, _ in fields)
+
+	items = {o['userfields']['name']: o for o in api.get('/objects/userobjects') if 'name' in o['userfields']}
+	drill = items['Drill']['userfields']
+	assert drill['description'] == 'Cordless, 18 V' and drill['serial'] == 'D-42'
+	assert drill['description_grocy'] == 'Garage shelf'
+	assert items['Drill']['row_created_timestamp'] == '2025-03-01 10:00:00'
+	stored, shown = drill['manual'].split('_')
+	assert base64.b64decode(shown).decode() == 'drill manual.pdf'
+	assert client.get('/api/files/userfiles/' + stored, headers={'GROCY-API-KEY': own_key}).content == b'%PDF-1.4 drill'
+	assert items['Ladder']['userfields']['manual'] is None
+	assert any('gone.pdf' in n for n in job['notes'])
+
+	aa = items['AA pack']['userfields']
+	assert aa == {'name': 'AA pack', 'description': 'Eneloop', 'used_in': 'TV remote', 'charge_interval_days': '30',
+		'last_charged': '2026-12-01', 'charges': '2', 'chemistry': 'NiMH'}
+	spare = items['Spare 9V']['userfields']
+	assert spare['charges'] == '0' and spare['charge_interval_days'] is None and spare['last_charged'] is None
+
+	# Only the battery with an interval gets a chore, done last at its last charge
+	chores = api.get('/objects/chores')
+	assert [c['name'] for c in chores] == ['Charge AA pack']
+	assert chores[0]['period_type'] == 'daily' and chores[0]['period_interval'] == 30
+	assert [(r['tracked_time'], r['undone']) for r in api.get('/objects/chores_log')] == [('2026-12-01 09:30:00', 0)]
+	due = api.get('/chores')[0]
+	assert due['next_estimated_execution_time'] == '2026-12-31 09:30:00'
+	assert any('custom entity Batteries' in n and 'chore' in n for n in job['notes'])
+	# Everyone starts at the default level on them, as on any new custom entity... except that grocy's
+	# custom entities, these among them, get their levels from grocy's permissions on import
+	kim = next(u['id'] for u in api.get('/users') if u['username'] == 'kim')
+	levels = {m['key']: m['access'] for m in admin.get(f'/admin/users/{kim}/modules')['modules']}
+	assert levels[f"entity:{entities['equipment']['id']}"] == 'view'
+	assert 'equipment' not in levels and 'batteries' not in levels

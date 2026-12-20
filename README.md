@@ -82,8 +82,12 @@ Then a progress bar runs to the result. You can close the page meanwhile: the im
 picks it up again when you come back. The import copies:
 
 * every table: products, barcodes, units and conversions, locations, stock and its history, shopping lists,
-  recipes, the meal plan, tasks, equipment, chores, batteries, custom fields and custom entities. grocy's ids are
-  kept, so everything still points at the right thing.
+  recipes, the meal plan, tasks, chores, custom fields and custom entities. grocy's ids are kept, so everything
+  still points at the right thing.
+* equipment and batteries, which Basil doesn't have, as custom entities: Equipment (name, description, manual)
+  and Batteries (name, description, used in, charge interval, last charged, charges), with grocy's custom fields
+  on them. A battery with a charge interval also gets a chore "Charge <name>". Migration 9014 converts an
+  existing database's the same way.
 * custom field values, pictures and files (product and recipe pictures, equipment manuals, user pictures, file
   fields).
 * users and their permissions, and the settings of the user whose key you used.
@@ -349,9 +353,12 @@ transactions and undo, merge and copy, external barcode lookup, print labels), a
 `/recipes/*`, `/tasks/*`, `/chores/*` (what's due and whose turn it is, tracking, skipping and undoing), and
 `/openapi/specification`.
 
-Not yet: batteries, calendar/iCal, thermal printing (`/print/shoppinglist/thermal`), and chores' `merge`. Those routes answer
-`501`, and the feature flags for the first two (`FEATURE_FLAG_BATTERIES`, `_CALENDAR`) are off by default so
-clients hide them.
+Not yet: calendar/iCal, thermal printing (`/print/shoppinglist/thermal`), and chores' `merge`. Those routes answer
+`501`, and the calendar's feature flag (`FEATURE_FLAG_CALENDAR`) is off by default so clients hide it.
+
+Not at all: equipment and batteries (`/batteries/*`, `/objects/equipment`, `/objects/batteries`). Custom entities and
+chores do their job, and migration 9014 converted any there were. `FEATURE_FLAG_EQUIPMENT` and
+`FEATURE_FLAG_BATTERIES` are always false, so clients that know grocy hide them.
 
 ### Where it differs from grocy
 

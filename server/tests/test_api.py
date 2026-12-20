@@ -42,8 +42,8 @@ def test_system(api):
 
 
 def test_not_implemented_parts_answer_501(api):
-	assert api.get('/batteries', expect=501)['error_message']
 	assert api.get('/calendar/ical', expect=501)
+	api.get('/batteries', expect=404)  # Not grocy's batteries at all: custom entities and chores (migration 9014)
 
 
 # ---------------------------------------------------------------------- generic objects

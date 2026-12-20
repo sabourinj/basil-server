@@ -14,8 +14,12 @@ def spec() -> dict:
 	return json.loads(SPEC_PATH.read_text(encoding='utf-8'))
 
 
+# grocy's parts that Basil dropped (migration 9014 turns them into custom entities and chores): not exposed
+DROPPED = ('equipment', 'batteries', 'battery_charge_cycles', 'batteries_current', 'equipmentmanuals')
+
+
 def _enum(name: str) -> tuple[str, ...]:
-	return tuple(spec()['components']['schemas'][name]['enum'])
+	return tuple(e for e in spec()['components']['schemas'][name]['enum'] if e not in DROPPED)
 
 
 def exposed_entities():
