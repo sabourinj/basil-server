@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- **API keys are shown by their last four characters** (\*\*\*\*1a2b), as the Basil apps show the key they use, so
+  you can tell which key a phone or device has. They showed the first six before.
+
 ## 0.5.0
 
 - **More fields are Basil Server's own.** Products have **Parent product** and **Bulk**, product groups have

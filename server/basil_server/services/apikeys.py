@@ -35,8 +35,10 @@ def create_key(db: Database, user_id: int, description: str | None = None, key_t
 
 
 def list_keys(db: Database, user_id: int | None = None) -> list[dict]:
+	"""The keys, without their secrets. api_key_preview is the key's last four characters, as the Basil apps
+	show a key (****1a2b): the end is what tells one key from another."""
 	sql = '''SELECT k.id, k.description, k.user_id, u.username, k.key_type, k.expires, k.last_used,
-			k.row_created_timestamp, substr(k.api_key, 1, 6) || '…' AS api_key_preview
+			k.row_created_timestamp, '****' || substr(k.api_key, -4) AS api_key_preview
 		FROM api_keys k LEFT JOIN users u ON u.id = k.user_id'''
 	if user_id is None:
 		return db.query(sql + ' ORDER BY k.id')

@@ -375,6 +375,9 @@ def test_api_key_management(api, client):
 	assert len(created['api_key']) == 48
 	listed = api.get('/admin/api-keys')
 	assert any(k['id'] == created['id'] and 'api_key' not in k for k in listed)
+	# Shown by its end, as the Basil apps show a key: ****1a2b
+	preview = next(k['api_key_preview'] for k in listed if k['id'] == created['id'])
+	assert preview == '****' + created['api_key'][-4:]
 
 	phone = Api(client, created['api_key'])
 	assert phone.get('/system/info')
