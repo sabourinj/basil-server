@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.7
+
+- How each person likes their lists shown now follows them to every Basil app: Stock's sort, Chores by when or by person, Chores' My turn filter, and each custom list's list, grid or tiles view. Basil Web and the Android app use it next; until then each device keeps its own.
+- Import from Grocy starts everyone on the defaults. A user who's already here keeps theirs, and a custom list's view carries over when grocy has a list of the same name.
+
 ## 0.6.6
 
 - A custom field can offer a barcode scan, and can look its code up in a public database to fill in the entry's other fields: books by ISBN (Open Library, then Google Books), music by barcode (MusicBrainz, with covers), vehicles by VIN (NHTSA), products by UPC or EAN (the Unknown barcodes catalogs) and papers by DOI (Crossref). Only the code is sent. Basil Web and the Android app add the settings and the scan button next.

@@ -47,7 +47,8 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('nav_order', True),  # /api/basil/me/nav: each user's menu order (migration 9010)
 				('field_scan', True),  # userfields.scan_barcode (migration 9012)
 				('field_lookup', True),  # userfields.lookup and /api/basil/lookup (migration 9012)
-				('start_screen', True),  # /api/basil/me/start: the screen each user's apps open to (migration 9011)
+				('start_screen', True),
+				('view_prefs', True),  # /api/basil/me/views: each user's sort and list views (migration 9013)  # /api/basil/me/start: the screen each user's apps open to (migration 9011)
 				('device_pairing', True),  # /api/basil/devices (migration 9004)
 				('act_as', True),  # admins' BASIL-ACT-AS header; /api/admin/me says acting_by
 				('module_access', True),  # /api/basil/me/modules; levels set on the admin page's Users card

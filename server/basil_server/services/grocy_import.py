@@ -51,7 +51,7 @@ TABLES = (
 # Emptied in the new database before the copy: the tables above, the ones filled separately,
 # and grocy's caches, which are rebuilt from the copied data at the end
 CLEARED = TABLES + (
-	'users', 'user_permissions', 'basil_module_access', 'basil_user_preferences', 'user_settings', 'userfield_values', 'api_keys', 'sessions',
+	'users', 'user_permissions', 'basil_module_access', 'basil_user_preferences', 'basil_entity_views', 'user_settings', 'userfield_values', 'api_keys', 'sessions',
 	'cache__quantity_unit_conversions_resolved', 'cache__products_average_price', 'cache__products_last_purchased',
 )
 
@@ -537,6 +537,13 @@ def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: 
 		user_id = id_by_name.get(old_names.get(p['user_id']))
 		if user_id is not None:
 			db.insert('basil_user_preferences', {**p, 'user_id': user_id})
+	# ...and their custom entities' views, for an entity both have by name (ids change in the copy)
+	new_entity_ids = {r['name']: r['id'] for r in db.query('SELECT id, name FROM userentities')}
+	for v in live.get('basil_entity_views', []):
+		user_id = id_by_name.get(old_names.get(v['user_id']))
+		entity_id = new_entity_ids.get(live.get('entity_names', {}).get(v['userentity_id']))
+		if user_id is not None and entity_id is not None:
+			db.insert('basil_entity_views', {**v, 'user_id': user_id, 'userentity_id': entity_id})
 	counts['users'] = db.scalar('SELECT COUNT(*) FROM users')
 
 	for t in triggers:
@@ -567,6 +574,8 @@ def run(config, source: GrocySource, importer: dict, job: Job | None = None) -> 
 				'sessions': live_db.query('SELECT * FROM sessions'),
 				'basil_devices': live_db.query('SELECT * FROM basil_devices'),
 				'basil_user_preferences': live_db.query('SELECT * FROM basil_user_preferences'),
+				'basil_entity_views': live_db.query('SELECT * FROM basil_entity_views'),
+				'entity_names': {r['id']: r['name'] for r in live_db.query('SELECT id, name FROM userentities')},
 			}
 		finally:
 			live_db.close()

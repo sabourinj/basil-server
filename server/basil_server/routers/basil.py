@@ -42,6 +42,10 @@
 	                                                              (feature "start_screen")
 	PUT  /api/basil/me/start                                      {"screen": "entity/3"}: saves it; null goes back
 	                                                              to the default
+	GET  /api/basil/me/views                                      {"stock_sort", "chores_view", "chores_mine", "entities": {"3": "list"}}:
+	                                                              how the caller's lists are shown, null for the
+	                                                              apps' defaults (feature "view_prefs")
+	PUT  /api/basil/me/views                                      any of those keys; one left out stays, null resets
 """
 
 from __future__ import annotations
@@ -231,6 +235,21 @@ def set_my_start(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	with ctx.db.transaction():
 		preferences.set_start_screen(ctx.db, ctx.user_id, screen)
 	return {'screen': screen}
+
+
+@router.get('/me/views')
+def my_views(ctx: Ctx = Depends(get_ctx)):
+	"""How the caller likes their lists shown: Stock's sort, Chores by when or by person, and each custom
+	entity's list, grid or tiles. Unknown entity ids (a deleted list) are dropped by the server."""
+	return preferences.views(ctx.db, ctx.user_id)
+
+
+@router.put('/me/views')
+def set_my_views(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	views = preferences.clean_views(body)
+	with ctx.db.transaction():
+		preferences.set_views(ctx.db, ctx.user_id, views)
+		return preferences.views(ctx.db, ctx.user_id)
 
 
 @router.get('/me/modules')

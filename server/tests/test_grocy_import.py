@@ -147,6 +147,10 @@ def test_import_from_grocy(grocy, client, config):
 	# basil-server's own menu order for admin, a name grocy has too
 	admin.put('/basil/me/nav', {'items': ['shop', 'scan']}, expect=200)
 	admin.put('/basil/me/start', {'screen': 'shop'}, expect=200)
+	# ...and how admin's lists are shown (migration 9013): Pets is a list grocy has too, Junk isn't
+	admin.post('/objects/userentities', {'name': 'junk', 'caption': 'Junk'})
+	pets_here = admin.post('/objects/userentities', {'name': 'pets', 'caption': 'Pets'})['created_object_id']
+	admin.put('/basil/me/views', {'stock_sort': 'name', 'entities': {str(pets_here): 'list', str(pets_here - 1): 'tiles'}}, expect=200)
 
 	info = admin.post('/admin/grocy-import/check', body)
 	assert info['url'] == 'http://grocy.test'
@@ -179,6 +183,8 @@ def test_import_from_grocy(grocy, client, config):
 	# admin kept their menu order; grocy's other users have none
 	assert admin.get('/basil/me/nav') == {'items': ['shop', 'scan']}
 	assert admin.get('/basil/me/start') == {'screen': 'shop'}
+	pets_now = next(e['id'] for e in admin.get('/objects/userentities') if e['name'] == 'pets')
+	assert admin.get('/basil/me/views') == {'stock_sort': 'name', 'chores_view': None, 'chores_mine': False, 'entities': {str(pets_now): 'list'}}
 	assert sqlite3.connect(config.db_path).execute('SELECT COUNT(*) FROM basil_user_preferences').fetchone()[0] == 1
 	panel = Api(client, bulk['api_key']).get('/basil/devices/me/config')
 	assert panel['device']['kind'] == 'bulk' and panel['mqtt'] is None

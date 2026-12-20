@@ -1,5 +1,5 @@
 """Each user's own preferences, which follow them to every Basil app (table basil_user_preferences,
-migrations 9010 and 9011): the menu's order, and the screen the apps open to."""
+migrations 9010, 9011 and 9013): the menu's order, the screen the apps open to, and how lists are shown."""
 
 from __future__ import annotations
 
@@ -67,3 +67,60 @@ def set_start_screen(db: Database, user_id: int, screen: str | None) -> None:
 	db.execute('''INSERT INTO basil_user_preferences (user_id, start_screen) VALUES (?, ?)
 		ON CONFLICT(user_id) DO UPDATE SET start_screen = excluded.start_screen,
 		row_updated_timestamp = datetime('now', 'localtime')''', [user_id, screen])
+
+
+STOCK_SORTS = ('smart', 'due', 'purchased', 'name')
+CHORES_VIEWS = ('when', 'person')
+ENTITY_VIEWS = ('list', 'grid', 'tiles')
+
+
+def views(db: Database, user_id: int) -> dict:
+	"""{"stock_sort", "chores_view", "chores_mine", "entities": {"3": "list"}}: null (or no entry) means the
+	apps' default; chores_mine is false unless set."""
+	row = db.one('SELECT stock_sort, chores_view, chores_mine FROM basil_user_preferences WHERE user_id = ?', [user_id]) or {}
+	entities = {str(r['userentity_id']): r['view'] for r in db.query(
+		'SELECT userentity_id, view FROM basil_entity_views WHERE user_id = ? ORDER BY userentity_id', [user_id])}
+	return {'stock_sort': row.get('stock_sort'), 'chores_view': row.get('chores_view'),
+		'chores_mine': bool(row.get('chores_mine')), 'entities': entities}
+
+
+def clean_views(body) -> dict:
+	"""The parts of a PUT that are present, checked. A key left out stays as it is; null resets it, and in
+	"entities" a null view resets that entity."""
+	if not isinstance(body, dict):
+		raise GrocyError('Send {"stock_sort", "chores_view", "chores_mine", "entities"}, any of them')
+	out = {}
+	for key, allowed in (('stock_sort', STOCK_SORTS), ('chores_view', CHORES_VIEWS)):
+		if key in body:
+			if body[key] is not None and body[key] not in allowed:
+				raise GrocyError(f'{key} must be one of {", ".join(allowed)}, or null')
+			out[key] = body[key]
+	if 'chores_mine' in body:
+		if not isinstance(body['chores_mine'], bool):
+			raise GrocyError('chores_mine must be true or false')
+		out['chores_mine'] = 1 if body['chores_mine'] else 0
+	if 'entities' in body:
+		entities = body['entities']
+		if not isinstance(entities, dict) or len(entities) > MAX_ITEMS:
+			raise GrocyError('entities maps custom entity ids to a view')
+		clean = {}
+		for k, v in entities.items():
+			if not str(k).isdigit() or (v is not None and v not in ENTITY_VIEWS):
+				raise GrocyError(f'entities maps custom entity ids to {", ".join(ENTITY_VIEWS)}, or null')
+			clean[int(k)] = v
+		out['entities'] = clean
+	return out
+
+
+def set_views(db: Database, user_id: int, views: dict) -> None:
+	cols = [k for k in ('stock_sort', 'chores_view', 'chores_mine') if k in views]
+	if cols:
+		db.execute('INSERT OR IGNORE INTO basil_user_preferences (user_id) VALUES (?)', [user_id])
+		db.execute('UPDATE basil_user_preferences SET ' + ', '.join(f'{c} = ?' for c in cols) +
+			", row_updated_timestamp = datetime('now', 'localtime') WHERE user_id = ?", [views[c] for c in cols] + [user_id])
+	for entity_id, view in views.get('entities', {}).items():
+		if view is None:
+			db.execute('DELETE FROM basil_entity_views WHERE user_id = ? AND userentity_id = ?', [user_id, entity_id])
+		elif db.scalar('SELECT 1 FROM userentities WHERE id = ?', [entity_id]):
+			db.execute('''INSERT INTO basil_entity_views (user_id, userentity_id, view) VALUES (?, ?, ?)
+				ON CONFLICT(user_id, userentity_id) DO UPDATE SET view = excluded.view''', [user_id, entity_id, view])
