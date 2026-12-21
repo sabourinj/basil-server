@@ -13,7 +13,7 @@ from .errors import GrocyError
 from .services import sessions
 from .services.apikeys import user_for_key
 from .services import module_access
-from .services.users import UsersService
+from .services.users import UsersService, find_by_username
 
 API_KEY_HEADER = 'GROCY-API-KEY'
 # The admin page signs in with a username and password and sends the session token it
@@ -34,7 +34,7 @@ def ingress_user(request: Request, db: Database) -> dict | None:
 	if request.client is None or request.client.host != HA_INGRESS_PROXY:
 		return None
 	name = request.headers.get('X-Remote-User-Name')
-	user = db.one('SELECT * FROM users WHERE username = ?', [name]) if name else None
+	user = find_by_username(db, name)
 	return user or db.one('SELECT * FROM users ORDER BY id LIMIT 1')
 
 

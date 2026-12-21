@@ -96,9 +96,6 @@ code { font-size:.9em; }
 button.link { background:none; color:#fff; padding:0; font-weight:600; text-decoration:underline; font-size:14px; }
 .tag { font-size:12px; background:#5D3A50; border-radius:999px; padding:.05rem .5rem;
        margin-left:.35rem; vertical-align:middle; color:#D3D3D3; }
-/* Users card: AI is on for this user */
-.ai-mark { display:inline-flex; margin-left:.4rem; vertical-align:middle; color:#A5D6A7; }
-.ai-mark svg { width:1rem; height:1rem; fill:currentColor; }
 /* Import from Grocy */
 .bar { height:6px; background:#5D3A50; border-radius:999px; overflow:hidden; margin:.5rem 0; }
 .bar span { display:block; height:100%; width:0; background:#A5D6A7; transition:width .3s; }
@@ -108,15 +105,20 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
 #grocy-card .meta { color:#D3D3D3; font-size:14px; }
 /* While the import wizard is open it is the only thing on the page */
 /* (the card sits in a group: the group stays, its other cards go) */
-#app.wizard > :not(.cols), #app.wizard .col > :not(.group:has(#grocy-card)),
+#app.wizard > :not(.cols), #app.wizard .cols > .status-card, #app.wizard .col > :not(.group:has(#grocy-card)),
 #app.wizard .group > :not(#grocy-card) { display:none !important; }
-/* A wide screen, signed in: two columns, people on the left, devices and data on the right. One column when
-   the right has nothing to show (not an admin) or while the import wizard is open. */
+/* A wide screen, signed in: two columns. Status, then devices and data, on the left; people (users, AI, catalogs,
+   account) on the right. One column when the left has nothing past Status (not an admin) or while the import
+   wizard is open. A phone reads Status, then people, then devices. */
 @media (min-width:1100px) {
   main:has(> #app:not([hidden])) { max-width:84rem; }
-  .cols { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:0 1.5rem; align-items:start; }
-  .cols:not(:has(> .col:last-child .card:not([hidden]))), #app.wizard .cols { grid-template-columns:minmax(0, 40rem);
-    justify-content:center; }
+  .cols { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); grid-template-rows:auto 1fr;
+    grid-template-areas:"status people" "machines people"; gap:0 1.5rem; align-items:start; }
+  .cols > .status-card { grid-area:status; }
+  .cols > .people { grid-area:people; }
+  .cols > .machines { grid-area:machines; }
+  .cols:not(:has(> .machines .card:not([hidden]))), #app.wizard .cols { grid-template-columns:minmax(0, 40rem);
+    grid-template-rows:auto; grid-template-areas:"status" "people" "machines"; justify-content:center; }
   #default-pw { max-width:40rem; margin-left:auto; margin-right:auto; }
 }
 .wiz .steps { color:#D3D3D3; font-size:14px; margin:0 0 .25rem; }
@@ -148,14 +150,96 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
 .keys > summary { cursor:pointer; color:#D3D3D3; font-size:14px; width:fit-content; }
 .keys > summary:hover, .keys > summary:focus-visible { color:#fff; }
 .keys > .list { margin:.5rem 0 0 .35rem; padding-left:.9rem; border-left:2px solid #5D3A50; }
-/* A user's name, with Set password and the trash icon on its right */
-.user-head { display:flex; align-items:center; gap:.5rem; }
-.user-head .name { flex:1; min-width:0; }
-.icon-btn { width:36px; height:36px; padding:0; border-radius:50%; display:inline-grid; place-items:center;
-  background:none; color:#fff; flex:none; }
-.icon-btn svg { width:20px; height:20px; fill:currentColor; }
-.icon-btn:hover, .icon-btn:focus-visible { background:#5D3A50; }
-.icon-btn.danger { color:#FFB4A9; }
+/* Users: one row per person (photo, name, username, what they are); open one for everything about them */
+.person { border-top:1px solid #5D3A50; }
+.person:first-child { border-top:0; }
+.person-row { display:flex; align-items:center; gap:.85rem; width:100%; padding:.7rem 0; background:none; color:#fff;
+  border-radius:8px; font-weight:400; text-align:left; }
+.person-row:hover .who strong { text-decoration:underline; text-underline-offset:3px; }
+.person-row:focus-visible { outline:2px solid #A5D6A7; outline-offset:2px; }
+.who { flex:1; min-width:0; display:block; }
+.who strong { display:block; font-weight:600; }
+.who .meta { display:block; color:#D3D3D3; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.chips { display:flex; gap:.35rem; flex:none; flex-wrap:wrap; justify-content:flex-end; }
+.chip { font-size:12px; border-radius:999px; padding:.1rem .55rem; background:#5D3A50; color:#D3D3D3;
+  display:inline-flex; align-items:center; gap:.25rem; }
+.chip.admin { background:#2E4A31; color:#A5D6A7; }
+.chip.scan { background:#4A3A22; color:#FFD59A; }
+.chip svg { width:13px; height:13px; fill:currentColor; }
+.chev { flex:none; display:grid; }
+.chev svg { width:20px; height:20px; fill:#D3D3D3; transition:transform .2s; }
+.person.open .chev svg { transform:rotate(180deg); }
+.person-detail { display:none; background:#4C3044; border-radius:12px; padding:1rem; margin:0 0 .9rem; }
+.person.open .person-detail { display:block; }
+.person-detail .section + .section { margin-top:1rem; padding-top:1rem; border-top:1px solid #5D3A50; }
+.person-detail h3 { margin:0 0 .6rem; font-size:12px; letter-spacing:.05em; text-transform:uppercase; color:#D3D3D3;
+  font-weight:600; }
+.avatar { width:44px; height:44px; flex:none; border-radius:50%; overflow:hidden; display:grid; place-items:center;
+  color:#422939; font-weight:700; font-size:15px; }
+.avatar img { width:100%; height:100%; object-fit:cover; display:block; }
+.avatar.big { width:84px; height:84px; font-size:26px; }
+.profile { display:grid; grid-template-columns:auto minmax(0, 1fr); gap:1rem; align-items:start; }
+.photo { display:flex; flex-direction:column; align-items:center; gap:.3rem; }
+.photo-pick { position:relative; padding:0; background:none; border-radius:50%; }
+.photo-pick:hover .avatar, .photo-pick:focus-visible .avatar { outline:2px solid #D3D3D3; outline-offset:2px; }
+.photo-pick .cam { position:absolute; right:-2px; bottom:0; width:30px; height:30px; border-radius:50%; background:#fff;
+  display:grid; place-items:center; box-shadow:0 2px 6px rgba(0,0,0,.35); }
+.photo-pick .cam svg { width:17px; height:17px; fill:#5D3A50; }
+.photo .remove { font-size:12px; font-weight:400; color:#D3D3D3; }
+.fields { display:grid; grid-template-columns:1fr 1fr; gap:.5rem; margin:0; }
+.fields label { display:flex; flex-direction:column; gap:.2rem; font-size:12px; color:#D3D3D3; min-width:0; }
+.fields input { flex:none; width:100%; box-sizing:border-box; }
+.fields .wide { grid-column:1 / -1; }
+.fields .hint { font-size:12px; margin:0; }
+.savebar { display:none; align-items:center; gap:.5rem; padding:.4rem .5rem .4rem .9rem; border-radius:999px;
+  background:#32202D; }
+.savebar span { flex:1; font-size:14px; color:#FFD59A; }
+.person.dirty .savebar { display:flex; }
+.person-detail .legend, .access + .legend { font-size:12.5px; color:#D3D3D3; margin:.6rem 0 0; }
+.person-detail .section > .legend:first-child { margin:0; }
+.person-detail form.pwf { margin-top:.6rem; }
+.switch-row { display:flex; align-items:center; gap:.75rem; padding:.35rem 0; }
+.switch-row .text { flex:1; min-width:0; }
+.switch-row .text small { display:block; color:#D3D3D3; font-size:12.5px; line-height:1.35; }
+.switch { flex:none; width:44px; height:26px; padding:0; border-radius:999px; background:#6E5068; position:relative;
+  transition:background .15s; }
+.switch::after { content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%;
+  background:#D9C8D4; transition:left .15s, background .15s; }
+.switch.on { background:#A5D6A7; }
+.switch.on::after { left:21px; background:#422939; }
+.switch:disabled { opacity:.55; }
+.switch:focus-visible, .levels button:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+.access { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:.4rem .75rem; align-items:center; }
+.access .sub { grid-column:1 / -1; font-size:11.5px; color:#D3D3D3; text-transform:uppercase; letter-spacing:.05em;
+  margin-top:.35rem; }
+.access .all { grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; gap:.75rem;
+  padding-bottom:.45rem; border-bottom:1px dashed #5D3A50; margin-bottom:.15rem; }
+.access .all > span { font-size:13px; color:#D3D3D3; white-space:nowrap; }
+.levels { display:inline-flex; background:#32202D; border-radius:999px; padding:3px; }
+.levels button { background:none; color:#D3D3D3; font-weight:600; font-size:12.5px; padding:.22rem .62rem; }
+.levels button.on[data-l=none] { background:#5B2E2E; color:#FFB4A9; }
+.levels button.on[data-l=view] { background:#55431F; color:#FFD59A; }
+.levels button.on[data-l=edit] { background:#2E4A31; color:#A5D6A7; }
+.levels button.on[data-l=manage] { background:#A5D6A7; color:#422939; }
+.admin-note { font-size:14px; color:#D3D3D3; background:#32202D; border-radius:10px; padding:.6rem .8rem; }
+.key-list > .item:first-child { padding-top:0; }
+.newkey { margin-top:.5rem; }
+.person-detail .foot { display:flex; justify-content:space-between; align-items:center; gap:.75rem; margin-top:1rem;
+  padding-top:.8rem; border-top:1px solid #5D3A50; }
+.person-detail .foot small { color:#D3D3D3; font-size:12.5px; }
+button.link.danger { color:#FFB4A9; text-decoration:none; }
+button.link.danger:hover { text-decoration:underline; }
+@media (max-width:480px) {
+  /* The tags go under the name, so it keeps the room */
+  .person-row { flex-wrap:wrap; row-gap:.2rem; }
+  .person-row .chev { order:2; }
+  .person-row .chips { order:3; flex-basis:100%; justify-content:flex-start; padding-left:calc(44px + .85rem); }
+  .person-row .chips:empty { display:none; }
+  .profile { grid-template-columns:1fr; justify-items:center; }
+  .fields { width:100%; }
+  .access { grid-template-columns:1fr; gap:.15rem; }
+  .access .levels { margin-bottom:.35rem; }
+}
 #devices { margin-top:.75rem; }
 form.dev { display:grid; grid-template-columns:repeat(auto-fill, minmax(13rem, 1fr)); gap:.6rem 1rem; align-items:end; }
 form.dev .field { display:flex; flex-direction:column; gap:.3rem; font-size:14px; color:#D3D3D3; }
@@ -223,8 +307,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     Account below: anyone who can reach this page can sign in with it.</div>
 
   <div class="cols">
-  <div class="col">
-  <div class="card">
+  <div class="card status-card">
     <h2>Status</h2>
     <div id="health" class="health" role="status"></div>
     <dl id="server"></dl>
@@ -242,7 +325,9 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     </details>
   </div>
 
-  <!-- Access -->
+  <div class="col people">
+
+  <!-- People: who signs in, what they may use, and the AI and catalogs Basil asks -->
   <div class="group">
   <details class="card fold" id="users-card" data-fold="users" hidden>
     <summary><h2>Users</h2><span class="sum" id="users-sum"></span></summary>
@@ -250,12 +335,14 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     <div class="row sep" id="new-user-row"><button type="button" id="new-user">New user</button></div>
     <form id="user-form" autocomplete="off" hidden>
       <input name="username" placeholder="Username" autocomplete="off" required aria-label="Username">
+      <input name="first_name" placeholder="First name" autocomplete="off" aria-label="First name">
+      <input name="last_name" placeholder="Last name" autocomplete="off" aria-label="Last name">
       <span class="pw"><input name="password" type="password" placeholder="Password" autocomplete="new-password" required minlength="8" aria-label="Password"><button type="button" class="show" aria-label="Show password"></button></span>
       <span class="pw"><input name="password2" type="password" placeholder="Repeat password" autocomplete="new-password" required minlength="8" aria-label="Repeat password"><button type="button" class="show" aria-label="Show password"></button></span>
       <div class="form-actions"><button>Add user</button><button type="button" class="secondary" id="user-cancel">Cancel</button></div>
     </form>
-    <p class="hint">Each user's API keys are under their name. A key acts as its owner, with all of their
-      permissions. Revoke a key and anything using it stops working at once.</p>
+    <p class="hint">Open someone to change their name, password, access and API keys. A key acts as its owner,
+      with all of their permissions. Revoke a key and anything using it stops working at once.</p>
   </details>
 
   <details class="card fold" id="ai-card" data-fold="ai" hidden>
@@ -272,6 +359,15 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     <div class="row" id="ai-remove-row" hidden><button type="button" class="small secondary" id="ai-remove">Remove key</button></div>
     <p class="hint" id="ai-status"></p>
   </details>
+
+  <details class="card fold" id="lookup-card" data-fold="lookup" hidden>
+    <summary><h2>Unknown barcodes</h2><span class="sum" id="lookup-sum"></span></summary>
+    <p class="hint" style="margin-top:0">When a Basil app scans a barcode this server doesn't know, the server can ask
+      these catalogs for its name, brand and picture, top to bottom, and the app adds the product from the first that
+      knows it. Drag a catalog by its handle, or use the arrow keys on the handle, to change the order. With every
+      catalog off, unknown barcodes are added by hand. The server asks; the barcode is all it sends.</p>
+    <ol class="providers" id="lookup-providers"></ol>
+  </details>
   </div>
 
   <details class="card fold" id="account-card" data-fold="account">
@@ -287,7 +383,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   </details>
   </div>
 
-  <div class="col">
+  <div class="col machines">
   <!-- Devices -->
   <div class="group">
   <details class="card fold" id="devices-card" data-fold="devices" hidden>
@@ -355,17 +451,6 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   </div>
   </div>
 
-  <!-- Scanning -->
-  <div class="group">
-  <details class="card fold" id="lookup-card" data-fold="lookup" hidden>
-    <summary><h2>Unknown barcodes</h2><span class="sum" id="lookup-sum"></span></summary>
-    <p class="hint" style="margin-top:0">When a Basil app scans a barcode this server doesn't know, the server can ask
-      these catalogs for its name, brand and picture, top to bottom, and the app adds the product from the first that
-      knows it. Drag a catalog by its handle, or use the arrow keys on the handle, to change the order. With every
-      catalog off, unknown barcodes are added by hand. The server asks; the barcode is all it sends.</p>
-    <ol class="providers" id="lookup-providers"></ol>
-  </details>
-  </div>
 
   </div>
   </div>
@@ -437,6 +522,42 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     if (!res.ok) throw new Error((data && data.error_message) || ('Request failed (' + res.status + ')'));
     return data;
   }
+
+  // A file's bytes to /files/{group}/{name}, grocy's file API (the name travels base64-encoded)
+  async function uploadFile(group, name, blob) {
+    var headers = { 'Content-Type': 'application/octet-stream' };
+    var token = localStorage.getItem(TOKEN);
+    if (token) headers['BASIL-SESSION'] = token;
+    var res = await fetch('api/files/' + group + '/' + fileKey(name), { method: 'PUT', headers: headers, body: blob });
+    if (!res.ok) {
+      var data = null;
+      try { data = await res.json(); } catch (e) { /* not JSON */ }
+      throw new Error((data && data.error_message) || ('Upload failed (' + res.status + ')'));
+    }
+  }
+  function fileKey(name) { return btoa(unescape(encodeURIComponent(name))).replace(/=+$/, ''); }
+
+  // A picked photo, made square-ish and small enough for an avatar: at most 512px, as a JPEG
+  async function shrinkPhoto(file) {
+    if (!/^image\//.test(file.type)) throw new Error('Pick a picture: a JPEG, PNG or similar.');
+    var bitmap = await createImageBitmap(file);
+    var scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
+    var canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    return await new Promise(function (resolve, reject) {
+      canvas.toBlob(function (b) { b ? resolve(b) : reject(new Error("Couldn't read that picture.")); }, 'image/jpeg', 0.85);
+    });
+  }
+
+  function initials(u) {
+    var parts = [u.first_name, u.last_name].filter(Boolean);
+    var letters = parts.length ? parts.map(function (p) { return p.trim()[0]; }).join('') : (u.username || '?')[0];
+    return letters.slice(0, 2).toUpperCase();
+  }
+
 
   // A button that runs an async action, shows failures, and can't be double-clicked.
   function action(fn) {
@@ -703,7 +824,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     for (var id in openQr) openQr[id]();
   }
 
-  // Each user's keys go in the fold under them (keyFolds, made by loadUsers)
+  // Each user's keys go in their open card (keyFolds, made by loadUsers)
   var keyFolds = {};
 
   async function loadKeys(showQrFor) {
@@ -713,12 +834,12 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     for (var id in keyFolds) {
       var fold = keyFolds[id];
       var mine = keys.filter(function (k) { return String(k.user_id) === id; });
-      fold.count.textContent = 'API keys \u00b7 ' + mine.length;
+      fold.setCount(mine.length);
       fold.list.replaceChildren();
-      if (!mine.length) fold.list.append(h('p', { class: 'meta', style: 'margin:0', text: 'No keys yet.' }));
+      if (!mine.length) fold.list.append(h('p', { class: 'legend', text: 'No keys yet. A key signs one device in as ' + fold.name + '.' }));
       mine.forEach(function (k) {
         fold.list.append(keyItem(k, showQrFor));
-        if (showQrFor === k.id) fold.box.open = true;
+        if (showQrFor === k.id) fold.open();
       });
     }
   }
@@ -1199,96 +1320,242 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     flash('Gemini key removed.');
   }));
 
+  // ---------------------------------------------------------------- users
+
+  // Each person is one row: their photo, name and username, and what they are (admin, scan only, AI).
+  // Opening one shows everything about them in one place: name and username, password, role, module
+  // access and API keys. One is open at a time, and stays open when the list reloads.
+  var openUser = null;
+
+  var CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>';
+  // Material's photo_camera
+  var CAMERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 ' +
+    '2 7.17 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3.17L15 2H9z"/></svg>';
+  // Each person's initials sit on a colour of their own, so the list reads at a glance
+  var AVATAR_COLOURS = ['#A5D6A7', '#F8BBD0', '#90CAF9', '#FFE082', '#CE93D8', '#80CBC4', '#FFAB91', '#B0BEC5'];
+
+  function fullName(u) { return [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username; }
+  function callName(u) { return u.first_name || u.username; }
+
+  // Photos, fetched once each: the row's and the open card's are the same picture
+  var photoUrls = {};
+  function photoUrl(name) {
+    if (!photoUrls[name]) {
+      photoUrls[name] = api('GET', 'files/userpictures/' + fileKey(name) + '?force_serve_as=picture&best_fit_width=192&best_fit_height=192',
+        undefined, true).then(function (res) { return res.blob(); }).then(function (b) { return URL.createObjectURL(b); });
+      photoUrls[name].catch(function () { delete photoUrls[name]; });
+    }
+    return photoUrls[name];
+  }
+
+  // A user's photo, or their initials on their colour
+  function avatar(u, big) {
+    var el = h('span', { class: 'avatar' + (big ? ' big' : ''), 'aria-hidden': 'true', text: initials(u),
+      style: 'background-color:' + AVATAR_COLOURS[(u.id - 1) % AVATAR_COLOURS.length] });
+    if (u.picture_file_name) {
+      photoUrl(u.picture_file_name).then(function (src) { el.replaceChildren(h('img', { alt: '', src: src })); })
+        .catch(function () { /* initials stay */ });
+    }
+    return el;
+  }
+
+  // The open card's photo: tap it (or the camera) to pick a new one; Remove takes it off
+  function photoBlock(u) {
+    var has = !!u.picture_file_name;
+    var label = has ? 'Change ' + callName(u) + '\u2019s photo' : 'Add a photo of ' + callName(u);
+    var input = h('input', { type: 'file', accept: 'image/*', hidden: '' });
+    var pick = h('button', { type: 'button', class: 'photo-pick', title: label, 'aria-label': label }, avatar(u, true));
+    var cam = h('span', { class: 'cam', 'aria-hidden': 'true' });
+    cam.innerHTML = CAMERA;
+    pick.append(cam);
+    pick.addEventListener('click', function () { input.click(); });
+    input.addEventListener('change', action(async function () {
+      var file = input.files && input.files[0];
+      input.value = '';
+      if (!file) return;
+      var photo = await shrinkPhoto(file);
+      // A new name each time: photos are cached for a month
+      var name = 'user-' + u.id + '-' + Date.now().toString(36) + '.jpg';
+      await uploadFile('userpictures', name, photo);
+      await api('PUT', 'users/' + u.id, { username: u.username, first_name: u.first_name, last_name: u.last_name,
+        picture_file_name: name });
+      if (has) api('DELETE', 'files/userpictures/' + fileKey(u.picture_file_name)).catch(function () {});
+      flash('Photo saved for ' + callName(u) + '.');
+      await loadUsers();
+    }));
+    var remove = null;
+    if (has) {
+      remove = h('button', { type: 'button', class: 'link remove', text: 'Remove',
+        'aria-label': 'Remove ' + callName(u) + '\u2019s photo' });
+      remove.addEventListener('click', action(async function () {
+        if (!confirm('Remove ' + callName(u) + '\u2019s photo?')) return;
+        await api('PUT', 'users/' + u.id, { username: u.username, first_name: u.first_name, last_name: u.last_name,
+          picture_file_name: null });
+        api('DELETE', 'files/userpictures/' + fileKey(u.picture_file_name)).catch(function () {});
+        flash('Photo removed for ' + callName(u) + '.');
+        await loadUsers();
+      }));
+    }
+    return h('div', { class: 'photo' }, pick, input, remove);
+  }
+
+  // First and last name and username, saved together; Save shows once something has changed
+  function profileForm(u, self, person) {
+    var field = function (label, name, value, wide) {
+      return h('label', { class: wide ? 'wide' : '' }, label,
+        h('input', { name: name, value: value || '', autocomplete: 'off', spellcheck: 'false' }));
+    };
+    var undo = h('button', { type: 'button', class: 'small secondary', text: 'Undo' });
+    var form = h('form', { class: 'fields', autocomplete: 'off' },
+      field('First name', 'first_name', u.first_name), field('Last name', 'last_name', u.last_name),
+      field('Username', 'username', u.username, true),
+      h('span', { class: 'hint wide', text: 'Sign-in ignores capitals, so no two people can differ only by case.' }),
+      h('div', { class: 'savebar wide' }, h('span', { text: 'Unsaved changes' }), undo, h('button', { class: 'small', text: 'Save' })));
+    form.username.required = true;
+    var saved = function (name) { return (name === 'username' ? u.username : u[name]) || ''; };
+    var check = function () {
+      person.classList.toggle('dirty', ['first_name', 'last_name', 'username'].some(function (n) {
+        return form[n].value !== saved(n);
+      }));
+    };
+    form.addEventListener('input', check);
+    undo.addEventListener('click', function () {
+      ['first_name', 'last_name', 'username'].forEach(function (n) { form[n].value = saved(n); });
+      check();
+    });
+    form.addEventListener('submit', action(async function () {
+      var body = { username: form.username.value.trim(), first_name: form.first_name.value.trim() || null,
+        last_name: form.last_name.value.trim() || null };
+      if (!body.username) throw new Error('A username is required.');
+      await api('PUT', 'users/' + u.id, body);
+      person.classList.remove('dirty');
+      flash('Saved ' + (body.first_name || body.username) + '.');
+      // Your own name is also in Account and the header
+      if (self) await load(); else await loadUsers();
+    }));
+    return form;
+  }
+
+  // Set password, for anyone but yourself (yours is changed under Account, with your current one)
+  function passwordPart(u, self) {
+    if (self) return [h('p', { class: 'legend', text: 'Change your own password under Account.' })];
+    var reset = h('button', { type: 'button', class: 'small secondary', text: 'Set password' });
+    var pwForm = h('form', { class: 'pwf', autocomplete: 'off', hidden: '' },
+      pwField('password', 'New password for ' + callName(u)), pwField('password2', 'Repeat password'),
+      h('div', { class: 'form-actions' }, h('button', { class: 'small', text: 'Save password' }),
+        h('button', { type: 'button', class: 'small secondary', text: 'Cancel', onclick: function () {
+          clearForm(pwForm); pwForm.hidden = true; reset.hidden = false;
+        } })));
+    reset.addEventListener('click', function () {
+      reset.hidden = true;
+      pwForm.hidden = false;
+      pwForm.password.focus();
+    });
+    pwForm.addEventListener('submit', action(async function () {
+      if (!passwordsMatch(pwForm, 'password')) return;
+      await api('PUT', 'users/' + u.id, { username: u.username, first_name: u.first_name, last_name: u.last_name,
+        password: pwForm.password.value });
+      clearForm(pwForm);
+      pwForm.hidden = true;
+      reset.hidden = false;
+      flash('Password changed for ' + callName(u) + '.');
+    }));
+    return [h('div', { class: 'row' }, reset), pwForm];
+  }
+
+  function section(title) {
+    var s = h('div', { class: 'section' });
+    if (title) s.append(h('h3', { text: title }));
+    for (var i = 1; i < arguments.length; i++) if (arguments[i] != null) s.append(arguments[i]);
+    return s;
+  }
+
   async function loadUsers() {
     var users = await api('GET', 'users?order=username');
+    // By name as people read it, capitals ignored
+    users.sort(function (x, y) { return fullName(x).localeCompare(fullName(y), undefined, { sensitivity: 'base' }); });
     summarize('users', plural(users.length, 'user'));
     $('users-card').hidden = false;
     var list = $('users');
-    var wasOpen = {}, accessOpen = {};
-    for (var id in keyFolds) wasOpen[id] = keyFolds[id].box.open;
-    list.querySelectorAll('details.access-fold[open]').forEach(function (d) { accessOpen[d.dataset.user] = true; });
     list.replaceChildren();
     keyFolds = {};
     users.forEach(function (u) {
       var self = u.id === me.user.id;
-      // Your own password is changed under Account, with your current one
-      var reset = self ? null : h('button', { class: 'small secondary', text: 'Set password' });
-      var pwForm = self ? null : h('form', { autocomplete: 'off', hidden: '' },
-        pwField('password', 'New password for ' + u.username), pwField('password2', 'Repeat password'),
-        h('div', { class: 'form-actions' }, h('button', { class: 'small', text: 'Save password' }),
-          h('button', { type: 'button', class: 'small secondary', text: 'Cancel', onclick: function () {
-            clearForm(pwForm); pwForm.hidden = true; reset.hidden = false;
-          } })));
-      if (reset) {
-        reset.addEventListener('click', function () {
-          reset.hidden = true;
-          pwForm.hidden = false;
-          pwForm.password.focus();
+      var person = h('div', { class: 'person' + (openUser === u.id ? ' open' : '') });
+      var keysMeta = h('span', { text: '' });
+      var chips = h('span', { class: 'chips' }, self ? h('span', { class: 'chip', text: 'you' }) : null);
+      var chev = h('span', { class: 'chev' });
+      chev.innerHTML = CHEVRON;
+      var row = h('button', { type: 'button', class: 'person-row', 'aria-expanded': String(openUser === u.id) },
+        avatar(u),
+        h('span', { class: 'who' }, h('strong', { text: fullName(u) }),
+          h('span', { class: 'meta' }, u.username, keysMeta)),
+        chips, chev);
+      row.addEventListener('click', function () {
+        var opening = !person.classList.contains('open');
+        list.querySelectorAll('.person.open').forEach(function (p) {
+          p.classList.remove('open');
+          p.querySelector('.person-row').setAttribute('aria-expanded', 'false');
         });
-        pwForm.addEventListener('submit', action(async function () {
-          if (!passwordsMatch(pwForm, 'password')) return;
-          await api('PUT', 'users/' + u.id, { username: u.username, first_name: u.first_name, last_name: u.last_name,
-            password: pwForm.password.value });
-          clearForm(pwForm);
-          pwForm.hidden = true;
-          reset.hidden = false;
-          flash('Password changed for ' + u.username + '.');
-        }));
-      }
-      // Delete: the subtle trash icon Basil Web uses, top right
-      var del = h('button', { class: 'icon-btn danger', title: 'Delete ' + u.username, 'aria-label': 'Delete ' + u.username });
-      del.innerHTML = TRASH;
-      del.addEventListener('click', action(async function () {
-        if (!confirm('Delete ' + u.username + '? Their API keys stop working.')) return;
-        await api('DELETE', 'users/' + u.id);
-        flash(u.username + ' deleted.');
-        await loadUsers();
+        person.classList.toggle('open', opening);
+        row.setAttribute('aria-expanded', String(opening));
+        openUser = opening ? u.id : null;
+      });
+
+      var role = h('div', {});
+      var access = h('div', {});
+      var keyList = h('div', { class: 'key-list' });
+      var keyName = h('input', { name: 'description', maxlength: '100', 'aria-label': 'New key\u2019s name',
+        placeholder: 'What it\u2019s for, e.g. Kitchen tablet' });
+      var keyForm = h('form', { class: 'newkey' }, keyName, h('button', { class: 'small', text: 'Create key' }));
+      keyForm.addEventListener('submit', action(async function () {
+        var key = await api('POST', 'admin/api-keys', { description: keyName.value, user_id: u.id });
+        keyName.value = '';
+        flash('Key created. Scan its QR code with the Basil app, or use Show or Copy. It stays listed here.');
+        await loadKeys(key.id);
       }));
-      var tags = h('span', {});
-      // Access folds like API keys; each change saves as it's made
-      var access = h('div', { class: 'list' });
-      var accessFold = h('details', { class: 'keys access-fold' }, h('summary', { text: 'Access' }), access);
-      accessFold.open = !!accessOpen[String(u.id)];
-      accessFold.dataset.user = String(u.id);
-      var item = h('div', { class: 'item' },
-        h('div', { class: 'user-head' },
-          h('div', { class: 'name' }, h('strong', { text: userLabel(u) }), self ? h('span', { class: 'tag', text: 'you' }) : null, tags),
-          self ? h('span', { class: 'meta', text: 'Change your password under Account.' }) : reset, del && !self ? del : null),
-        pwForm, accessFold, keyFold(u, wasOpen[String(u.id)]));
-      list.append(item);
-      loadAccess(u, self, tags, access);
+      keyFolds[String(u.id)] = {
+        list: keyList, name: callName(u),
+        setCount: function (n) { keysMeta.textContent = ' \u00b7 ' + (n ? plural(n, 'key') : 'no keys'); },
+        open: function () { if (!person.classList.contains('open')) row.click(); },
+      };
+
+      var foot = h('div', { class: 'foot' }, h('small', { text: 'Role and access save as you change them.' }));
+      if (!self) {
+        var del = h('button', { type: 'button', class: 'link danger', text: 'Delete ' + callName(u) });
+        del.addEventListener('click', action(async function () {
+          if (!confirm('Delete ' + fullName(u) + ' (' + u.username + ')? Their API keys stop working.')) return;
+          await api('DELETE', 'users/' + u.id);
+          if (openUser === u.id) openUser = null;
+          flash(fullName(u) + ' deleted.');
+          await loadUsers();
+        }));
+        foot.append(del);
+      }
+
+      var detail = h('div', { class: 'person-detail' },
+        section(null,
+          h('div', { class: 'profile' }, photoBlock(u), profileForm(u, self, person))),
+        section(null, ...passwordPart(u, self)),
+        section('Role', role),
+        section('Access', access),
+        section('API keys', keyList, keyForm),
+        foot);
+      person.append(row, detail);
+      list.append(person);
+      loadAccess(u, self, chips, role, access);
     });
     await loadKeys();
   }
 
   // Back on this tab: lists added or deleted in Basil Web meanwhile show in each user's access as they
-  // are now. Not while one is being changed (a password form open, or focus in the list)
+  // are now. Not while someone is being changed (unsaved changes, a password form open, or focus in the list)
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState !== 'visible' || !me || !me.is_admin || $('users-card').hidden) return;
     var list = $('users');
-    if (list.contains(document.activeElement) || list.querySelector('.item > form:not([hidden])')) return;
+    if (list.contains(document.activeElement) || list.querySelector('.person.dirty, form.pwf:not([hidden])')) return;
     loadUsers().catch(function () {});
   });
-
-  // "API keys · 2" under a user: their keys, and a form to make them one
-  function keyFold(u, open) {
-    var count = h('summary', { text: 'API keys' });
-    var keyList = h('div');
-    var name = h('input', { name: 'description', maxlength: '100', 'aria-label': 'New key\u2019s name',
-      placeholder: 'What it\u2019s for, e.g. Kitchen tablet' });
-    var form = h('form', {}, name, h('button', { class: 'small', text: 'Create key' }));
-    form.addEventListener('submit', action(async function (e) {
-      e.preventDefault();
-      var key = await api('POST', 'admin/api-keys', { description: name.value, user_id: u.id });
-      name.value = '';
-      flash('Key created. Scan its QR code with the Basil app, or use Show or Copy. It stays listed here.');
-      await loadKeys(key.id);
-    }));
-    var box = h('details', { class: 'keys' }, count, h('div', { class: 'list' }, keyList, form));
-    box.open = !!open;
-    keyFolds[String(u.id)] = { box: box, count: count, list: keyList };
-    return box;
-  }
 
 
   // ------------------------------------------------------------ user access
@@ -1303,89 +1570,108 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     '2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 ' +
     '19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></svg>';
 
-  // Material's delete, as Basil Web's trash icon
-  var TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
-
   function aiAllowed(u) { return gemini.allowed_user_ids.indexOf(u.id) >= 0; }
 
-  function aiMark(u) {
-    if (!aiAllowed(u)) return '';
-    var mark = h('span', { class: 'ai-mark', title: 'AI on', 'aria-label': 'AI on' });
-    mark.innerHTML = SPARKLES;
-    return mark;
+  // An on/off switch with its title and a line under it; [toggle] saves, and the switch flips back if it fails
+  function switchRow(title, sub, on, locked, toggle) {
+    var sw = h('button', { type: 'button', class: 'switch' + (on ? ' on' : ''), role: 'switch',
+      'aria-checked': String(on), 'aria-label': title });
+    if (locked) sw.disabled = true;
+    sw.addEventListener('click', action(async function () {
+      var next = !sw.classList.contains('on');
+      sw.classList.toggle('on', next);
+      sw.setAttribute('aria-checked', String(next));
+      try { await toggle(next); } catch (err) {
+        sw.classList.toggle('on', !next);
+        sw.setAttribute('aria-checked', String(!next));
+        throw err;
+      }
+    }));
+    return h('div', { class: 'switch-row' }, h('div', { class: 'text' }, title, h('small', { text: sub })), sw);
   }
 
-  async function loadAccess(u, self, tags, box) {
+  // None, View, Edit or Manage as one pill; [pick] saves the level clicked
+  function levelPill(label, current, pick) {
+    var pill = h('span', { class: 'levels', role: 'radiogroup', 'aria-label': label });
+    LEVELS.forEach(function (l) {
+      var b = h('button', { type: 'button', role: 'radio', 'data-l': l[0], text: l[1],
+        'aria-checked': String(l[0] === current), class: l[0] === current ? 'on' : '' });
+      b.addEventListener('click', action(async function () { await pick(l[0]); }));
+      pill.append(b);
+    });
+    return pill;
+  }
+
+  async function loadAccess(u, self, chips, role, access) {
     var a = await api('GET', 'admin/users/' + u.id + '/modules');
-    var draw = function () {
-      tags.replaceChildren(a.is_admin ? h('span', { class: 'tag', text: 'admin' }) : '', aiMark(u));
-      var admin = h('input', { type: 'checkbox' });
-      admin.checked = a.is_admin;
-      admin.disabled = self;
-      admin.addEventListener('change', action(async function () {
-        try {
-          a = await api('PUT', 'admin/users/' + u.id + '/modules', { is_admin: admin.checked });
-        } catch (err) { admin.checked = !admin.checked; throw err; }
-        flash(u.username + (a.is_admin ? ' is an admin now.' : ' is no longer an admin.'));
-        draw();
-      }));
-      // Scan only: the apps show Scan alone, and the device can't switch it off
-      var scanOnly = h('input', { type: 'checkbox' });
-      scanOnly.checked = a.scan_only;
-      scanOnly.addEventListener('change', action(async function () {
-        try {
-          a = await api('PUT', 'admin/users/' + u.id + '/modules', { scan_only: scanOnly.checked });
-        } catch (err) { scanOnly.checked = !scanOnly.checked; throw err; }
-      }));
-      var rows = [h('label', { class: 'meta check' }, admin,
-        self ? 'Admin (you can\u2019t take this away from yourself)' : 'Admin: can use and set up everything, and manage this server'),
-        h('label', { class: 'meta check' }, scanOnly,
-          'Scan only: Basil Web and the Android app show Scan and nothing else, and it can\u2019t be switched off on the device')];
-      // AI in the apps: the server's Gemini key, or the user's own. Off, neither works for them.
-      var ai = h('input', { type: 'checkbox' });
-      ai.checked = aiAllowed(u);
-      ai.addEventListener('change', action(async function () {
-        try {
-          await api('PUT', 'admin/users/' + u.id + '/ai', { allowed: ai.checked });
-        } catch (err) { ai.checked = !ai.checked; throw err; }
-        gemini.allowed_user_ids = ai.checked ? gemini.allowed_user_ids.concat([u.id])
-          : gemini.allowed_user_ids.filter(function (id) { return id !== u.id; });
-        tags.replaceChildren(a.is_admin ? h('span', { class: 'tag', text: 'admin' }) : '', aiMark(u));
-      }));
-      rows.push(h('label', { class: 'meta check' }, ai,
-        gemini.configured ? 'AI: may use this server\u2019s Gemini key, or a key of their own in the apps'
-          : 'AI: may use a Gemini key of their own in the apps'));
-      if (!a.is_admin) {
-        var grid = h('div', { class: 'access' }, h('div', { class: 'head', text: 'Modules' }));
-        var entitiesHead = false;
-        a.modules.forEach(function (m) {
-          if (m.key.indexOf('entity:') === 0 && !entitiesHead) {
-            entitiesHead = true;
-            grid.append(h('div', { class: 'head', text: 'Custom entities' }));
-          }
-          var pick = h('select', { class: m.access, 'aria-label': m.name + ' access' });
-          LEVELS.forEach(function (l) { pick.append(h('option', { value: l[0], text: l[1] })); });
-          pick.value = m.access;
-          pick.addEventListener('change', action(async function () {
-            var body = { modules: {} };
-            body.modules[m.key] = pick.value;
-            try {
-              a = await api('PUT', 'admin/users/' + u.id + '/modules', body);
-            } catch (err) { pick.value = m.access; throw err; }
-            m.access = pick.value;
-            pick.className = pick.value;
-          }));
-          grid.append(h('span', { text: m.name }), pick);
-        });
-        rows.push(grid);
-        rows.push(h('p', { class: 'hint', text: 'None hides a module in every app. View can see it but not change it. ' +
-          'Edit uses it day to day. Manage also sets it up: products and locations, the shopping lists, chores, ' +
-          'a custom entity\u2019s fields.' }));
+    var save = async function (body) { a = await api('PUT', 'admin/users/' + u.id + '/modules', body); };
+    var drawChips = function () {
+      var ai = null;
+      if (aiAllowed(u)) {
+        ai = h('span', { class: 'chip', title: 'AI on' });
+        ai.innerHTML = SPARKLES;
+        ai.append('AI');
       }
-      rows.push(h('p', { class: 'hint', text: 'Changes save as you make them.' }));
-      box.replaceChildren.apply(box, rows);
+      chips.replaceChildren(self ? h('span', { class: 'chip', text: 'you' }) : '',
+        a.is_admin ? h('span', { class: 'chip admin', text: 'Admin' }) : '',
+        a.scan_only ? h('span', { class: 'chip scan', text: 'Scan only' }) : '', ai || '');
     };
-    draw();
+    var drawAccess = function () {
+      if (a.is_admin) {
+        access.replaceChildren(h('div', { class: 'admin-note',
+          text: 'Admins can use and set up everything, so there\u2019s nothing to pick here.' }));
+        return;
+      }
+      var grid = h('div', { class: 'access' });
+      var everyLevel = a.modules.length && a.modules.every(function (m) { return m.access === a.modules[0].access; })
+        ? a.modules[0].access : '';
+      grid.append(h('div', { class: 'all' }, h('span', { text: 'Set all' }),
+        levelPill('Every module and list', everyLevel, async function (level) {
+          var body = { modules: {} };
+          a.modules.forEach(function (m) { body.modules[m.key] = level; });
+          await save(body);
+          drawAccess();
+        })));
+      var listsHead = false;
+      a.modules.forEach(function (m) {
+        if (m.key.indexOf('entity:') === 0 && !listsHead) {
+          listsHead = true;
+          grid.append(h('div', { class: 'sub', text: 'Custom lists' }));
+        }
+        grid.append(h('span', { text: m.name }), levelPill(m.name + ' access', m.access, async function (level) {
+          var body = { modules: {} };
+          body.modules[m.key] = level;
+          await save(body);
+          drawAccess();
+        }));
+      });
+      access.replaceChildren(grid, h('p', { class: 'legend' },
+        h('b', { text: 'None' }), ' hides it in every app \u00b7 ', h('b', { text: 'View' }), ' can look \u00b7 ',
+        h('b', { text: 'Edit' }), ' uses it day to day \u00b7 ', h('b', { text: 'Manage' }),
+        ' also sets it up: products and locations, the shopping lists, chores, a list\u2019s fields'));
+    };
+    role.replaceChildren(
+      switchRow('Admin', self ? 'You can\u2019t take this away from yourself'
+        : 'Can use and set up everything, and manage this server', a.is_admin, self, async function (on) {
+        await save({ is_admin: on });
+        flash(callName(u) + (a.is_admin ? ' is an admin now.' : ' is no longer an admin.'));
+        drawChips();
+        drawAccess();
+      }),
+      switchRow('Scan only', 'Basil Web and the Android app show Scan and nothing else, and the device can\u2019t switch it off',
+        a.scan_only, false, async function (on) {
+          await save({ scan_only: on });
+          drawChips();
+        }),
+      switchRow('AI', gemini.configured ? 'May use this server\u2019s Gemini key, or a key of their own in the apps'
+        : 'May use a Gemini key of their own in the apps', aiAllowed(u), false, async function (on) {
+        await api('PUT', 'admin/users/' + u.id + '/ai', { allowed: on });
+        gemini.allowed_user_ids = on ? gemini.allowed_user_ids.concat([u.id])
+          : gemini.allowed_user_ids.filter(function (id) { return id !== u.id; });
+        drawChips();
+      }));
+    drawChips();
+    drawAccess();
   }
 
 
@@ -1697,7 +1983,8 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   $('user-form').addEventListener('submit', action(async function (e) {
     if (!passwordsMatch(e.target, 'password')) return;
-    var body = { username: e.target.username.value.trim(), password: e.target.password.value };
+    var body = { username: e.target.username.value.trim(), password: e.target.password.value,
+      first_name: e.target.first_name.value.trim() || null, last_name: e.target.last_name.value.trim() || null };
     await api('POST', 'users', body);
     showNewUser(false);
     flash(body.username + ' added.');

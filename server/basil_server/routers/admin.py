@@ -61,7 +61,7 @@ from ..deps import SESSION_HEADER, get_ctx, json_body
 from ..errors import GrocyError
 from ..services import apikeys, catalogs, devices, gemini, grocy_import, labels, module_access, mqtt, sessions
 from ..services.common import is_iso_datetime
-from ..services.users import verify_password
+from ..services.users import find_by_username, verify_password
 
 router = APIRouter(prefix='/admin')
 
@@ -110,7 +110,7 @@ def login(request: Request, body: dict = Depends(json_body)):
 	password = str(body.get('password') or '')
 	db = Database(request.app.state.config.db_path)
 	try:
-		user = db.one('SELECT * FROM users WHERE username = ?', [username]) if username else None
+		user = find_by_username(db, username)
 		if user is None or not verify_password(user.get('password'), password):
 			time.sleep(1)  # slows down guessing
 			raise GrocyError('Wrong username or password', 401)

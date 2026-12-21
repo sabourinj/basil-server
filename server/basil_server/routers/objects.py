@@ -206,8 +206,11 @@ def edit_object(entity: str, object_id: str, body: dict = Depends(json_body), ct
 		ctx.require('ADMIN')
 	_clean_userfield(entity, body)
 	with ctx.db.transaction():
-		if ctx.db.get(entity, object_id) is None:
+		current = ctx.db.get(entity, object_id)
+		if current is None:
 			raise GrocyError('Object not found')
+		if entity == 'userentities':
+			item_codes.check_prefix_change(ctx.db, current, body)
 		ctx.db.update(entity, object_id, body)
 		_auto_add_missing(ctx, entity)
 	return Response(status_code=204)

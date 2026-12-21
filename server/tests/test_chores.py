@@ -292,3 +292,63 @@ def test_consumes_a_product_on_execution(api, product):
 def test_merge_is_not_implemented(api):
 	c = chore(api, 'Dust')
 	assert api.post(f'/chores/{c}/merge/{c}', expect=501)['error_message']
+
+
+def test_two_chores_can_share_a_name(api):
+	"""Migration 9017: one "Pack snacks" per child, each assigned to its own person and done on its own."""
+	connor, cooper = user(api, 'connor', 'Connor'), user(api, 'cooper', 'Cooper')
+	a = chore(api, 'Pack snacks', assignment_type='who-least-did-first', assignment_config=str(connor))
+	b = chore(api, 'Pack snacks', assignment_type='who-least-did-first', assignment_config=str(cooper))
+	assert a != b
+	for c in (a, b):
+		api.post('/chores/executions/calculate-next-assignments', {'chore_id': c}, expect=204)
+	assert current(api, a)['next_execution_assigned_to_user_id'] == connor
+	assert current(api, b)['next_execution_assigned_to_user_id'] == cooper
+	track(api, a, '2026-01-01 08:00:00')
+	assert current(api, a)['last_tracked_time'].startswith('2026-01-01')
+	assert current(api, b)['last_tracked_time'] is None
+	# The table's triggers came through: a start date fills in, and deleting a chore takes its log
+	assert api.get(f'/objects/chores/{a}')['start_date']
+	api.delete(f'/objects/chores/{a}')
+	assert api.get(f'/objects/chores_log?query[]=chore_id={a}') == []
+
+
+def test_migration_9017_keeps_chores_ids_and_triggers(tmp_path, monkeypatch):
+	"""An existing database, migrated before 9017: its chores keep their ids, log, triggers and next id."""
+	import sqlite3
+
+	from basil_server import db as db_module
+	from basil_server.config import Config
+	from basil_server.db import migrate
+
+	config = Config(tmp_path / 'data')
+	monkeypatch.setattr(db_module, 'PHP_MIGRATIONS', db_module.PHP_MIGRATIONS - {9017})
+	migrate(config)
+	monkeypatch.undo()
+	con = sqlite3.connect(config.db_path)
+	con.execute("INSERT INTO chores (id, name, period_type) VALUES (7, 'Pack snacks', 'daily')")
+	con.execute("INSERT INTO chores (id, name, period_type) VALUES (9, 'Feed fish', 'daily')")
+	con.execute("DELETE FROM chores WHERE id = 9")
+	con.execute("INSERT INTO chores_log (chore_id, tracked_time) VALUES (7, '2026-01-02 08:00:00')")
+	con.commit()
+	try:
+		con.execute("INSERT INTO chores (name, period_type) VALUES ('Pack snacks', 'daily')")
+		raise AssertionError('names were unique before 9017')
+	except sqlite3.IntegrityError:
+		pass
+	con.close()
+
+	assert migrate(config) == 1
+	con = sqlite3.connect(config.db_path)
+	try:
+		con.execute("INSERT INTO chores (name, period_type) VALUES ('Pack snacks', 'daily')")
+		ids = [r[0] for r in con.execute("SELECT id FROM chores WHERE name = 'Pack snacks' ORDER BY id")]
+		assert ids == [7, 10]  # 9 was used once, so the next is 10
+		assert con.execute('SELECT start_date FROM chores WHERE id = 10').fetchone()[0]  # trigger
+		assert con.execute('SELECT COUNT(*) FROM chores_current').fetchone()[0] == 2  # views read the new table
+		con.execute('DELETE FROM chores WHERE id = 7')
+		assert con.execute('SELECT COUNT(*) FROM chores_log WHERE chore_id = 7').fetchone()[0] == 0  # trigger
+		names = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE tbl_name = 'chores' ORDER BY name")]
+		assert 'ix_chores_performance1' in names and 'cascade_chore_removal' in names and 'chores_9017_old' not in names
+	finally:
+		con.close()

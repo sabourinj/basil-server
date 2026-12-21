@@ -10,6 +10,7 @@ from ..context import Ctx
 from ..deps import get_ctx, json_body
 from ..query import filtered, query_list
 from ..services import module_access
+from ..services.users import KEEP
 
 router = APIRouter()
 
@@ -40,7 +41,7 @@ def edit_user(user_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(
 	ctx.require('USERS_EDIT_SELF' if user_id == ctx.user_id else 'USERS_EDIT')
 	with ctx.db.transaction():
 		ctx.users.edit_user(user_id, body.get('username'), body.get('first_name'), body.get('last_name'), _password(body),
-			body.get('picture_file_name'))
+			body['picture_file_name'] if 'picture_file_name' in body else KEEP)
 	return Response(status_code=204)
 
 

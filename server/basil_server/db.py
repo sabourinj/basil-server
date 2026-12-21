@@ -213,10 +213,18 @@ def _php_migration(db: Database, number: int, config):
 		# manuals move to the custom field files (services/equipment_batteries.py)
 		from .services import equipment_batteries
 		return equipment_batteries.migrate_9014(db, getattr(config, 'storage_path', None))
+	elif number == 9016:
+		# Basil's own: items already in a numbered list get their codes (services/item_codes.py)
+		from .services import item_codes
+		item_codes.migrate_9016(db)
+	elif number == 9017:
+		# Basil's own: chores may share a name (services/chores.py)
+		from .services import chores
+		chores.migrate_9017(db)
 
 
-# grocy's PHP migrations, ported, and Basil's own that need Python (9006, 9014)
-PHP_MIGRATIONS = {27, 31, 63, 144, 162, 240, 242, 8888, 9006, 9014}
+# grocy's PHP migrations, ported, and Basil's own that need Python (9006, 9014, 9016, 9017)
+PHP_MIGRATIONS = {27, 31, 63, 144, 162, 240, 242, 8888, 9006, 9014, 9016, 9017}
 DOALWAYS_MIGRATION_ID = 8888
 
 
