@@ -143,6 +143,9 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
 .pw-line { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; flex-basis:100%; }
 .pw-line > button { flex:none; }
 .pair .pw { flex-basis:11rem; }
+.account-head { justify-content:space-between; }
+.account-head dl { flex:1 1 auto; }
+.pw-title { color:#D3D3D3; }
 .form-actions { display:flex; gap:.5rem; flex-wrap:wrap; flex-basis:100%; }
 .item form { margin-top:.5rem; }
 /* A user's API keys, folded under them */
@@ -361,7 +364,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   </details>
 
   <details class="card fold" id="lookup-card" data-fold="lookup" hidden>
-    <summary><h2>Unknown barcodes</h2><span class="sum" id="lookup-sum"></span></summary>
+    <summary><h2>Product lookup</h2><span class="sum" id="lookup-sum"></span></summary>
     <p class="hint" style="margin-top:0">When a Basil app scans a barcode this server doesn't know, the server can ask
       these catalogs for its name, brand and picture, top to bottom, and the app adds the product from the first that
       knows it. Drag a catalog by its handle, or use the arrow keys on the handle, to change the order. With every
@@ -372,14 +375,15 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   <details class="card fold" id="account-card" data-fold="account">
     <summary><h2>Account</h2><span class="sum" id="account-sum"></span></summary>
-    <dl><dt>Signed in as</dt><dd id="whoami"></dd></dl>
-    <form id="pw-form" style="margin-top:.75rem">
-      <div class="pw-line"><span class="pw"><input name="current_password" type="password" placeholder="Current password" autocomplete="current-password" required aria-label="Current password"><button type="button" class="show" aria-label="Show password"></button></span>
-        <button class="secondary">Change password</button></div>
-      <div class="pw-line pair">      <span class="pw"><input name="new_password" type="password" placeholder="New password" autocomplete="new-password" required minlength="8" aria-label="New password"><button type="button" class="show" aria-label="Show password"></button></span>
-      <span class="pw"><input name="new_password2" type="password" placeholder="Repeat new password" autocomplete="new-password" required minlength="8" aria-label="Repeat new password"><button type="button" class="show" aria-label="Show password"></button></span></div>
+    <div class="row account-head"><dl><dt>Signed in as</dt><dd id="whoami"></dd></dl>
+      <span id="signout-row"><button class="secondary" id="signout">Sign out</button></span></div>
+    <form id="pw-form" class="sep">
+      <div class="pw-line"><span class="pw-title">Change password</span></div>
+      <div class="pw-line"><span class="pw"><input name="current_password" type="password" placeholder="Current password" autocomplete="current-password" required aria-label="Current password"><button type="button" class="show" aria-label="Show password"></button></span></div>
+      <div class="pw-line pair"><span class="pw"><input name="new_password" type="password" placeholder="New password" autocomplete="new-password" required minlength="8" aria-label="New password"><button type="button" class="show" aria-label="Show password"></button></span>
+        <span class="pw"><input name="new_password2" type="password" placeholder="Repeat new password" autocomplete="new-password" required minlength="8" aria-label="Repeat new password"><button type="button" class="show" aria-label="Show password"></button></span></div>
+      <div class="pw-line"><button class="secondary">Change password</button></div>
     </form>
-    <div class="row" id="signout-row" style="margin-top:.75rem"><button class="secondary" id="signout">Sign out</button></div>
   </details>
   </div>
 
@@ -400,22 +404,24 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   <details class="card fold" id="printer-card" data-fold="printer" hidden>
     <summary><h2>Label printer</h2><span class="sum" id="printer-sum"></span></summary>
     <p class="hint" style="margin-top:0">Basil apps print product and stock labels through this server, which sends
-      each label to a label printer service such as brotherql_grocylabels, the way grocy's label printer webhook did.
+      each label to a label printer service such as
+      <a href="https://github.com/sabourinj/brotherql_grocylabels" target="_blank" rel="noopener">brotherql_grocylabels</a>.
       Give the service's print address, e.g. <code>http://192.168.1.10:8000/print</code>.</p>
     <form id="printer-form" autocomplete="off">
       <input id="printer-url" type="url" placeholder="http://192.168.1.10:8000/print" spellcheck="false"
         aria-label="Label printer address">
       <button class="secondary">Save</button>
+      <button type="button" class="secondary" id="printer-test">Print a test label</button>
+      <button type="button" class="small secondary" id="printer-addon" hidden>Use the Brother QL add-on</button>
     </form>
-    <div class="row"><button type="button" class="small secondary" id="printer-addon" hidden>Use the Brother QL add-on</button>
-      <button type="button" class="small secondary" id="printer-test">Print a test label</button></div>
     <p class="hint" id="printer-status"></p>
   </details>
 
   <details class="card fold" id="mqtt-card" data-fold="mqtt" hidden>
     <summary><h2>MQTT broker</h2><span class="sum" id="mqtt-sum"></span></summary>
     <p class="hint" style="margin-top:0">Basil Capture's scanners and their screens talk over MQTT, through a broker you
-      run yourself, such as Home Assistant's Mosquitto add-on. Give its address on your home network and a user for
+      run yourself, such as Home Assistant's
+      <a href="https://github.com/home-assistant/addons/tree/master/mosquitto" target="_blank" rel="noopener">Mosquitto add-on</a>. Give its address on your home network and a user for
       Basil. Paired Capture devices get these from this server, so you only enter them here.</p>
     <form id="mqtt-form" autocomplete="off">
       <input id="mqtt-host" placeholder="Broker address, e.g. 192.168.1.10" spellcheck="false" aria-label="Broker address">

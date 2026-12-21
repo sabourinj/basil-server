@@ -127,8 +127,8 @@ def device_heartbeat(request: Request, body: dict = Depends(json_body), ctx: Ctx
 def barcode_lookup(barcode: str, request: Request, ctx: Ctx = Depends(get_ctx)):
 	on = [p for p in catalogs.providers(ctx.config) if p['on']]
 	if not on:
-		return _error(404, 'Looking up unknown barcodes is off on this server. An admin can turn it on on the '
-			'admin page.')
+		return _error(404, 'Looking up unknown barcodes is off on this server. An admin can turn it on under Product '
+			'lookup on the admin page.')
 	code = barcode.strip()
 	if not catalogs.valid_barcode(code):
 		return _error(400, f'{code} is not a product barcode (6 to 14 digits)')

@@ -47,7 +47,7 @@ SOURCES = {
 		'attributes': _attrs(('make', 'Make', 'text'), ('model', 'Model', 'text'), ('year', 'Year', 'number'),
 			('trim', 'Trim', 'text'), ('body', 'Body style', 'text'))},
 	'products': {'name': 'Products', 'code': 'Barcode', 'hint': 'A UPC or EAN barcode, from the catalogs under '
-		'Unknown barcodes on the admin page',
+		'Product lookup on the admin page',
 		'attributes': _attrs(('name', 'Name', 'text'), ('brand', 'Brand', 'text'), ('category', 'Category', 'text'),
 			('picture', 'Picture', 'image'))},
 	'papers': {'name': 'Papers', 'code': 'DOI', 'hint': 'A DOI, such as 10.1000/xyz123, or its doi.org address',

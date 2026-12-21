@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.4
+
+- The admin page's Unknown barcodes card is now called **Product lookup**. The message an app shows when lookup is off, and a custom field's Products lookup, point to it by its new name.
+- The Label printer card links to the brotherql_grocylabels label printer service, and the MQTT broker card to Home Assistant's Mosquitto add-on.
+- The Label printer card's **Print a test label** sits next to Save.
+- The Account card reads top to bottom: who you're signed in as with Sign out beside it, then Change password with the current password, the new one twice, and its button last.
+
 ## 0.8.3
 
 - **Tasks are gone; Chores do the job.** Updating removes grocy's Tasks from this server (migration 9019): the tasks and task categories, any custom fields on them, their permissions and settings, and Tasks in the admin page's Access list. Anything already in Tasks is deleted, so move it to Chores first if you need it. The `/tasks` routes now answer 404, and `FEATURE_FLAG_TASKS` is always off, so the apps hide Tasks.
