@@ -29,7 +29,6 @@ MODULES = (
 	('recipes', 'Recipes', 'FEATURE_FLAG_RECIPES'),
 	('meal_plan', 'Meal plan', 'FEATURE_FLAG_RECIPES'),
 	('chores', 'Chores', 'FEATURE_FLAG_CHORES'),
-	('tasks', 'Tasks', 'FEATURE_FLAG_TASKS'),
 	('calendar', 'Calendar', 'FEATURE_FLAG_CALENDAR'),
 )
 MODULE_NAMES = {m[0]: m[1] for m in MODULES}
@@ -51,9 +50,6 @@ ACTIONS = {
 	'CHORES': ('chores', 'edit'),
 	'CHORE_TRACK_EXECUTION': ('chores', 'edit'),
 	'CHORE_UNDO_EXECUTION': ('chores', 'edit'),
-	'TASKS': ('tasks', 'edit'),
-	'TASKS_UNDO_EXECUTION': ('tasks', 'edit'),
-	'TASKS_MARK_COMPLETED': ('tasks', 'edit'),
 	'CALENDAR': ('calendar', 'edit'),
 }
 
@@ -85,8 +81,6 @@ ENTITIES = {
 	'meal_plan_sections': ('meal_plan', 'view', 'manage', 'manage'),
 	'chores': ('chores', 'view', 'manage', 'manage'),
 	'chores_log': ('chores', 'view', None, None),
-	'tasks': ('tasks', 'view', 'edit', 'edit'),
-	'task_categories': ('tasks', 'view', 'manage', 'manage'),
 }
 # The meal plan lists recipes by name, so Recipes can be read where the meal plan can
 ALSO_READABLE_FROM = {'recipes': ('meal_plan',), 'recipes_pos': ('meal_plan',), 'recipes_pos_resolved': ('meal_plan',),
@@ -99,7 +93,6 @@ READ_PATHS = (
 	('/stock', 'stock'),
 	('/chores', 'chores'),
 	('/recipes', 'recipes'),
-	('/tasks', 'tasks'),
 	('/calendar', 'calendar'),
 )
 
@@ -161,7 +154,7 @@ def hide_new_entity(db, entity_id, user_ids):
 # Each module's root permission in grocy's tree; having it, or any permission under it, is Edit
 GROCY_ROOTS = {
 	'stock': 'STOCK', 'shopping_list': 'SHOPPINGLIST', 'recipes': 'RECIPES', 'meal_plan': 'RECIPES_MEALPLAN',
-	'chores': 'CHORES', 'tasks': 'TASKS', 'calendar': 'CALENDAR',
+	'chores': 'CHORES', 'calendar': 'CALENDAR',
 }
 
 

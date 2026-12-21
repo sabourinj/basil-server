@@ -78,7 +78,6 @@ def grocy(tmp_path, monkeypatch):
 	recipe = api.post('/objects/recipes', {'name': 'Pancakes', 'base_servings': 2})['created_object_id']
 	api.post('/objects/recipes_pos', {'recipe_id': recipe, 'product_id': milk, 'amount': 1})
 	api.post('/objects/meal_plan', {'day': '2026-12-20', 'type': 'recipe', 'recipe_id': recipe, 'recipe_servings': 2})
-	api.post('/objects/tasks', {'name': 'Clean the fridge', 'due_date': '2026-12-21'})
 
 	# Custom entities: one with fields (a text one and a picture), one with fields but a row
 	# that has no values set, and one with no fields at all
@@ -113,16 +112,21 @@ def grocy(tmp_path, monkeypatch):
 
 class GrocyWithEquipment:
 	"""The stand-in grocy's client, plus what basil-server no longer has and grocy does: equipment,
-	batteries, their charge cycles and the equipment manuals (empty unless given)."""
+	batteries, their charge cycles, the equipment manuals and tasks (empty unless given). answers replaces
+	what the stand-in says for a path (a user's permissions, say)."""
 
-	def __init__(self, client, equipment=(), batteries=(), cycles=(), manuals=None):
+	def __init__(self, client, equipment=(), batteries=(), cycles=(), manuals=None, tasks=(), answers=None):
 		self.client = client
-		self.objects = {'equipment': list(equipment), 'batteries': list(batteries), 'battery_charge_cycles': list(cycles)}
+		self.objects = {'equipment': list(equipment), 'batteries': list(batteries), 'battery_charge_cycles': list(cycles),
+			'tasks': list(tasks)}
 		self.manuals = manuals or {}
+		self.answers = answers or {}
 
 	def get(self, url, headers=None):
 		path = url.split('/api', 1)[1]
 		request = httpx.Request('GET', url)
+		if path in self.answers:
+			return httpx.Response(200, content=json.dumps(self.answers[path]), request=request)
 		for table, listed in self.objects.items():
 			if path == f'/objects/{table}':
 				return httpx.Response(200, content=json.dumps(listed), request=request)
@@ -182,7 +186,7 @@ def test_import_from_grocy(grocy, client, config):
 
 	info = admin.post('/admin/grocy-import/check', body)
 	assert info['url'] == 'http://grocy.test'
-	assert not any('equipment' in w or 'batter' in w for w in info['warnings'])
+	assert not any('equipment' in w or 'batter' in w or 'task' in w for w in info['warnings'])
 	assert info['counts']['products'] == 2 and info['counts']['users'] == 2 and info['counts']['recipes'] >= 1
 
 	job = admin.post('/admin/grocy-import', body, expect=202)
@@ -248,7 +252,7 @@ def test_import_from_grocy(grocy, client, config):
 	# equipment or batteries, so there's no custom entity or chore for them either
 	assert sorted(e['name'] for e in api.get('/objects/userentities')) == ['notes', 'pets', 'rooms']
 	assert api.get('/objects/chores') == []
-	assert not any('equipment' in n.lower() or 'batteries' in n.lower() for n in job['notes'])
+	assert not any('equipment' in n.lower() or 'batteries' in n.lower() or 'task' in n.lower() for n in job['notes'])
 	assert len(api.get('/objects/userobjects')) == 4
 	rex, tom = grocy['pets']['rex'], grocy['pets']['tom']
 	rex_values = api.get(f'/userfields/userentity-pets/{rex}')
@@ -436,3 +440,40 @@ def test_import_converts_equipment_and_batteries(grocy, client, config):
 	levels = {m['key']: m['access'] for m in admin.get(f'/admin/users/{kim}/modules')['modules']}
 	assert levels[f"entity:{entities['equipment']['id']}"] == 'view'
 	assert 'equipment' not in levels and 'batteries' not in levels
+
+
+def test_import_leaves_tasks_behind(grocy, client, config):
+	"""Basil has no Tasks (migration 9019): grocy's tasks, task categories, custom fields on tasks, permissions
+	for them and task settings aren't copied, and the check and the notes say how many tasks were left."""
+	source = grocy['api']
+	source.post('/objects/userfields', {'entity': 'tasks', 'name': 'room', 'caption': 'Room', 'type': 'text-single-line'})
+	kim = next(u['id'] for u in source.get('/users') if u['username'] == 'kim')
+	kept = source.get(f'/users/{kim}/permissions')
+	assert kept
+	# grocy's ids for TASKS and TASKS_MARK_COMPLETED, which basil-server's permission_hierarchy no longer has
+	gone = [{'id': 900, 'user_id': kim, 'permission_id': 9001}, {'id': 901, 'user_id': kim, 'permission_id': 9002}]
+	settings = {**source.get('/user/settings'), 'tasks_due_soon_days': 2, 'calendar_color_tasks': '#000000'}
+	client.app.state.grocy_http_client = GrocyWithEquipment(grocy['client'],
+		tasks=[
+			{'id': 1, 'name': 'Clean the fridge', 'due_date': '2026-12-21', 'done': 0, 'category_id': 1, 'userfields': {'room': 'Kitchen'}},
+			{'id': 2, 'name': 'Call the plumber', 'done': 1, 'userfields': None},
+		],
+		answers={f'/users/{kim}/permissions': kept + gone, '/user/settings': settings})
+	admin = session_api(client)
+	body = {'url': 'http://grocy.test', 'api_key': grocy['key']}
+	info = admin.post('/admin/grocy-import/check', body)
+	assert any("grocy has 2 tasks, which Basil doesn't have: they won't be copied" in w for w in info['warnings']), info['warnings']
+	assert 'tasks' not in info['counts']
+	admin.post('/admin/grocy-import', body, expect=202)
+	job = wait_for(admin)
+	assert job['state'] == 'done', job['error']
+	assert any("grocy's 2 tasks weren't imported: Basil has no Tasks" in n for n in job['notes']), job['notes']
+	assert 'tasks' not in job['summary']['counts']
+
+	names = {r[0] for r in sqlite3.connect(config.db_path).execute("SELECT name FROM sqlite_master")}
+	assert not names & {'tasks', 'task_categories', 'tasks_current'}
+	assert not [f for f in rows(config.db_path, 'userfields') if f['entity'] == 'tasks']
+	own = [r['permission_id'] for r in rows(config.db_path, 'user_permissions') if r['user_id'] == kim]
+	assert sorted(own) == sorted(p['permission_id'] for p in kept)
+	keys = {r['key'] for r in rows(config.db_path, 'user_settings')}
+	assert not keys & {'tasks_due_soon_days', 'calendar_color_tasks'}

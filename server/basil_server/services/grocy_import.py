@@ -16,6 +16,10 @@ What grocy's API can't give, and what happens instead:
 
 Basil has no equipment or batteries: grocy's become custom entities, and batteries with a charge
 interval chores, the way migration 9014 converts them (services/equipment_batteries.py).
+
+Basil has no tasks either (migration 9019): grocy's tasks and task categories aren't copied, and the
+notes say how many tasks were left behind. grocy's permissions for them go too, along with any other
+grocy permission Basil doesn't have.
 """
 
 from __future__ import annotations
@@ -36,7 +40,7 @@ import httpx
 
 from ..db import Database, migrate, quote_ident
 from .files import VALID_NAME
-from . import equipment_batteries, module_access
+from . import equipment_batteries, grocy_tasks, module_access
 from .users import UsersService, hash_password
 
 log = logging.getLogger('basil_server')
@@ -46,12 +50,16 @@ log = logging.getLogger('basil_server')
 TABLES = (
 	'quantity_units', 'locations', 'shopping_locations', 'product_groups', 'products',
 	'quantity_unit_conversions', 'product_barcodes', 'stock', 'stock_log', 'shopping_lists', 'shopping_list',
-	'recipes', 'recipes_pos', 'recipes_nestings', 'meal_plan_sections', 'meal_plan', 'task_categories', 'tasks',
+	'recipes', 'recipes_pos', 'recipes_nestings', 'meal_plan_sections', 'meal_plan',
 	'chores', 'chores_log', 'userfields', 'userentities', 'userobjects',
 )
 # Read from grocy but not copied: they become custom entities and chores (services/equipment_batteries.py)
 CONVERTED = equipment_batteries.GROCY_TABLES
 CONVERTED_FIELD_ENTITIES = ('equipment', 'batteries')
+# Read from grocy only to say in the notes how many were left behind: Basil has no tasks (services/grocy_tasks.py)
+LEFT_BEHIND = ('tasks',)
+# grocy's custom fields on what Basil left behind, which aren't copied either
+LEFT_BEHIND_FIELD_ENTITIES = grocy_tasks.GROCY_TABLES
 
 # Emptied in the new database before the copy: the tables above, the ones filled separately,
 # and grocy's caches, which are rebuilt from the copied data at the end
@@ -79,7 +87,7 @@ FILE_COLUMNS = (
 FILE_USERFIELD_TYPES = ('file', 'image')
 
 # The counts the admin page shows before and after
-SUMMARY_TABLES = ('products', 'stock', 'locations', 'shopping_list', 'recipes', 'meal_plan', 'tasks', 'userfields')
+SUMMARY_TABLES = ('products', 'stock', 'locations', 'shopping_list', 'recipes', 'meal_plan', 'userfields')
 
 
 class ImportFailed(Exception):
@@ -177,6 +185,10 @@ def check(source: GrocySource, config) -> dict:
 		warnings.append(f"grocy has {have}, which Basil doesn't have: they'll become {become}"
 			+ (f", and each of the {with_interval} batter{'ies' if with_interval != 1 else 'y'} with a charge interval "
 				'gets a chore to charge it.' if with_interval else '.'))
+	tasks = len(source.get('/objects/tasks'))
+	if tasks:
+		warnings.append(f"grocy has {tasks} task{'s' if tasks != 1 else ''}, which Basil doesn't have: "
+			f"{'they' if tasks != 1 else 'it'} won't be copied. Add any you still need as chores.")
 	remote_currency = _remote_config(source).get('CURRENCY')
 	if remote_currency and remote_currency != config['CURRENCY']:
 		warnings.append(f"grocy's currency is {remote_currency}; basil-server's is {config['CURRENCY']}. "
@@ -257,7 +269,7 @@ def _run(config, source: GrocySource, importer: dict, job: Job):
 # ---------------------------------------------------------------------------------- reading
 
 def _read(source: GrocySource, job: Job) -> dict:
-	tables = TABLES + CONVERTED
+	tables = TABLES + CONVERTED + LEFT_BEHIND
 	steps = len(tables) + 4
 	data: dict = {}
 	for i, table in enumerate(tables):
@@ -486,8 +498,11 @@ def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: 
 	db.execute(f"DELETE FROM sqlite_sequence WHERE name IN ({','.join('?' for _ in CLEARED)})", list(CLEARED))
 
 	copied = dict(data)
-	copied['userfields'] = [f for f in data['userfields'] if f.get('entity') not in CONVERTED_FIELD_ENTITIES]
+	copied['userfields'] = [f for f in data['userfields']
+		if f.get('entity') not in CONVERTED_FIELD_ENTITIES + LEFT_BEHIND_FIELD_ENTITIES]
 	counts = {table: _copy_rows(db, table, copied[table], notes) for table in TABLES}
+	if note := grocy_tasks.import_note(len(data.get('tasks') or [])):
+		notes.append(note)
 	converted = _convert_equipment_batteries(db, data, storage, read_manual or (lambda name: None), notes)
 	counts['converted_objects'] = converted['objects']
 
@@ -519,9 +534,13 @@ def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: 
 		notes.append(f"Your basil-server user {importer_name} isn't in grocy, so it was kept, as an admin.")
 	importer_id = id_by_name[importer_name]
 
+	# grocy's permission ids match basil-server's (both come from grocy's migration 0110), less the ones Basil
+	# dropped with what they were for (equipment, batteries, tasks)
+	known = {r['id'] for r in db.query('SELECT id FROM permission_hierarchy')}
 	for user_id, rows in data['permissions'].items():
 		for r in rows or []:
-			db.insert('user_permissions', {'user_id': user_id, 'permission_id': r['permission_id']})
+			if r.get('permission_id') in known:
+				db.insert('user_permissions', {'user_id': user_id, 'permission_id': r['permission_id']})
 	admin = db.scalar("SELECT id FROM permission_hierarchy WHERE name = 'ADMIN'")
 	if not db.one('SELECT 1 FROM user_permissions WHERE user_id = ? AND permission_id = ?', [importer_id, admin]):
 		db.insert('user_permissions', {'user_id': importer_id, 'permission_id': admin})
@@ -537,7 +556,7 @@ def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: 
 	owner_id = data['owner']['id']
 	settings = UsersService(db, config, owner_id)
 	for key, value in (data['user_settings'] or {}).items():
-		if value is None:
+		if value is None or key in grocy_tasks.SETTINGS:
 			continue
 		settings.set_setting(key, json.dumps(value) if isinstance(value, (dict, list)) else value)
 

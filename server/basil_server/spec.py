@@ -14,8 +14,10 @@ def spec() -> dict:
 	return json.loads(SPEC_PATH.read_text(encoding='utf-8'))
 
 
-# grocy's parts that Basil dropped (migration 9014 turns them into custom entities and chores): not exposed
-DROPPED = ('equipment', 'batteries', 'battery_charge_cycles', 'batteries_current', 'equipmentmanuals')
+# grocy's parts that Basil dropped, not exposed: equipment and batteries (migration 9014 turns them into custom
+# entities and chores) and tasks (migration 9019; chores do their job)
+DROPPED = ('equipment', 'batteries', 'battery_charge_cycles', 'batteries_current', 'equipmentmanuals',
+	'tasks', 'task_categories', 'tasks_current')
 
 
 def _enum(name: str) -> tuple[str, ...]:

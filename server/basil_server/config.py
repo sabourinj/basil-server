@@ -11,7 +11,7 @@ import json
 import os
 from pathlib import Path
 
-VERSION = '0.8.2'
+VERSION = '0.8.3'
 # What /api/system/info reports as grocy_version. Clients use it to check compatibility,
 # so it names the grocy release whose API this server follows.
 GROCY_API_VERSION = {'Version': '4.7.1', 'ReleaseDate': '2026-09-04'}
@@ -48,9 +48,9 @@ DEFAULT_SETTINGS: dict = {
 	'FEATURE_FLAG_SHOPPINGLIST': True,
 	'FEATURE_FLAG_RECIPES': True,
 	'FEATURE_FLAG_CHORES': True,
-	'FEATURE_FLAG_TASKS': True,
-	# Basil has no equipment or batteries: custom entities and chores replace them (migration 9014). Always off,
-	# so apps that know grocy hide them.
+	# Basil has no equipment or batteries: custom entities and chores replace them (migration 9014). No tasks
+	# either: chores do their job (migration 9019). Always off, so apps that know grocy hide them.
+	'FEATURE_FLAG_TASKS': False,
 	'FEATURE_FLAG_BATTERIES': False,
 	'FEATURE_FLAG_EQUIPMENT': False,
 	'FEATURE_FLAG_CALENDAR': False,  # No calendar endpoints in this server yet
@@ -117,9 +117,7 @@ DEFAULT_USER_SETTINGS: dict = {
 	'recipes_show_ingredient_checkbox': False,
 	'chores_due_soon_days': 5,
 	'chores_overview_swap_tracking_buttons': False,
-	'tasks_due_soon_days': 5,
 	'calendar_color_products': '#007bff',
-	'calendar_color_tasks': '#28a745',
 	'calendar_color_chores': '#ffc107',
 	'calendar_color_meal_plan': '#6c757d',
 }
@@ -172,7 +170,7 @@ class Config:
 		if overrides:
 			self.settings.update(overrides)
 		# Not features of this server, whatever a config or the environment says
-		self.settings.update({'FEATURE_FLAG_BATTERIES': False, 'FEATURE_FLAG_EQUIPMENT': False})
+		self.settings.update({'FEATURE_FLAG_BATTERIES': False, 'FEATURE_FLAG_EQUIPMENT': False, 'FEATURE_FLAG_TASKS': False})
 
 		self.user_settings_defaults = dict(DEFAULT_USER_SETTINGS)
 

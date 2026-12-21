@@ -163,7 +163,8 @@ def test_grocy_permissions_set_the_levels(api, client):
 	perms = {p['name']: p['id'] for p in api.get('/objects/permission_hierarchy')}
 	api.put(f'/users/{uid}/permissions', {'permissions': [perms['STOCK_CONSUME'], perms['CHORES']]})
 	levels = {m['key']: m['access'] for m in api.get(f'/admin/users/{uid}/modules')['modules']}
-	assert levels['stock'] == 'edit' and levels['chores'] == 'edit' and levels['tasks'] == 'view'
+	assert levels['stock'] == 'edit' and levels['chores'] == 'edit' and levels['recipes'] == 'view'
+	assert 'tasks' not in levels  # Basil has no Tasks (migration 9019)
 	api.put(f'/users/{uid}/permissions', {'permissions': [perms['STOCK'], perms['MASTER_DATA_EDIT']]})
 	levels = {m['key']: m['access'] for m in api.get(f'/admin/users/{uid}/modules')['modules']}
 	assert levels['stock'] == 'manage' and levels['recipes'] == 'view'

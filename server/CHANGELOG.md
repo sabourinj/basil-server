@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.3
+
+- **Tasks are gone; Chores do the job.** Updating removes grocy's Tasks from this server (migration 9019): the tasks and task categories, any custom fields on them, their permissions and settings, and Tasks in the admin page's Access list. Anything already in Tasks is deleted, so move it to Chores first if you need it. The `/tasks` routes now answer 404, and `FEATURE_FLAG_TASKS` is always off, so the apps hide Tasks.
+- **Import from Grocy leaves tasks behind and says so.** The check before an import tells you how many tasks grocy has that won't be copied, and the notes afterwards count them. Only the permissions Basil still has are copied, which also stops imported battery permissions pointing at rows that no longer exist.
+
 ## 0.8.2
 
 - **A custom list can leave item codes off its cards.** Each list has a new setting, `codes_on_cards` (migration 9018), that Basil Web and the Android app show as "Show codes on cards" next to the code prefix. Turned off, the list, grid and tile views no longer show each item's code; the item's own page and its label still do, and scanning or searching a code still finds the item. Lists start with it on, including lists brought in by Import from Grocy, so nothing changes until it's turned off. Servers that have it list `codes_on_cards` in `/api/system/info`.

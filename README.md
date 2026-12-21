@@ -82,12 +82,14 @@ Then a progress bar runs to the result. You can close the page meanwhile: the im
 picks it up again when you come back. The import copies:
 
 * every table: products, barcodes, units and conversions, locations, stock and its history, shopping lists,
-  recipes, the meal plan, tasks, chores, custom fields and custom entities. grocy's ids are kept, so everything
+  recipes, the meal plan, chores, custom fields and custom entities. grocy's ids are kept, so everything
   still points at the right thing.
 * equipment and batteries, which Basil doesn't have, as custom entities: Equipment (name, description, manual)
   and Batteries (name, description, used in, charge interval, last charged, charges), with grocy's custom fields
   on them. A battery with a charge interval also gets a chore "Charge <name>". Migration 9014 converts an
   existing database's the same way.
+* not grocy's tasks and task categories: Basil has no Tasks, and Chores do their job. The check before the import
+  and its notes after say how many tasks were left behind. Migration 9019 removed an existing database's.
 * custom field values, pictures and files (product and recipe pictures, equipment manuals, user pictures, file
   fields).
 * users and their permissions, and the settings of the user whose key you used.
@@ -350,15 +352,16 @@ GROCY_CURRENCY=EUR GROCY_DEFAULT_LOCALE=de basil-server serve
 Implemented: `/system/*`, `/objects/{entity}` (all of grocy's exposed entities, with userfields), `/userfields`,
 `/files`, `/users`, `/user`, `/user/settings`, all of `/stock/*` (including by-barcode and Grocycodes, bookings,
 transactions and undo, merge and copy, external barcode lookup, print labels), all of `/stock/shoppinglist/*`,
-`/recipes/*`, `/tasks/*`, `/chores/*` (what's due and whose turn it is, tracking, skipping and undoing), and
+`/recipes/*`, `/chores/*` (what's due and whose turn it is, tracking, skipping and undoing), and
 `/openapi/specification`.
 
 Not yet: calendar/iCal, thermal printing (`/print/shoppinglist/thermal`), and chores' `merge`. Those routes answer
 `501`, and the calendar's feature flag (`FEATURE_FLAG_CALENDAR`) is off by default so clients hide it.
 
 Not at all: equipment and batteries (`/batteries/*`, `/objects/equipment`, `/objects/batteries`). Custom entities and
-chores do their job, and migration 9014 converted any there were. `FEATURE_FLAG_EQUIPMENT` and
-`FEATURE_FLAG_BATTERIES` are always false, so clients that know grocy hide them.
+chores do their job, and migration 9014 converted any there were. Nor tasks (`/tasks/*`, `/objects/tasks`,
+`/objects/task_categories`): chores do their job, and migration 9019 removed any there were. `FEATURE_FLAG_EQUIPMENT`,
+`FEATURE_FLAG_BATTERIES` and `FEATURE_FLAG_TASKS` are always false, so clients that know grocy hide them.
 
 ### Where it differs from grocy
 

@@ -103,7 +103,7 @@ class MeOptions(Model):
 
 
 class Modules(RootModel[dict[str, Level]]):
-	"""The caller's level for each module (stock, shopping_list, recipes, meal_plan, chores, tasks, calendar)
+	"""The caller's level for each module (stock, shopping_list, recipes, meal_plan, chores, calendar)
 	and each custom entity (entity:<id>). A module the server has switched off is "none"."""
 
 

@@ -44,6 +44,7 @@ def test_system(api):
 def test_not_implemented_parts_answer_501(api):
 	assert api.get('/calendar/ical', expect=501)
 	api.get('/batteries', expect=404)  # Not grocy's batteries at all: custom entities and chores (migration 9014)
+	api.get('/tasks', expect=404)  # Nor its tasks: chores do their job (migration 9019)
 
 
 # ---------------------------------------------------------------------- generic objects
@@ -274,7 +275,7 @@ def test_shopping_list(api, product):
 	assert api.get('/objects/shopping_list')[0]['amount'] == 2
 
 
-# ---------------------------------------------------------------------- recipes, meal plan, tasks
+# ---------------------------------------------------------------------- recipes, meal plan
 
 def test_recipes_and_meal_plan(api, product):
 	rid = api.post('/objects/recipes', {'name': 'Pancakes', 'base_servings': 1, 'desired_servings': 1})['created_object_id']
@@ -296,15 +297,6 @@ def test_recipes_and_meal_plan(api, product):
 	api.post('/objects/meal_plan', {'day': today, 'type': 'recipe', 'recipe_id': rid, 'recipe_servings': 1, 'section_id': section})
 	plan = api.get(f'/objects/meal_plan?query[]=day>={today}&query[]=day<={today}')
 	assert len(plan) == 1 and plan[0]['recipe_id'] == rid
-
-
-def test_tasks(api):
-	tid = api.post('/objects/tasks', {'name': 'Clean fridge'})['created_object_id']
-	assert [t['id'] for t in api.get('/tasks')] == [tid]
-	api.post(f'/tasks/{tid}/complete', expect=204)
-	assert api.get(f'/objects/tasks/{tid}')['done'] == 1
-	api.post(f'/tasks/{tid}/undo', expect=204)
-	assert api.get(f'/objects/tasks/{tid}')['done'] == 0
 
 
 # ---------------------------------------------------------------------- files

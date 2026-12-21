@@ -221,10 +221,14 @@ def _php_migration(db: Database, number: int, config):
 		# Basil's own: chores may share a name (services/chores.py)
 		from .services import chores
 		chores.migrate_9017(db)
+	elif number == 9019:
+		# Basil's own: grocy's tasks go, rows and all; Chores do their job (services/grocy_tasks.py)
+		from .services import grocy_tasks
+		grocy_tasks.migrate_9019(db)
 
 
-# grocy's PHP migrations, ported, and Basil's own that need Python (9006, 9014, 9016, 9017)
-PHP_MIGRATIONS = {27, 31, 63, 144, 162, 240, 242, 8888, 9006, 9014, 9016, 9017}
+# grocy's PHP migrations, ported, and Basil's own that need Python (9006, 9014, 9016, 9017, 9019)
+PHP_MIGRATIONS = {27, 31, 63, 144, 162, 240, 242, 8888, 9006, 9014, 9016, 9017, 9019}
 DOALWAYS_MIGRATION_ID = 8888
 
 

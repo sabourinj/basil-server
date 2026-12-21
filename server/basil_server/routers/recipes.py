@@ -1,4 +1,5 @@
-"""/recipes/... and /tasks/... Ports of grocy's RecipesApiController and TasksApiController."""
+"""/recipes/... A port of grocy's RecipesApiController. grocy's /tasks/... aren't served: Basil has no Tasks
+(migration 9019), and Chores do their job."""
 
 from __future__ import annotations
 
@@ -9,7 +10,6 @@ from ..deps import get_ctx, json_body
 from ..errors import GrocyError
 from ..query import filtered, query_list
 from ..services import labels
-from ..services.common import is_iso_datetime, now
 from ..services.recipes import RecipesService
 
 router = APIRouter()
@@ -65,40 +65,3 @@ def recipe_print_label(recipe_id: int, ctx: Ctx = Depends(get_ctx)):
 	})
 	labels.print_now(ctx.config, data)
 	return data
-
-
-# ---------------------------------------------------------------------- tasks
-
-@router.get('/tasks')
-def current_tasks(request: Request, ctx: Ctx = Depends(get_ctx)):
-	rows = filtered(ctx.db, 'tasks_current', query_list(request.query_params))
-	users = {u['id']: u for u in ctx.db.query('SELECT * FROM users_dto')}
-	categories = {c['id']: c for c in ctx.db.query('SELECT * FROM task_categories WHERE active = 1')}
-	for t in rows:
-		t['assigned_to_user'] = users.get(t.get('assigned_to_user_id')) if t.get('assigned_to_user_id') else None
-		t['category'] = categories.get(t.get('category_id')) if t.get('category_id') else None
-	return rows
-
-
-def _require_task(ctx: Ctx, task_id: int):
-	if ctx.db.get('tasks', task_id) is None:
-		raise GrocyError('Task does not exist')
-
-
-@router.post('/tasks/{task_id}/complete', status_code=204)
-def complete_task(task_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
-	ctx.require('TASKS_MARK_COMPLETED')
-	done_time = body['done_time'] if is_iso_datetime(body.get('done_time')) else now()
-	with ctx.db.transaction():
-		_require_task(ctx, task_id)
-		ctx.db.update('tasks', task_id, {'done': 1, 'done_timestamp': done_time})
-	return Response(status_code=204)
-
-
-@router.post('/tasks/{task_id}/undo', status_code=204)
-def undo_task(task_id: int, ctx: Ctx = Depends(get_ctx)):
-	ctx.require('TASKS_UNDO_EXECUTION')
-	with ctx.db.transaction():
-		_require_task(ctx, task_id)
-		ctx.db.update('tasks', task_id, {'done': 0, 'done_timestamp': None})
-	return Response(status_code=204)
