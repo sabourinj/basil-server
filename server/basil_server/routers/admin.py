@@ -55,6 +55,9 @@ import segno
 from fastapi import APIRouter, Depends, Request, Response
 
 from ..config import GROCY_API_VERSION, VERSION
+from ..apidoc import (AdminMe, Allowed, ApiKey, CreatedKey, DatabaseMetrics, Device, DeviceChange, GeminiStatus, GrocySource,
+	ImportCheck, ImportJob, KeyRename, KeySecret, LabelData, Login, MqttChange, MqttSettings, MqttTested, NewKey, PairingCode,
+	PairingCodeRequest, PasswordChange, Session, Settings, UserModules, UserModulesChange, doc)
 from ..context import Ctx
 from ..db import Database
 from ..deps import SESSION_HEADER, get_ctx, json_body
@@ -104,7 +107,7 @@ def _public_user(user: dict) -> dict:
 	return {k: user.get(k) for k in ('id', 'username', 'first_name', 'last_name', 'display_name')}
 
 
-@router.post('/login')
+@router.post('/login', **doc(Session, body=Login, tag='Sign-in', summary='Sign in with a username and password', errors=(400, 401), no_auth=True))
 def login(request: Request, body: dict = Depends(json_body)):
 	username = str(body.get('username') or '').strip()
 	password = str(body.get('password') or '')
@@ -121,7 +124,7 @@ def login(request: Request, body: dict = Depends(json_body)):
 		db.close()
 
 
-@router.post('/logout', status_code=204)
+@router.post('/logout', **doc(None, status=204, tag='Sign-in', summary='End the session in BASIL-SESSION', errors=(), no_auth=True))
 def logout(request: Request):
 	db = Database(request.app.state.config.db_path)
 	try:
@@ -132,7 +135,7 @@ def logout(request: Request):
 	return Response(status_code=204)
 
 
-@router.get('/me')
+@router.get('/me', **doc(AdminMe, tag='Sign-in', summary='Who is signed in, how, and the server they are on', errors=(401,)))
 def me(request: Request, ctx: Ctx = Depends(get_ctx)):
 	https = getattr(request.app.state, 'https', None)
 	return {
@@ -164,7 +167,7 @@ def me(request: Request, ctx: Ctx = Depends(get_ctx)):
 	}
 
 
-@router.put('/settings', status_code=204)
+@router.put('/settings', **doc(None, body=Settings, status=204, tag='Server settings', summary='Public address, Gemini key, barcode catalogs, label printer (ADMIN)'))
 def save_settings(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	if 'public_url' in body:
@@ -195,7 +198,7 @@ def save_settings(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	return Response(status_code=204)
 
 
-@router.post('/label-printer/test')
+@router.post('/label-printer/test', **doc(LabelData, tag='Server settings', summary='Print a test label through the webhook (ADMIN)'))
 def test_label_printer(ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	if not ctx.config['LABEL_PRINTER_RUN_SERVER']:
@@ -209,7 +212,7 @@ def test_label_printer(ctx: Ctx = Depends(get_ctx)):
 	return data
 
 
-@router.get('/gemini')
+@router.get('/gemini', **doc(GeminiStatus, tag='Server settings', summary="Whether there's a Gemini key, and who may use it (ADMIN)", errors=(401, 403)))
 def gemini_status(ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	return {
@@ -220,7 +223,7 @@ def gemini_status(ctx: Ctx = Depends(get_ctx)):
 	}
 
 
-@router.put('/users/{user_id}/ai', status_code=204)
+@router.put('/users/{user_id}/ai', **doc(None, body=Allowed, status=204, tag='Users', summary="May this user use the server's Gemini key (ADMIN)", errors=(400, 401, 403, 404)))
 def set_ai_allowed(user_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	if ctx.db.get('users', user_id) is None:
@@ -246,7 +249,7 @@ def _user_modules(ctx: Ctx, user_id: int) -> dict:
 	}
 
 
-@router.get('/users/{user_id}/modules')
+@router.get('/users/{user_id}/modules', **doc(UserModules, tag='Users', summary="A user's level for each module and custom entity (ADMIN)", errors=(401, 403, 404)))
 def get_user_modules(user_id: int, ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	if ctx.db.get('users', user_id) is None:
@@ -254,7 +257,7 @@ def get_user_modules(user_id: int, ctx: Ctx = Depends(get_ctx)):
 	return _user_modules(ctx, user_id)
 
 
-@router.put('/users/{user_id}/modules')
+@router.put('/users/{user_id}/modules', **doc(UserModules, body=UserModulesChange, tag='Users', summary='Make them an admin or not, Scan only or not, and set levels (ADMIN)', errors=(400, 401, 403, 404)))
 def set_user_modules(user_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	if ctx.db.get('users', user_id) is None:
@@ -290,7 +293,7 @@ def set_user_modules(user_id: int, body: dict = Depends(json_body), ctx: Ctx = D
 	return _user_modules(ctx, user_id)
 
 
-@router.post('/password', status_code=204)
+@router.post('/password', **doc(None, body=PasswordChange, status=204, tag='Sign-in', summary='Change your own password', errors=(400, 401)))
 def change_password(request: Request, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	new = str(body.get('new_password') or '')
 	if not verify_password(ctx.user.get('password'), str(body.get('current_password') or '')):
@@ -306,20 +309,20 @@ def change_password(request: Request, body: dict = Depends(json_body), ctx: Ctx 
 	return Response(status_code=204)
 
 
-@router.get('/api-keys')
+@router.get('/api-keys', **doc(list[ApiKey], tag='API keys', summary="The caller's keys (every key for ADMIN), without their secrets", errors=(401,)))
 def list_keys(ctx: Ctx = Depends(get_ctx)):
 	if ctx.users.has_permission('ADMIN'):
 		return apikeys.list_keys(ctx.db)
 	return apikeys.list_keys(ctx.db, ctx.user_id)
 
 
-@router.get('/api-keys/{key_id}/key')
+@router.get('/api-keys/{key_id}/key', **doc(KeySecret, tag='API keys', summary="One key's secret (own keys, or any for ADMIN)", errors=(401, 403, 404)))
 def reveal_key(key_id: int, ctx: Ctx = Depends(get_ctx)):
 	row = _own_key(ctx, key_id)
 	return {'id': row['id'], 'api_key': row['api_key']}
 
 
-@router.get('/api-keys/{key_id}/qr')
+@router.get('/api-keys/{key_id}/qr', **doc(None, media='image/svg+xml', tag='API keys', summary="The key's QR code (<url>/api|<key>), which Basil's apps scan", errors=(400, 401, 403, 404)))
 def key_qr(key_id: int, url: str = '', ctx: Ctx = Depends(get_ctx)):
 	"""The same QR code grocy's Manage API keys page shows: `<server>/api|<key>`."""
 	row = _own_key(ctx, key_id)
@@ -333,7 +336,7 @@ def key_qr(key_id: int, url: str = '', ctx: Ctx = Depends(get_ctx)):
 	return Response(out.getvalue(), media_type='image/svg+xml', headers={'Cache-Control': 'no-store'})
 
 
-@router.post('/api-keys')
+@router.post('/api-keys', **doc(CreatedKey, body=NewKey, tag='API keys', summary='Make a key (for another user: ADMIN)'))
 def create_key(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	user_id = body.get('user_id') or ctx.user_id
 	if int(user_id) != ctx.user_id:
@@ -348,7 +351,7 @@ def create_key(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	return row
 
 
-@router.put('/api-keys/{key_id}')
+@router.put('/api-keys/{key_id}', **doc(ApiKey, body=KeyRename, tag='API keys', summary='Rename a key (own keys, or any for ADMIN)', errors=(400, 401, 403, 404)))
 def rename_key(key_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	_own_key(ctx, key_id)
 	description = apikeys.clean_description(body.get('description'))
@@ -357,7 +360,7 @@ def rename_key(key_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(
 	return next(k for k in apikeys.list_keys(ctx.db) if k['id'] == key_id)
 
 
-@router.delete('/api-keys/{key_id}', status_code=204)
+@router.delete('/api-keys/{key_id}', **doc(None, status=204, tag='API keys', summary='Revoke a key (own keys, or any for ADMIN)'))
 def revoke_key(key_id: int, ctx: Ctx = Depends(get_ctx)):
 	row = ctx.db.get('api_keys', key_id)
 	if row is None:
@@ -371,13 +374,13 @@ def revoke_key(key_id: int, ctx: Ctx = Depends(get_ctx)):
 
 # ------------------------------------------------------------------ MQTT broker and devices
 
-@router.get('/mqtt')
+@router.get('/mqtt', **doc(MqttSettings, tag='Devices', summary='The MQTT broker devices use, without its password (ADMIN)', errors=(401, 403)))
 def mqtt_settings(ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	return {'broker': mqtt.public(ctx.config)}
 
 
-@router.put('/mqtt', status_code=204)
+@router.put('/mqtt', **doc(None, body=MqttChange, status=204, tag='Devices', summary='Set the broker; an empty host clears it (ADMIN)'))
 def save_mqtt(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	ctx.config.save_server_settings({'mqtt': mqtt.clean(body, mqtt.settings(ctx.config))})
@@ -386,7 +389,7 @@ def save_mqtt(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	return Response(status_code=204)
 
 
-@router.post('/mqtt/test')
+@router.post('/mqtt/test', **doc(MqttTested, body=MqttChange, tag='Devices', summary='Connect to the broker with these settings, or the saved ones (ADMIN)'))
 def test_mqtt(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	s = mqtt.clean(body, mqtt.settings(ctx.config)) if body.get('host') else mqtt.settings(ctx.config)
@@ -396,13 +399,13 @@ def test_mqtt(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	return {'ok': True, 'host': s['host'], 'port': s['port']}
 
 
-@router.get('/devices')
+@router.get('/devices', **doc(list[Device], tag='Devices', summary='Paired devices and their status (ADMIN)', errors=(401, 403)))
 def list_devices(ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	return devices.list_devices(ctx.db)
 
 
-@router.post('/devices/pairing-code')
+@router.post('/devices/pairing-code', **doc(PairingCode, body=PairingCodeRequest, tag='Devices', summary='A code, good for 10 minutes, to pair a device with (ADMIN)'))
 def pairing_code(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	url = str(body.get('url') or '').strip() or ctx.config.public_url
@@ -417,14 +420,14 @@ def pairing_code(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	return {**code, 'url': url, 'payload': payload, 'qr_svg': out.getvalue().decode()}
 
 
-@router.put('/devices/{device_id}')
+@router.put('/devices/{device_id}', **doc(Device, body=DeviceChange, tag='Devices', summary='Change a device (ADMIN)', errors=(400, 401, 403, 404)))
 def update_device(device_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	with ctx.db.transaction():
 		return devices.update(ctx.db, device_id, body)
 
 
-@router.delete('/devices/{device_id}', status_code=204)
+@router.delete('/devices/{device_id}', **doc(None, status=204, tag='Devices', summary='Remove a device and revoke its key (ADMIN)', errors=(401, 403, 404)))
 def remove_device(device_id: int, ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	with ctx.db.transaction():
@@ -444,7 +447,7 @@ def _grocy_source(request: Request, body: dict) -> grocy_import.GrocySource:
 		raise GrocyError(str(ex)) from ex
 
 
-@router.post('/grocy-import/check')
+@router.post('/grocy-import/check', **doc(ImportCheck, body=GrocySource, tag='Import from Grocy', summary='What an import from a grocy server would copy (ADMIN)'))
 def grocy_import_check(request: Request, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	source = _grocy_source(request, body)
@@ -456,7 +459,7 @@ def grocy_import_check(request: Request, body: dict = Depends(json_body), ctx: C
 		source.close()
 
 
-@router.post('/grocy-import', status_code=202)
+@router.post('/grocy-import', **doc(ImportJob, body=GrocySource, status=202, tag='Import from Grocy', summary="Replace everything with grocy's data, in the background (ADMIN)"))
 def grocy_import_start(request: Request, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	source = _grocy_source(request, body)
@@ -468,7 +471,7 @@ def grocy_import_start(request: Request, body: dict = Depends(json_body), ctx: C
 		raise GrocyError(str(ex)) from ex
 
 
-@router.get('/grocy-import')
+@router.get('/grocy-import', **doc(ImportJob, tag='Import from Grocy', summary="How the import's going (ADMIN)", errors=(401, 403)))
 def grocy_import_status(ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	return grocy_import.current_job().as_dict()
@@ -501,7 +504,7 @@ def _tree_size(path) -> tuple[int, int]:
 	return size, files
 
 
-@router.get('/database')
+@router.get('/database', **doc(DatabaseMetrics, tag='Database', summary='Database and storage sizes, row counts, backups and disk space (ADMIN)', errors=(401, 403)))
 def database_metrics(ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	config, db = ctx.config, ctx.db

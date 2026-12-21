@@ -1,0 +1,664 @@
+"""The OpenAPI description of basil-server's own API (/api/basil/... and /api/admin/...), and the whole
+spec: grocy's (grocy.openapi.json) for the grocy-compatible routes, with Basil's merged in (build_spec).
+
+The models here only describe: routes still read their bodies with deps.json_body and return plain
+dicts, so documenting a route never changes what it accepts or sends. The tests check every response
+they get from Basil's routes against these schemas (tests/conftest.py), so the description can't
+drift from what the server does.
+
+Attach them with doc():
+
+	@router.get('/me/nav', **doc(Nav, tag='Me'))
+	@router.put('/me/nav', **doc(Nav, body=Nav, tag='Me'))
+"""
+
+from __future__ import annotations
+
+import copy
+import re
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic.json_schema import models_json_schema
+
+from . import spec as grocy_spec
+
+REF = '#/components/schemas/{model}'
+
+# Request bodies documented with doc(body=...), added to the spec's components by build_spec
+_bodies: dict[str, type[BaseModel]] = {}
+
+
+class Model(BaseModel):
+	"""Fields the server doesn't list may come too: clients must ignore them."""
+	model_config = ConfigDict(extra='allow')
+
+
+class Error(Model):
+	error_message: str
+
+
+ERRORS = {
+	400: 'The request was refused: error_message says why',
+	401: 'No API key or session, or a wrong one',
+	403: 'The caller may not do this',
+	404: 'Not found',
+	409: 'Taken by something else: error_message says what',
+	429: 'Too many tries: wait a minute',
+	502: "A service the server depends on couldn't be reached",
+}
+
+
+def doc(response: Any = None, *, body: type[BaseModel] | None = None, tag: str, summary: str | None = None,
+		status: int = 200, errors=(400, 401, 403), params: list[dict] | None = None, no_auth: bool = False,
+		media: str | None = None, passthrough: bool = False) -> dict:
+	"""Keyword arguments for a route decorator that describe it, without validating anything. passthrough:
+	the route passes another service's answers on, errors included."""
+	responses: dict = {}
+	if media:
+		responses[status] = {'description': 'OK', 'content': {media: {'schema': {'type': 'string'}}}}
+	elif response is not None:
+		responses[status] = {'model': response, 'description': 'OK'}
+	elif status == 204:
+		responses[204] = {'description': 'Done, nothing to return'}
+	# Any signed-in route can refuse the key or session (401), or acting as someone (403, or 400 for a user who
+	# doesn't exist), and any body can be malformed (400)
+	codes = set(errors) | (set() if no_auth or passthrough else {400, 401, 403})
+	if body is not None:
+		codes.add(400)
+	for code in sorted(codes):
+		responses[code] = {'model': Error, 'description': ERRORS[code]}
+	extra: dict = {}
+	if body is not None:
+		_bodies[body.__name__] = body
+		extra['requestBody'] = {'required': True,
+			'content': {'application/json': {'schema': {'$ref': REF.format(model=body.__name__)}}}}
+	if params:
+		extra['parameters'] = params
+	if no_auth:
+		extra['security'] = []
+	out = {'responses': responses, 'tags': [tag]}
+	if status != 200:
+		out['status_code'] = status
+	if summary:
+		out['summary'] = summary
+	if extra:
+		out['openapi_extra'] = extra
+	return out
+
+
+def query(name: str, description: str, schema: dict | None = None, required: bool = False) -> dict:
+	return {'name': name, 'in': 'query', 'required': required, 'description': description,
+		'schema': schema or {'type': 'string'}}
+
+
+Level = Literal['none', 'view', 'edit', 'manage']
+
+
+# ---------------------------------------------------------------- /api/basil/me
+
+class MeOptions(Model):
+	scan_only: bool = Field(description='Show Scan alone, with no tabs or menu')
+	ai_allowed: bool = Field(description="May use AI: the server's Gemini key, or a key of their own")
+
+
+class Modules(RootModel[dict[str, Level]]):
+	"""The caller's level for each module (stock, shopping_list, recipes, meal_plan, chores, tasks, calendar)
+	and each custom entity (entity:<id>). A module the server has switched off is "none"."""
+
+
+class KeyName(Model):
+	name: str = Field(description='What the phone calls itself, such as "Pixel 8"')
+
+
+class KeyRenamed(Model):
+	renamed: bool = Field(description="false: the key already had a name someone typed, which is kept")
+	description: str | None
+
+
+class Nav(Model):
+	items: list[str] = Field(description='Menu ids in order: "scan", "stock", "plan", "shop", "recipes", '
+		'"chores" or "entity/<id>". [] is the default order')
+
+
+class Start(Model):
+	screen: str | None = Field(None, description='A menu id, as in Nav. null is each app\'s default')
+
+
+class Views(Model):
+	stock_sort: Literal['smart', 'due', 'purchased', 'name'] | None = None
+	chores_view: Literal['when', 'person'] | None = None
+	chores_mine: bool | None = None
+	entities: dict[str, Literal['list', 'grid', 'tiles'] | None] | None = Field(None,
+		description='Each custom entity\'s view, by its id. null resets one')
+
+
+# ---------------------------------------------------------------- /api/basil: devices
+
+class PairRequest(Model):
+	code: str = Field(description='The pairing code from the admin page')
+	kind: Literal['capture', 'bulk'] = 'capture'
+	name: str | None = None
+	hostname: str | None = None
+	hardware_id: str | None = None
+	version: str | None = None
+
+
+class DeviceRef(Model):
+	id: int
+	name: str
+	kind: Literal['capture', 'bulk']
+
+
+class DeviceUser(Model):
+	id: int | None
+	username: str | None
+
+
+class Broker(Model):
+	host: str | None = None
+	port: int | None = None
+	username: str | None = None
+	tls: bool | None = None
+	topic_prefix: str | None
+	client_id: str
+
+
+class DeviceConfig(Model):
+	device: DeviceRef
+	config_version: int = Field(description='Goes up when an admin changes the device: fetch the config again')
+	user: DeviceUser
+	settings: dict[str, Any]
+	mqtt: Broker | None = Field(description='null for a device that uses no broker (Basil Bulk)')
+
+
+class Paired(DeviceConfig):
+	api_key: str = Field(description="The device's own API key")
+
+
+class Heartbeat(Model):
+	version: str | None = None
+	scanner_connected: bool | None = None
+	queue_depth: int | None = None
+	last_scan: str | None = None
+	last_result: str | None = None
+	uptime_sec: int | None = None
+	item_count: int | None = None
+	sync_age_sec: int | None = None
+
+
+class ConfigVersion(Model):
+	config_version: int
+
+
+# ---------------------------------------------------------------- /api/basil: lookups and items
+
+class BarcodeHit(Model):
+	source: str = Field(description='openfoodfacts, openproductsfacts or upcitemdb')
+	name: str
+	brand: str | None = None
+	categories: str | None = None
+	notes: str | None = None
+	image_url: str | None = None
+
+
+class LookupAttribute(Model):
+	id: str
+	name: str
+	type: Literal['text', 'number', 'image']
+
+
+class LookupSource(Model):
+	id: str = Field(description='books, music, vehicles, products, ...')
+	name: str
+	code: str = Field(description='What the code is called: ISBN, Barcode, VIN')
+	hint: str
+	attributes: list[LookupAttribute]
+
+
+class LookupSources(Model):
+	sources: list[LookupSource]
+
+
+class LookupResult(Model):
+	source: str
+	code: str
+	found_in: str | None = Field(description='The public database that knew the code')
+	values: dict[str, Any] = Field(description="Every attribute's id, '' when unknown")
+
+
+class EntityRef(Model):
+	id: int
+	name: str
+	caption: str | None
+
+
+class ItemByCode(Model):
+	entity: EntityRef
+	object: dict[str, Any] = Field(description='The item (a userobject), with "userfields" and "basil_code"')
+
+
+class ItemCode(Model):
+	code: str | None = Field(None, description='A code to give the item (a pre-printed sticker). Left out or "": '
+		"its entity's next number. null takes the code away")
+
+
+class ItemCodeSet(Model):
+	code: str | None
+
+
+class LabelData(Model):
+	"""What was sent to the label printer webhook, plus the server's LABEL_PRINTER_PARAMS."""
+	product: str
+	grocycode: str
+
+
+# ---------------------------------------------------------------- /api/admin: sign-in and you
+
+class Login(Model):
+	username: str
+	password: str
+
+
+class PublicUser(Model):
+	id: int
+	username: str
+	first_name: str | None
+	last_name: str | None
+	display_name: str | None
+
+
+class Session(Model):
+	token: str = Field(description='Send it as BASIL-SESSION')
+	user: PublicUser
+
+
+class Https(Model):
+	port: int
+	names: list[str]
+	expires: str
+
+
+class Provider(Model):
+	id: str
+	name: str
+	on: bool
+
+
+class LabelPrinter(Model):
+	webhook: str | None
+	source: str | None
+	run_server: bool
+	suggested: str | None
+
+
+class AdminMe(Model):
+	https: Https | None
+	user: PublicUser
+	auth: Literal['key', 'session']
+	is_admin: bool
+	acting_by: PublicUser | None = Field(description='The admin acting as this user, or null')
+	default_password: bool = Field(description='Still the default password: the admin page asks to change it')
+	server_version: str
+	grocy_api_version: str
+	home_assistant: dict[str, Any] | None
+	lan_address: str | None
+	public_url: str | None
+	barcode_lookup: bool
+	barcode_providers: list[Provider]
+	label_printer: LabelPrinter
+
+
+class PasswordChange(Model):
+	current_password: str
+	new_password: str = Field(description='At least 8 characters, and not the default')
+
+
+class Settings(Model):
+	"""Any may be left out; "" clears it."""
+	public_url: str | None = None
+	gemini_api_key: str | None = None
+	barcode_providers: list[dict[str, Any]] | None = Field(None,
+		description='[{"id": "openfoodfacts", "on": true}, ...]: the catalogs\' order and switches')
+	barcode_lookup: bool | None = Field(None, description='From before 0.6.1: every catalog on or off')
+	label_printer_webhook: str | None = None
+
+
+class GeminiStatus(Model):
+	configured: bool
+	hint: str | None = Field(description="The key's last characters")
+	source: str | None
+	allowed_user_ids: list[int]
+
+
+class Allowed(Model):
+	allowed: bool
+
+
+class ModuleLevel(Model):
+	key: str = Field(description='A module, or entity:<id>')
+	name: str
+	access: Level
+
+
+class UserModules(Model):
+	is_admin: bool
+	scan_only: bool
+	modules: list[ModuleLevel]
+
+
+class UserModulesChange(Model):
+	is_admin: bool | None = None
+	scan_only: bool | None = None
+	modules: dict[str, Level] | None = Field(None, description='{"stock": "view", "entity:3": "none"}')
+
+
+# ---------------------------------------------------------------- /api/admin: API keys
+
+class ApiKey(Model):
+	id: int
+	description: str | None
+	user_id: int
+	username: str | None
+	key_type: str
+	expires: str | None
+	last_used: str | None
+	row_created_timestamp: str | None
+	api_key_preview: str = Field(description='The last four characters: ****1a2b')
+
+
+class NewKey(Model):
+	description: str | None = None
+	user_id: int | None = Field(None, description="Another user's (ADMIN): the caller's by default")
+	expires: str | None = Field(None, description='YYYY-MM-DD HH:MM:SS; never by default')
+
+
+class CreatedKey(Model):
+	id: int
+	api_key: str
+	user_id: int
+	description: str | None
+	expires: str | None
+
+
+class KeySecret(Model):
+	id: int
+	api_key: str
+
+
+class KeyRename(Model):
+	description: str | None
+
+
+# ---------------------------------------------------------------- /api/admin: MQTT and devices
+
+class MqttBroker(Model):
+	host: str
+	port: int
+	username: str | None
+	tls: bool
+	password_set: bool
+
+
+class MqttSettings(Model):
+	broker: MqttBroker | None
+
+
+class MqttChange(Model):
+	host: str | None = Field(None, description='Empty clears everything')
+	port: int | None = None
+	username: str | None = None
+	password: str | None = Field(None, description='Left out keeps the saved one')
+	tls: bool | None = None
+
+
+class MqttTested(Model):
+	ok: bool
+	host: str
+	port: int
+
+
+class Device(Model):
+	id: int
+	name: str
+	kind: Literal['capture', 'bulk']
+	user_id: int
+	username: str | None = None
+	topic_prefix: str | None
+	settings: dict[str, Any]
+	config_version: int
+	hardware_id: str | None
+	hostname: str | None
+	version: str | None
+	status: dict[str, Any] | None = Field(description='The last heartbeat')
+	last_seen: str | None
+	online: bool | None = None
+
+
+class PairingCodeRequest(Model):
+	url: str | None = Field(None, description='The address devices reach the server at; the public address by default')
+	kind: Literal['capture', 'bulk'] = 'capture'
+
+
+class PairingCode(Model):
+	code: str
+	expires_in: int = Field(description='Seconds')
+	expires: str
+	url: str
+	payload: str = Field(description='basilpair:<url>/<code>')
+	qr_svg: str
+
+
+class DeviceChange(Model):
+	name: str | None = None
+	user_id: int | None = None
+	topic_prefix: str | None = None
+	settings: dict[str, Any] | None = None
+
+
+# ---------------------------------------------------------------- /api/admin: import, database
+
+class GrocySource(Model):
+	url: str = Field(description="grocy's address")
+	api_key: str = Field(description='An API key of a grocy admin')
+
+
+class ImportCheck(Model):
+	url: str
+	grocy_version: str | None
+	user: str | None
+	counts: dict[str, int]
+	warnings: list[str]
+
+
+class ImportJob(Model):
+	state: Literal['idle', 'running', 'done', 'failed']
+	step: str
+	done: int
+	total: int
+	started: str | None
+	finished: str | None
+	error: str | None
+	notes: list[str]
+	summary: dict[str, Any] | None
+
+
+class DatabaseFile(Model):
+	size: int
+	free: int
+	changed: str
+	journal_mode: str
+	sqlite_version: str
+	migrations: int
+	latest_migration: int | None
+
+
+class FileGroup(Model):
+	size: int
+	files: int
+
+
+class Storage(Model):
+	size: int
+	files: int
+	groups: dict[str, FileGroup]
+
+
+class Backup(Model):
+	name: str
+	created: str
+	size: int
+
+
+class Disk(Model):
+	free: int
+	total: int
+
+
+class DatabaseMetrics(Model):
+	database: DatabaseFile
+	storage: Storage
+	tables: dict[str, int] = Field(description='Row counts')
+	backups: list[Backup]
+	disk: Disk
+
+
+class DbColumn(Model):
+	name: str
+	type: str | None
+	pk: bool
+	hidden: bool = Field(description='A secret: its values are hidden')
+
+
+class DbObject(Model):
+	name: str
+	type: Literal['table', 'view']
+	columns: list[DbColumn]
+	rows: int | None = Field(None, description='Tables only')
+
+
+class DbPage(Model):
+	name: str
+	type: Literal['table', 'view']
+	columns: list[Any]
+	rows: list[list[Any]]
+	total: int
+	limit: int
+	offset: int
+	ms: float
+
+
+class Sql(Model):
+	sql: str = Field(description='One read-only statement: SELECT, WITH or an informational PRAGMA')
+
+
+class SqlResult(Model):
+	columns: list[Any]
+	rows: list[list[Any]]
+	truncated: bool = Field(description='More than the first 1000 rows')
+	ms: float
+
+
+# ---------------------------------------------------------------- the whole spec
+
+BASIL_PREFIXES = ('/api/basil/', '/api/admin/')
+_PARAM = re.compile(r'\{[^}]*\}')
+
+
+def _shape(path: str) -> str:
+	"""A path with its parameters' names left out, to compare grocy's spec with this server's routes."""
+	return _PARAM.sub('{}', path)
+
+
+def _served(generated: dict) -> set[tuple[str, str]]:
+	"""(METHOD, path shape) of every /api route this server answers for real, from FastAPI's own spec
+	(the routes that only answer "not implemented" are left out of it)."""
+	return {(method.upper(), _shape(path[len('/api'):])) for path, item in generated['paths'].items()
+		if path.startswith('/api/') for method in item}
+
+
+def build_spec(app) -> dict:
+	"""The OpenAPI document for this server: grocy's spec, less the routes Basil doesn't serve and the
+	entities it dropped, plus basil-server's own API from the models above."""
+	from .config import VERSION
+
+	out = copy.deepcopy(grocy_spec.spec())
+	generated = app.openapi()
+	served = _served(generated)
+
+	# grocy's routes, where this server answers them
+	for path in list(out['paths']):
+		item = out['paths'][path]
+		for method in [m for m in item if m in ('get', 'post', 'put', 'delete', 'patch')]:
+			if (method.upper(), _shape(path)) not in served:
+				del item[method]
+		if not any(m in item for m in ('get', 'post', 'put', 'delete', 'patch')):
+			del out['paths'][path]
+	for name, schema in out['components']['schemas'].items():
+		if name.startswith('ExposedEntity') or name == 'FileGroups':
+			schema['enum'] = [e for e in schema['enum'] if e not in grocy_spec.DROPPED]
+	_entity_enums(out['components']['schemas'])
+
+	# Basil's own, from FastAPI
+	for path, item in generated['paths'].items():
+		if path.startswith(BASIL_PREFIXES):
+			for op in item.values():
+				op.get('responses', {}).pop('422', None)  # FastAPI's; this server answers 400 (Error)
+			out['paths'][path[len('/api'):]] = item
+	schemas = out['components']['schemas']
+	for name, schema in generated.get('components', {}).get('schemas', {}).items():
+		if name not in ('HTTPValidationError', 'ValidationError'):
+			schemas[name] = schema
+	out['paths']['/openapi/specification'] = {'get': {
+		'tags': ['System'], 'summary': "This document: the server's whole API", 'security': [],
+		'responses': {'200': {'description': 'An OpenAPI 3.1 document',
+			'content': {'application/json': {'schema': {'type': 'object'}}}}}}}
+	_, defs = models_json_schema([(m, 'validation') for m in _bodies.values()], ref_template=REF)
+	schemas.update(defs.get('$defs', {}))
+
+	out['info'] = {
+		'title': 'Basil Server API',
+		'version': VERSION,
+		'description': (
+			"basil-server speaks grocy's REST API, so grocy's clients work with it, plus Basil's own API under "
+			'/basil and /admin. A client finds out which of Basil\'s features a server has from `server.features` '
+			'in /system/info (grocy has no `server` object) and hides the rest.\n\n'
+			'Authenticate with an API key in the GROCY-API-KEY header, or with a session token from '
+			'POST /admin/login in BASIL-SESSION.'),
+		'license': {'name': 'MIT', 'url': 'https://opensource.org/licenses/MIT'},
+	}
+	out['servers'] = [{'url': '{server}/api', 'variables': {'server': {
+		'default': 'http://localhost:9283', 'description': "The Basil Server's address"}}}]
+	out['components'].setdefault('securitySchemes', {})['SessionAuth'] = {
+		'type': 'apiKey', 'in': 'header', 'name': 'BASIL-SESSION',
+		'description': 'A token from POST /admin/login'}
+	out['security'] = [{'ApiKeyAuth': []}, {'SessionAuth': []}]
+	# Tags: grocy's that still have routes, then Basil's
+	used = []
+	for item in out['paths'].values():
+		for op in item.values():
+			for t in op.get('tags', []) if isinstance(op, dict) else []:
+				if t not in used:
+					used.append(t)
+	described = [t for t in out.get('tags', []) if t['name'] in used]
+	out['tags'] = described + [{'name': t} for t in used if t not in {d['name'] for d in described}]
+	return out
+
+
+def _entity_enums(schemas: dict):
+	"""The entity lists grocy's spec refers to but grocy only fills in when it serves the spec (its
+	OpenApiController), worked out the same way here: the exposed entities less the ones that can't be listed,
+	changed or deleted, and with every custom entity's userentity-<name> where its userfields are meant."""
+	exposed = list(grocy_spec.exposed_entities())
+
+	def less(name: str, without) -> dict:
+		return {'type': 'string', 'enum': [e for e in exposed if e not in without],
+			'description': f'An exposed entity, not one of {name}'}
+
+	custom = {'type': 'string', 'pattern': '^userentity-.+', 'description': "A custom entity's userfields: userentity-<name>"}
+	schemas['ExposedEntity_NotIncludingNotListable'] = less('ExposedEntityNoListing', grocy_spec.no_listing())
+	schemas['ExposedEntity_NotIncludingNotEditable'] = less('ExposedEntityNoEdit', grocy_spec.no_edit())
+	schemas['ExposedEntity_NotIncludingNotDeletable'] = less('ExposedEntityNoDelete', grocy_spec.no_delete())
+	schemas['ExposedEntity_IncludingUserEntities'] = {'anyOf': [{'$ref': REF.format(model='ExposedEntity')}, custom]}
+	schemas['ExposedEntity_IncludingUserEntities_NotIncludingNotEditable'] = {
+		'anyOf': [{'$ref': REF.format(model='ExposedEntity_NotIncludingNotEditable')}, custom]}

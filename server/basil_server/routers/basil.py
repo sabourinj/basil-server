@@ -65,6 +65,8 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 
+from ..apidoc import (BarcodeHit, ConfigVersion, DeviceConfig, Heartbeat, ItemByCode, ItemCode, ItemCodeSet, KeyName,
+	KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, Start, Views, doc)
 from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
@@ -86,7 +88,7 @@ def _error(status: int, message: str) -> JSONResponse:
 	return JSONResponse({'error_message': message}, status)
 
 
-@router.post('/devices/pair')
+@router.post('/devices/pair', **doc(Paired, body=PairRequest, tag='Devices', summary='Pair a device with a code from the admin page', errors=(400, 403, 429), no_auth=True))
 def pair_device(request: Request, body: dict = Depends(json_body)):
 	# No key: the pairing code is what lets the device in
 	config = request.app.state.config
@@ -108,12 +110,12 @@ def _this_device(request: Request, ctx: Ctx) -> dict:
 	return device
 
 
-@router.get('/devices/me/config')
+@router.get('/devices/me/config', **doc(DeviceConfig, tag='Devices', summary="The calling device's settings and MQTT broker", errors=(401, 404)))
 def device_config(request: Request, ctx: Ctx = Depends(get_ctx)):
 	return devices.config_for(ctx.config, ctx.db, _this_device(request, ctx))
 
 
-@router.post('/devices/me/heartbeat')
+@router.post('/devices/me/heartbeat', **doc(ConfigVersion, body=Heartbeat, tag='Devices', summary="A device's status", errors=(400, 401, 404)))
 def device_heartbeat(request: Request, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	device = _this_device(request, ctx)
 	with ctx.db.transaction():
@@ -121,7 +123,7 @@ def device_heartbeat(request: Request, body: dict = Depends(json_body), ctx: Ctx
 	return {'config_version': device['config_version']}
 
 
-@router.get('/barcode-lookup/{barcode}')
+@router.get('/barcode-lookup/{barcode}', **doc(BarcodeHit, tag='Lookups', summary='What the public product catalogs know about a barcode', errors=(400, 401, 404, 502)))
 def barcode_lookup(barcode: str, request: Request, ctx: Ctx = Depends(get_ctx)):
 	on = [p for p in catalogs.providers(ctx.config) if p['on']]
 	if not on:
@@ -143,12 +145,12 @@ def barcode_lookup(barcode: str, request: Request, ctx: Ctx = Depends(get_ctx)):
 	return _error(404, f'No catalog knows {code}.')
 
 
-@router.get('/lookup')
+@router.get('/lookup', **doc(LookupSources, tag='Lookups', summary='The public databases a custom field can look its code up in', errors=(401,)))
 def lookup_sources(ctx: Ctx = Depends(get_ctx)):
 	return {'sources': field_lookup.sources(ctx.config)}
 
 
-@router.get('/lookup/{source}/{code:path}')
+@router.get('/lookup/{source}/{code:path}', **doc(LookupResult, tag='Lookups', summary='Look a code up in one of them', errors=(400, 401, 404, 502)))
 def lookup_code(source: str, code: str, request: Request, ctx: Ctx = Depends(get_ctx)):
 	try:
 		# Tests point this at fake databases instead of the network
@@ -167,7 +169,7 @@ def _item(ctx: Ctx, object_id, level: str) -> dict:
 	return row
 
 
-@router.get('/items/by-code/{code:path}')
+@router.get('/items/by-code/{code:path}', **doc(ItemByCode, tag='Item labels', summary='The custom entity item whose label holds this code', errors=(401, 403, 404)))
 def item_by_code(code: str, ctx: Ctx = Depends(get_ctx)):
 	object_id = item_codes.find(ctx.db, code)
 	if object_id is None:
@@ -179,7 +181,7 @@ def item_by_code(code: str, ctx: Ctx = Depends(get_ctx)):
 	return {'entity': {k: entity.get(k) for k in ('id', 'name', 'caption')}, 'object': row}
 
 
-@router.put('/items/{object_id}/code')
+@router.put('/items/{object_id}/code', **doc(ItemCodeSet, body=ItemCode, tag='Item labels', summary="Give an item a code, its entity's next number, or none", errors=(400, 401, 403, 404, 409)))
 def set_item_code(object_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	_item(ctx, object_id, 'edit')
 	with ctx.db.transaction():
@@ -192,7 +194,7 @@ def set_item_code(object_id: int, body: dict = Depends(json_body), ctx: Ctx = De
 		return {'code': item_codes.assign_next(ctx.db, object_id)}
 
 
-@router.get('/items/{object_id}/printlabel')
+@router.get('/items/{object_id}/printlabel', **doc(LabelData, tag='Item labels', summary="Print an item's label, numbering it first if it has no code", errors=(400, 401, 403, 404)))
 def print_item_label(object_id: int, ctx: Ctx = Depends(get_ctx)):
 	code = item_codes.code_of(ctx.db, object_id)
 	row = _item(ctx, object_id, 'view' if code else 'edit')
@@ -212,7 +214,10 @@ def print_item_label(object_id: int, ctx: Ctx = Depends(get_ctx)):
 	return data
 
 
-@router.api_route('/gemini/{path:path}', methods=['GET', 'POST'])
+@router.get('/gemini/{path:path}', operation_id='gemini_get', **doc(None, tag='Gemini', summary="Gemini's model list "
+	'(v1beta/models), with the server\'s key: Google\'s API, passed on', errors=(), passthrough=True))
+@router.post('/gemini/{path:path}', operation_id='gemini_post', **doc(None, tag='Gemini', summary='A Gemini request '
+	'(v1beta/models/{model}:generateContent), with the server\'s key: Google\'s API, passed on', errors=(), passthrough=True))
 def gemini_proxy(path: str, request: Request, body: bytes = Depends(raw_body), ctx: Ctx = Depends(get_ctx)):
 	method = request.method
 	if not gemini.allowed(method, path):
@@ -240,7 +245,7 @@ def gemini_proxy(path: str, request: Request, body: bytes = Depends(raw_body), c
 		media_type=res.headers.get('content-type', 'application/json'))
 
 
-@router.get('/me')
+@router.get('/me', **doc(MeOptions, tag='Me', summary='What an admin set for the caller', errors=(401,)))
 def me(ctx: Ctx = Depends(get_ctx)):
 	"""What an admin set for the caller that Basil's apps follow: scan_only shows Scan alone, and
 	ai_allowed false turns Basil's AI off, the server's key and a key of their own alike."""
@@ -248,7 +253,7 @@ def me(ctx: Ctx = Depends(get_ctx)):
 	return {'scan_only': bool(row.get('scan_only')), 'ai_allowed': bool(row.get('ai_allowed', 1))}
 
 
-@router.put('/me/key')
+@router.put('/me/key', **doc(KeyRenamed, body=KeyName, tag='Me', summary='Name the API key the caller signed in with', errors=(400, 401)))
 def name_my_key(request: Request, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	"""A phone names the key it signed in with, so the admin page and Basil Web's settings can tell which
 	key is which. A name someone typed is kept: only one Basil made (none, or Connect a phone's) is
@@ -269,14 +274,14 @@ def name_my_key(request: Request, body: dict = Depends(json_body), ctx: Ctx = De
 	return {'renamed': True, 'description': name}
 
 
-@router.get('/me/nav')
+@router.get('/me/nav', **doc(Nav, tag='Me', summary="The caller's menu order", errors=(401,)))
 def my_nav(ctx: Ctx = Depends(get_ctx)):
 	"""The caller's menu order, which follows them to every app: ids such as "scan", "recipes" or
 	"entity/3" (Basil Web's). Apps drop ids they don't show and add any missing at the end."""
 	return {'items': preferences.nav_order(ctx.db, ctx.user_id)}
 
 
-@router.put('/me/nav')
+@router.put('/me/nav', **doc(Nav, body=Nav, tag='Me', summary='Save it', errors=(400, 401)))
 def set_my_nav(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	items = preferences.clean_nav_order(body.get('items'))
 	with ctx.db.transaction():
@@ -284,14 +289,14 @@ def set_my_nav(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	return {'items': items}
 
 
-@router.get('/me/start')
+@router.get('/me/start', **doc(Start, tag='Me', summary="The menu item the caller's apps open to", errors=(401,)))
 def my_start(ctx: Ctx = Depends(get_ctx)):
 	"""The menu item the caller's apps open to, an id from the same set as /me/nav's. An app that
 	can't show it (a module set to None, a deleted list) opens to its own default instead."""
 	return {'screen': preferences.start_screen(ctx.db, ctx.user_id)}
 
 
-@router.put('/me/start')
+@router.put('/me/start', **doc(Start, body=Start, tag='Me', summary='Save it', errors=(400, 401)))
 def set_my_start(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	screen = preferences.clean_start_screen(body.get('screen'))
 	with ctx.db.transaction():
@@ -299,14 +304,14 @@ def set_my_start(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	return {'screen': screen}
 
 
-@router.get('/me/views')
+@router.get('/me/views', **doc(Views, tag='Me', summary="How the caller's lists are shown", errors=(401,)))
 def my_views(ctx: Ctx = Depends(get_ctx)):
 	"""How the caller likes their lists shown: Stock's sort, Chores by when or by person, and each custom
 	entity's list, grid or tiles. Unknown entity ids (a deleted list) are dropped by the server."""
 	return preferences.views(ctx.db, ctx.user_id)
 
 
-@router.put('/me/views')
+@router.put('/me/views', **doc(Views, body=Views, tag='Me', summary='Save any of them; one left out stays, null resets', errors=(400, 401)))
 def set_my_views(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	views = preferences.clean_views(body)
 	with ctx.db.transaction():
@@ -314,7 +319,7 @@ def set_my_views(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 		return preferences.views(ctx.db, ctx.user_id)
 
 
-@router.get('/me/modules')
+@router.get('/me/modules', **doc(Modules, tag='Me', summary="The caller's level for each module and custom entity", errors=(401,)))
 def my_modules(ctx: Ctx = Depends(get_ctx)):
 	"""What the caller may do in each module, for an app to show or hide it. A module the server has
 	switched off (a grocy feature flag) is "none" for everyone."""

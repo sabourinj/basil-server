@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1
+
+- **The API is documented.** `/api/openapi/specification` now describes this server's whole API as OpenAPI 3.1: the grocy routes it serves (less the ones it doesn't, and the equipment and batteries it dropped), plus Basil's own under `/api/basil` and `/api/admin`, with every request and response, its errors, and sign-in by API key or session. It imports into Swagger, SwaggerHub and Postman, and is published at https://sabourinj.github.io/Basil/api/. Nothing a route accepts or answers has changed.
+- The tests now check every answer from Basil's own routes against that description, so it stays right.
+
 ## 0.8.0
 
 - **A new Users card on the admin page.** Each person is one row with their photo (or initials), name, username and tags for admin, scan only and AI. Open someone to change everything about them in one place: photo, first and last name, username, password, Admin / Scan only / AI switches, module access as None, View, Edit or Manage (with Set all), and their API keys. People are listed by name.

@@ -14,14 +14,19 @@ from ..context import Ctx
 from ..deps import get_ctx
 from ..errors import GrocyError
 from ..services import catalogs, gemini
-from ..spec import spec
+from ..apidoc import build_spec
 
 router = APIRouter()
 
 
 @router.get('/openapi/specification')
-def openapi_specification():
-	return spec()
+def openapi_specification(request: Request):
+	"""This server's whole API: grocy's spec for the grocy-compatible routes, with Basil's own merged in
+	(apidoc.build_spec). Built once."""
+	state = request.app.state
+	if getattr(state, 'openapi_spec', None) is None:
+		state.openapi_spec = build_spec(request.app)
+	return state.openapi_spec
 
 
 @router.get('/system/info')
