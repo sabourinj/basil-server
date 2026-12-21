@@ -259,6 +259,8 @@ def test_import_from_grocy(grocy, client, config):
 	assert all(f['scan_barcode'] == 0 and f['lookup'] is None for f in api.get('/objects/userfields'))
 	# ...nor item labels: no code prefix, nothing on the label, no item codes (migration 9015)
 	assert all(e['code_prefix'] is None and e['code_next'] == 1 for e in api.get('/objects/userentities'))
+	# ...and their cards show item codes, as every list's did (migration 9018)
+	assert all(e['codes_on_cards'] == 1 for e in api.get('/objects/userentities'))
 	assert all(f['on_label'] == 0 for f in api.get('/objects/userfields'))
 	assert all(o['basil_code'] is None for o in api.get('/objects/userobjects'))
 	assert not api.get(f'/userfields/userentity-pets/{tom}').get('photo')

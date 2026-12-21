@@ -97,13 +97,15 @@ def _flag(v):
 
 
 def _clean_userfield(entity: str, body: dict):
-	"""Basil's settings on custom fields (migrations 9012 and 9015) and custom entities (9015), checked:
-	lookup is saved as its JSON text, a code prefix in capitals without its dash."""
+	"""Basil's settings on custom fields (migrations 9012 and 9015) and custom entities (9015 and 9018),
+	checked: lookup is saved as its JSON text, a code prefix in capitals without its dash."""
 	if entity == 'userentities':
 		if 'code_prefix' in body:
 			body['code_prefix'] = item_codes.clean_prefix(body['code_prefix'])
 		if 'code_next' in body:
 			body['code_next'] = item_codes.clean_next(body['code_next'])
+		if 'codes_on_cards' in body:
+			body['codes_on_cards'] = _flag(body['codes_on_cards'])
 	if entity != 'userfields':
 		return
 	if 'lookup' in body:

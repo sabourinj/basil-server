@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.2
+
+- **A custom list can leave item codes off its cards.** Each list has a new setting, `codes_on_cards` (migration 9018), that Basil Web and the Android app show as "Show codes on cards" next to the code prefix. Turned off, the list, grid and tile views no longer show each item's code; the item's own page and its label still do, and scanning or searching a code still finds the item. Lists start with it on, including lists brought in by Import from Grocy, so nothing changes until it's turned off. Servers that have it list `codes_on_cards` in `/api/system/info`.
+
 ## 0.8.1
 
 - **The API is documented.** `/api/openapi/specification` now describes this server's whole API as OpenAPI 3.1: the grocy routes it serves (less the ones it doesn't, and the equipment and batteries it dropped), plus Basil's own under `/api/basil` and `/api/admin`, with every request and response, its errors, and sign-in by API key or session. It imports into Swagger, SwaggerHub and Postman, and is published at https://sabourinj.github.io/Basil/api/. Nothing a route accepts or answers has changed.

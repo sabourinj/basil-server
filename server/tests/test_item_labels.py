@@ -169,3 +169,21 @@ def test_migration_9016_numbers_items_added_before_the_prefix(api, client, confi
 	assert [_code(api, oid) for oid in old] == ['BK-0002', 'BK-0003', '9780141182803', 'BK-0004']
 	assert _code(api, newer) == 'BK-0001' and _code(api, saw) is None
 	assert api.get(f'/objects/userentities/{books}')['code_next'] == 5
+
+
+def test_codes_on_cards_is_kept_per_entity(api):
+	"""Whether a list's cards show its items' codes (migration 9018): on unless turned off."""
+	assert 'codes_on_cards' in api.get('/system/info')['server']['features']
+	books = _books(api)
+	assert api.get(f'/objects/userentities/{books}')['codes_on_cards'] == 1
+	api.put(f'/objects/userentities/{books}', {'codes_on_cards': False})
+	assert api.get(f'/objects/userentities/{books}')['codes_on_cards'] == 0
+	api.put(f'/objects/userentities/{books}', {'codes_on_cards': '1'})
+	assert api.get(f'/objects/userentities/{books}')['codes_on_cards'] == 1
+	films = api.post('/objects/userentities', {'name': 'films', 'caption': 'Films', 'codes_on_cards': 0})['created_object_id']
+	assert api.get(f'/objects/userentities/{films}')['codes_on_cards'] == 0
+	# Hidden from the cards, the code still finds the item
+	api.put(f'/objects/userentities/{books}', {'codes_on_cards': 0})
+	dune = _book(api, books, 'Dune')
+	assert api.get('/basil/items/by-code/BK-0001')['object']['id'] == dune
+	api.put(f'/objects/userentities/{books}', {'codes_on_cards': 'maybe'}, expect=400)
