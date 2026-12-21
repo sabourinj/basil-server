@@ -352,6 +352,62 @@ def test_user_and_settings(api):
 	assert api.get('/user/settings/stock_due_soon_days') == {'value': 5}
 
 
+def test_a_user_photo_stays_until_changed(api, client):
+	api.post('/users', {'username': 'pat', 'password': 'secret', 'first_name': 'Pat', 'last_name': None}, expect=204)
+	pat = lambda: [u for u in api.get('/users') if u['username'] == 'pat'][0]  # noqa: E731
+	uid = pat()['id']
+	img = io.BytesIO()
+	Image.new('RGB', (600, 600), 'blue').save(img, format='JPEG')
+	name = b64('user-pat.jpg')
+	assert client.put(f'/api/files/userpictures/{name}', content=img.getvalue(),
+		headers={'GROCY-API-KEY': api.key, 'Content-Type': 'application/octet-stream'}).status_code == 204
+	api.put(f'/users/{uid}', {'username': 'pat', 'first_name': 'Pat', 'last_name': None, 'picture_file_name': 'user-pat.jpg'})
+	assert pat()['picture_file_name'] == 'user-pat.jpg'
+	# A change that leaves the photo out (a new password, from the admin page) keeps it
+	api.put(f'/users/{uid}', {'username': 'pat', 'first_name': 'Pat', 'last_name': None, 'password': 'another'})
+	assert pat()['picture_file_name'] == 'user-pat.jpg'
+	res = client.get(f'/api/files/userpictures/{name}?force_serve_as=picture&best_fit_width=96&best_fit_height=96',
+		headers={'GROCY-API-KEY': api.key})
+	assert Image.open(io.BytesIO(res.content)).size == (96, 96)
+	# null takes it off
+	api.put(f'/users/{uid}', {'username': 'pat', 'first_name': 'Pat', 'last_name': None, 'picture_file_name': None})
+	assert pat()['picture_file_name'] is None
+
+
+def test_sign_in_ignores_capitals_in_the_username(api, client):
+	api.post('/users', {'username': 'Megan@Example.com', 'password': 'Secret1'}, expect=204)
+	login = lambda u, p: client.post('/api/admin/login', json={'username': u, 'password': p})  # noqa: E731
+	res = login('megan@example.com', 'Secret1')
+	assert res.status_code == 200 and res.json()['user']['username'] == 'Megan@Example.com'
+	assert login('MEGAN@EXAMPLE.COM', 'Secret1').status_code == 200
+	# The password still has to match exactly
+	assert login('megan@example.com', 'secret1').status_code == 401
+	# So a name that differs only by capitals would be the same sign-in: refused
+	assert 'already taken' in api.post('/users', {'username': 'megan@example.com', 'password': 'x'},
+		expect=400)['error_message']
+	api.post('/users', {'username': 'pat', 'password': 'x'}, expect=204)
+	pat_id = [u for u in api.get('/users') if u['username'] == 'pat'][0]['id']
+	api.put(f'/users/{pat_id}', {'username': 'MEGAN@example.com'}, expect=400)
+	# Renaming yourself to other capitals is fine
+	megan_id = [u for u in api.get('/users') if u['username'] == 'Megan@Example.com'][0]['id']
+	api.put(f'/users/{megan_id}', {'username': 'megan@example.com'})
+	assert login('Megan@Example.com', 'Secret1').status_code == 200
+
+
+def test_case_only_twins_from_before_both_still_sign_in(api, client, config):
+	from basil_server.db import Database
+	from basil_server.services.users import hash_password
+	db = Database(config.db_path)
+	with db.transaction():
+		db.insert('users', {'username': 'Sam', 'password': hash_password('one')})
+		db.insert('users', {'username': 'sam', 'password': hash_password('two')})
+	db.close()
+	login = lambda u, p: client.post('/api/admin/login', json={'username': u, 'password': p})  # noqa: E731
+	assert login('Sam', 'one').status_code == 200
+	assert login('sam', 'two').status_code == 200
+	assert login('SAM', 'one').status_code == 401  # ambiguous: neither is guessed
+
+
 def test_permissions_are_enforced(api, client, product):
 	api.post('/users', {'username': 'basil', 'password': 'secret', 'first_name': 'Basil', 'last_name': None}, expect=204)
 	uid = [u for u in api.get('/users') if u['username'] == 'basil'][0]['id']

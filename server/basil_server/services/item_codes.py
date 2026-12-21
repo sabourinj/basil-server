@@ -56,6 +56,24 @@ def format_code(prefix: str, number: int) -> str:
 	return f'{prefix}-{number:04d}'
 
 
+def prefix_issued(db, entity_id, prefix: str) -> bool:
+	"""Whether any item of the entity has been numbered under prefix (BK-...): labels are out with it."""
+	head = f'{prefix}-'
+	return db.one('SELECT 1 FROM basil_item_codes c JOIN userobjects o ON o.id = c.userobject_id '
+		'WHERE o.userentity_id = ? AND substr(c.code, 1, ?) = ?', [int(entity_id), len(head), head]) is not None
+
+
+def check_prefix_change(db, entity: dict, body: dict):
+	"""An entity's prefix is fixed once a label numbered with it is issued: changing or clearing it would
+	leave one list's labels with two prefixes. The next number can still change."""
+	if 'code_prefix' not in body:
+		return
+	old = entity.get('code_prefix')
+	if old and body['code_prefix'] != old and prefix_issued(db, entity['id'], old):
+		name = entity.get('caption') or entity['name']
+		raise GrocyError(f'{name} has issued {old}- labels, so its code prefix can\'t change')
+
+
 def code_of(db, object_id) -> str | None:
 	row = db.one('SELECT code FROM basil_item_codes WHERE userobject_id = ?', [int(object_id)])
 	return row['code'] if row else None
@@ -112,6 +130,19 @@ def assign_next(db, object_id) -> str:
 	_store(db, object_id, code)
 	db.execute('UPDATE userentities SET code_next = ? WHERE id = ?', [n + 1, entity['id']])
 	return code
+
+
+def migrate_9016(db):
+	"""Numbers the items that were in a list before it had a code prefix, once (migration 9016): every
+	item without a code, in a list with a prefix, gets the list's next number, in the order the items
+	were added. Items with a code (numbered, or a sticker's) keep it. Before this, only new items were
+	numbered at once; older ones waited for a printed label or Give it a number."""
+	entities = db.query("SELECT id FROM userentities WHERE IFNULL(code_prefix, '') != '' ORDER BY id")
+	for entity in entities:
+		rows = db.query('''SELECT o.id FROM userobjects o LEFT JOIN basil_item_codes c ON c.userobject_id = o.id
+			WHERE o.userentity_id = ? AND c.code IS NULL ORDER BY o.id''', [entity['id']])
+		for row in rows:
+			assign_next(db, row['id'])
 
 
 def assign_if_numbered(db, object_id):

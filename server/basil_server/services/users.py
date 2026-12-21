@@ -16,6 +16,30 @@ from . import module_access
 _hasher = PasswordHasher(time_cost=4, memory_cost=65536, parallelism=1)
 
 
+# edit_user's picture_file_name when the request leaves it out
+KEEP = object()
+
+
+def find_by_username(db: Database, username: str | None) -> dict | None:
+	"""The user signing in as this name, capitals ignored. An exact match wins, so two
+	accounts that differ only by case (from before this rule, or from grocy) both still work."""
+	if not username:
+		return None
+	user = db.one('SELECT * FROM users WHERE username = ?', [username])
+	if user is not None:
+		return user
+	rows = db.query('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [username])
+	return rows[0] if len(rows) == 1 else None
+
+
+def _check_username_free(db: Database, username: str, user_id: int | None = None):
+	"""Sign-in ignores capitals, so "Megan" and "megan" can't be two people."""
+	taken = db.one('SELECT id, username FROM users WHERE username = ? COLLATE NOCASE AND id IS NOT ?',
+		[username, user_id])
+	if taken is not None:
+		raise GrocyError(f'The username {taken["username"]} is already taken')
+
+
 def hash_password(password: str) -> str:
 	return _hasher.hash(password)
 
@@ -137,6 +161,7 @@ class UsersService:
 			raise GrocyError('A username is required')
 		if not password:
 			raise GrocyError('A password is required')
+		_check_username_free(self.db, username)
 		user_id = self.db.insert('users', {
 			'username': username,
 			'first_name': first_name,
@@ -151,15 +176,19 @@ class UsersService:
 				self.db.insert('user_permissions', {'user_id': user_id, 'permission_id': perm['id']})
 		return user_id
 
-	def edit_user(self, user_id: int, username, first_name, last_name, password=None, picture_file_name=None):
+	def edit_user(self, user_id: int, username, first_name, last_name, password=None, picture_file_name=KEEP):
+		"""picture_file_name left out (KEEP) keeps the photo: a password change doesn't drop it. None clears it."""
 		if self.db.get('users', user_id) is None:
 			raise GrocyError('User does not exist')
+		if username:
+			_check_username_free(self.db, username, user_id)
 		data = {
 			'username': username,
 			'first_name': first_name,
 			'last_name': last_name,
-			'picture_file_name': picture_file_name,
 		}
+		if picture_file_name is not KEEP:
+			data['picture_file_name'] = picture_file_name
 		if password:
 			data['password'] = hash_password(password)
 		self.db.update('users', user_id, data)

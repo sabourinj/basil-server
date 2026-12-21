@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0
+
+- **A new Users card on the admin page.** Each person is one row with their photo (or initials), name, username and tags for admin, scan only and AI. Open someone to change everything about them in one place: photo, first and last name, username, password, Admin / Scan only / AI switches, module access as None, View, Edit or Manage (with Set all), and their API keys. People are listed by name.
+- Each user can have a profile photo and a first and last name, set from the admin page. Changing a password keeps the photo.
+- Sign-in ignores capitals in the username (passwords still have to match exactly), so a username can be an email address. A username that differs from someone else's only by capitals is refused. Two such accounts made before this still sign in with their exact spelling.
+- Two chores can share a name, so the same chore can be set up once per person (migration 9017). Each keeps its own schedule and history.
+- A custom list's code prefix can't change once labels with it are out, since they would stop matching.
+- Items added to a list before it had a code prefix get the next numbers, in the order they were added (migration 9016).
+- Admin page layout: on a wide screen, Status, devices and data are on the left, and people (Users, Intelligence, Unknown barcodes, Account) on the right. Unknown barcodes sits under Intelligence.
+
 ## 0.7.2
 
 - Book lookups find more covers. When Open Library has the book but no cover for that edition, the cover comes from the one Open Library keeps for the book as a whole (its work), then from Google Books, then from the barcode catalogs (UPCitemdb lists many books with covers). These are asked only while the cover is missing, and the catalogs only while one is turned on. The first database that knows the book still gives its details; the later ones only fill what it left empty.

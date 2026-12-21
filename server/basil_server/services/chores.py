@@ -9,6 +9,7 @@ rollover and rescheduled_date, so the dates match grocy's exactly.
 from __future__ import annotations
 
 import random
+import re
 
 from ..errors import GrocyError
 from .common import now
@@ -158,3 +159,36 @@ class ChoresService:
 				self.calculate_next_assignment(row['id'])
 		else:
 			self.calculate_next_assignment(chore_id)
+
+
+def migrate_9017(db):
+	"""Two chores may share a name (migration 9017), such as one "Pack snacks" per child, each assigned
+	to its own person. grocy's chores table has kept name UNIQUE since chores were habits (migration 10),
+	though everything finds a chore by its id. SQLite can't drop a constraint, so the table is rebuilt
+	from its own definition minus that UNIQUE, with its rows, ids and next id, and its triggers and
+	indexes as they were (read back, so a database from a newer grocy keeps its own)."""
+	sql = db.scalar("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'chores'")
+	if not sql:
+		return
+	rebuilt = re.sub(r'(\bname\s+TEXT\s+NOT\s+NULL)\s+UNIQUE\b', r'\1', sql, count=1, flags=re.IGNORECASE)
+	if rebuilt == sql:
+		return  # Already without it
+	extras = [r['sql'] for r in db.query(
+		"SELECT sql FROM sqlite_master WHERE tbl_name = 'chores' AND type IN ('trigger', 'index') AND sql IS NOT NULL")]
+	columns = ', '.join(f'"{r["name"]}"' for r in db.query('PRAGMA table_info(chores)'))
+	seq = db.scalar("SELECT seq FROM sqlite_sequence WHERE name = 'chores'")
+	# As grocy's own table rebuilds do: views and other tables' triggers name chores, and keep doing so
+	db.execute('PRAGMA legacy_alter_table = ON')
+	try:
+		db.execute('ALTER TABLE chores RENAME TO chores_9017_old')
+		db.execute(rebuilt)
+		db.execute(f'INSERT INTO chores ({columns}) SELECT {columns} FROM chores_9017_old')
+		db.execute('DROP TABLE chores_9017_old')
+		for statement in extras:
+			db.execute(statement)
+		if seq is not None:
+			db.execute("UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = 'chores'", [seq])
+			if db.scalar("SELECT COUNT(*) FROM sqlite_sequence WHERE name = 'chores'") == 0:
+				db.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('chores', ?)", [seq])
+	finally:
+		db.execute('PRAGMA legacy_alter_table = OFF')

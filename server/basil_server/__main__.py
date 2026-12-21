@@ -24,6 +24,7 @@ from .config import Config
 from .context import Ctx
 from .db import Database, migrate
 from .services import apikeys
+from .services.users import find_by_username
 
 
 def _db(config: Config) -> Database:
@@ -37,7 +38,7 @@ def _user(db: Database, name_or_id: str | None) -> dict:
 	elif name_or_id.isdigit():
 		user = db.get('users', int(name_or_id))
 	else:
-		user = db.one('SELECT * FROM users WHERE username = ?', [name_or_id])
+		user = find_by_username(db, name_or_id)
 	if user is None:
 		sys.exit(f'No such user: {name_or_id}')
 	return user

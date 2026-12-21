@@ -61,10 +61,17 @@ def test_prefix_and_next_number_are_checked(api):
 	api.put(f'/objects/userentities/{books}', {'code_next': 0}, expect=400)
 	api.put(f'/objects/userentities/{books}', {'code_next': 40})
 	assert _code(api, _book(api, books, 'Later')) == 'BK-0040'
-	# An empty prefix turns numbering off
-	api.put(f'/objects/userentities/{books}', {'code_prefix': ''})
-	assert api.get(f'/objects/userentities/{books}')['code_prefix'] is None
-	assert _code(api, _book(api, books, 'Unnumbered')) is None
+	# Once a label is issued, the prefix stays: not changed, not cleared (the next number still can)
+	assert "prefix can't change" in api.put(f'/objects/userentities/{books}', {'code_prefix': 'LB'}, expect=400)['error_message']
+	api.put(f'/objects/userentities/{books}', {'code_prefix': ''}, expect=400)
+	api.put(f'/objects/userentities/{books}', {'code_prefix': 'bk-', 'code_next': 50})  # the same, as typed
+	assert api.get(f'/objects/userentities/{books}')['code_prefix'] == 'BK'
+	# Before any is issued it can change, and an empty prefix turns numbering off
+	films = api.post('/objects/userentities', {'name': 'films', 'caption': 'Films', 'code_prefix': 'FM'})['created_object_id']
+	api.put(f'/objects/userentities/{films}', {'code_prefix': 'DVD'})
+	api.put(f'/objects/userentities/{films}', {'code_prefix': ''})
+	assert api.get(f'/objects/userentities/{films}')['code_prefix'] is None
+	assert _code(api, api.post('/objects/userobjects', {'userentity_id': films})['created_object_id']) is None
 
 
 def test_stickers_and_taken_codes(api, product):
@@ -136,3 +143,29 @@ def test_access_and_deleting(api, client):
 	code = _code(api, emma)
 	api.delete(f'/objects/userentities/{books}')
 	api.get(f'/basil/items/by-code/{code}', expect=404)
+
+
+def test_migration_9016_numbers_items_added_before_the_prefix(api, client, config):
+	"""An existing install: items added while the list had no prefix get codes, in the order they were added."""
+	from basil_server.db import Database, migrate
+	books = _books(api, prefix='')
+	old = [_book(api, books, t) for t in ('Dune', 'Emma', 'Ulysses', 'Beloved')]
+	assert all(_code(api, oid) is None for oid in old)
+	api.put(f'/basil/items/{old[2]}/code', {'code': '9780141182803'}, expect=200)  # a sticker stays
+	api.put(f'/objects/userentities/{books}', {'code_prefix': 'BK', 'code_next': 1})
+	newer = _book(api, books, 'Middlemarch')  # numbered as it's added
+	assert _code(api, newer) == 'BK-0001'
+	# A list with no prefix is left alone
+	tools = api.post('/objects/userentities', {'name': 'tools', 'caption': 'Tools'})['created_object_id']
+	saw = api.post('/objects/userobjects', {'userentity_id': tools})['created_object_id']
+
+	db = Database(config.db_path)
+	try:
+		db.execute('DELETE FROM migrations WHERE migration = 9016')
+	finally:
+		db.close()
+	assert migrate(config) == 1
+
+	assert [_code(api, oid) for oid in old] == ['BK-0002', 'BK-0003', '9780141182803', 'BK-0004']
+	assert _code(api, newer) == 'BK-0001' and _code(api, saw) is None
+	assert api.get(f'/objects/userentities/{books}')['code_next'] == 5
