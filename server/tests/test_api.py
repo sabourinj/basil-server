@@ -277,6 +277,21 @@ def test_shopping_list(api, product):
 
 # ---------------------------------------------------------------------- recipes, meal plan
 
+def test_a_checked_off_item_isnt_on_your_list(api, product):
+	"""Migration 9025: a recipe counts what's still to buy on the shopping list, not what's checked off,
+	in a recipe nested in another too."""
+	queso = api.post('/objects/recipes', {'name': 'Queso', 'base_servings': 1, 'desired_servings': 1})['created_object_id']
+	tacos = api.post('/objects/recipes', {'name': 'Taco Night', 'base_servings': 1, 'desired_servings': 1})['created_object_id']
+	api.post('/objects/recipes_pos', {'recipe_id': queso, 'product_id': product['id'], 'amount': 1, 'qu_id': product['qu_id']})
+	api.post('/objects/recipes_nestings', {'recipe_id': tacos, 'includes_recipe_id': queso, 'servings': 1})
+	listed = lambda rid: api.get(f'/recipes/{rid}/fulfillment')['need_fulfilled_with_shopping_list']
+
+	item = api.post('/objects/shopping_list', {'product_id': product['id'], 'amount': 1, 'shopping_list_id': 1})['created_object_id']
+	assert (listed(queso), listed(tacos)) == (1, 1)
+	api.put(f'/objects/shopping_list/{item}', {'done': 1})
+	assert (listed(queso), listed(tacos)) == (0, 0)
+
+
 def test_recipes_and_meal_plan(api, product):
 	rid = api.post('/objects/recipes', {'name': 'Pancakes', 'base_servings': 1, 'desired_servings': 1})['created_object_id']
 	api.post('/objects/recipes_pos', {'recipe_id': rid, 'product_id': product['id'], 'amount': 2, 'qu_id': product['qu_id']})

@@ -6,6 +6,7 @@
 - A number field made into a Log keeps what each item held, as a first entry with no one's name on it.
 - `GET /api/basil/field-log/{entity}` lists a list's log fields, its people and their entries (of one item with `object_id`, or since a date with `since`), and who's asking (`me`). `POST /api/basil/field-log` logs an entry: the step for the caller unless `amount` and `user_id` say otherwise. `DELETE /api/basil/field-log/{entry}` deletes one logged by mistake. Each answers with the item's new total. Viewing needs View on the list, logging Edit. Feature `field_log`.
 - Deleting an item or a field deletes its entries.
+- A recipe no longer counts a **checked-off** shopping list item as on your list, so it stops saying "Missing 1, on your list" for something you've already crossed off (and for a recipe that nests it). Grocy's recipe view counted every row on the list (migration 9025).
 
 ## 0.8.8
 
