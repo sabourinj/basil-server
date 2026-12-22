@@ -270,6 +270,17 @@ dl.counts { grid-template-columns:repeat(auto-fill, 11rem 4.5rem); }
 dl.counts dd { font-variant-numeric:tabular-nums; }
 #db-summary .meta { color:#D3D3D3; font-size:14px; }
 .small-link { font-size:14px; font-weight:600; margin-left:.25rem; }
+#bk-form .bk-target { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; }
+#bk-form .bk-target[hidden] { display:none; }
+#bk-form .bk-target .hint, #bk-form .bk-target details { flex-basis:100%; margin:0; }
+#bk-form details.hint summary { cursor:pointer; font-weight:600; }
+#bk-form details.hint ol { margin:.4rem 0 0; padding-left:1.2rem; }
+#bk-form details.hint li + li { margin-top:.25rem; }
+#bk-gcode { flex-basis:100%; }
+#bk-gcode code { font-size:1.15em; font-weight:700; letter-spacing:.08em; }
+#bk-saved .item { display:flex; flex-wrap:wrap; gap:.25rem 1rem; align-items:center; padding:.5rem 0; }
+#bk-saved .item > div:first-child { flex:1 1 14rem; min-width:0; word-break:break-all; }
+#bk-saved .item .row { margin:0; gap:.75rem; }
 /* Collapsible cards: the title is the header; a chevron says open or closed */
 details.fold > summary { display:flex; align-items:center; gap:.6rem; cursor:pointer; list-style:none;
   margin:-1rem -1.25rem; padding:1rem 1.25rem; border-radius:12px; user-select:none; }
@@ -497,6 +508,64 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     <div class="row" style="margin-top:.75rem"><button type="button" class="small secondary" id="db-refresh">Refresh</button>
       <button type="button" class="small secondary" id="db-import">Import from Grocy</button>
       <a class="small-link" href="database" target="_blank" rel="noopener">Browse tables</a></div>
+
+    <div class="sep">
+      <h3 class="sub" style="margin-top:0">Backups</h3>
+      <p class="hint" style="margin-top:0">A backup is one zip with the database and every picture and file. It also
+        holds the API keys and password hashes, so keep it as private as this server. The server's own settings
+        (this page's keys and passwords for other services) aren't in it.</p>
+      <p class="health" id="bk-last" hidden></p>
+      <div class="row">
+        <button type="button" class="small" id="bk-export">Export</button>
+        <button type="button" class="small secondary" id="bk-run">Back up now</button>
+        <button type="button" class="small secondary" id="bk-restore">Restore from a file&hellip;</button>
+        <input type="file" id="bk-file" accept=".zip,.db,application/zip" hidden>
+      </div>
+      <div id="bk-saved" style="margin-top:.5rem"></div>
+
+      <h3 class="sub">Automatic backups</h3>
+      <form id="bk-form" class="dev" autocomplete="off">
+        <label class="field">Back up <select id="bk-schedule"><option value="off">Never</option>
+          <option value="daily">Every day</option><option value="weekly">Every week</option></select></label>
+        <label class="field">At <input id="bk-at" type="time" value="03:00" required></label>
+        <label class="field">Keep the last <input id="bk-keep" type="number" min="1" max="365" value="7" required></label>
+        <label class="field">Also copy to <select id="bk-cloud"><option value="none">Nowhere else</option>
+          <option value="gdrive">Google Drive</option><option value="webdav">WebDAV (Nextcloud, a NAS&hellip;)</option></select></label>
+        <div class="bk-target" id="bk-gdrive" hidden>
+          <input id="bk-gid" placeholder="Client ID (&hellip;.apps.googleusercontent.com)" spellcheck="false" aria-label="Google OAuth client ID">
+          <span class="pw"><input id="bk-gsecret" type="password" placeholder="Client secret" autocomplete="new-password"
+            aria-label="Google OAuth client secret"><button type="button" class="show" aria-label="Show password"></button></span>
+          <button type="button" class="secondary" id="bk-gconnect">Connect Google Drive</button>
+          <p class="hint" id="bk-gstate"></p>
+          <p class="hint" id="bk-gcode" hidden></p>
+          <details class="hint"><summary>Getting a client ID and secret</summary>
+            <p>Google lets a server into a Drive only through an app registered to you, so you make one (it's free):</p>
+            <ol>
+              <li>At <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a>,
+                make a project, and turn on the <b>Google Drive API</b> for it (APIs &amp; Services, Library).</li>
+              <li>Under Google Auth Platform, set it up as <b>External</b> with your address, then under Audience
+                <b>Publish app</b>. Left in Testing, Google ends the connection after 7 days. Basil asks only to see
+                the files it makes, so Google doesn't need to review it.</li>
+              <li>Under Clients, <b>Create client</b> of type <b>TVs and Limited Input devices</b>. Copy its client ID
+                and secret here, Save, then Connect Google Drive and enter the code it shows at google.com/device.</li>
+            </ol>
+            <p>Backups go in a <b>Basil backups</b> folder in that Drive; old ones go to its trash.</p>
+          </details>
+        </div>
+        <div class="bk-target" id="bk-webdav" hidden>
+          <input id="bk-wurl" type="url" placeholder="Folder address, e.g. https://cloud.example.org/remote.php/dav/files/alex/Basil"
+            spellcheck="false" aria-label="WebDAV folder address" style="flex-basis:100%">
+          <input id="bk-wuser" placeholder="Username" spellcheck="false" autocomplete="off" aria-label="WebDAV username">
+          <span class="pw"><input id="bk-wpass" type="password" placeholder="Password" autocomplete="new-password"
+            aria-label="WebDAV password"><button type="button" class="show" aria-label="Show password"></button></span>
+          <p class="hint">Nextcloud and ownCloud: an app password from Settings, Security, and the address from Files,
+            Settings, WebDAV, with a folder on the end. The folder is made if it isn't there.</p>
+        </div>
+        <div class="form-actions"><button class="secondary">Save</button>
+          <button type="button" class="secondary" id="bk-test" hidden>Test connection</button></div>
+      </form>
+      <p class="hint" id="bk-status"></p>
+    </div>
   </details>
 
   <!-- The import wizard: shown alone while it's open -->
@@ -790,7 +859,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     $('devices-card').hidden = !me.is_admin;
     if (me.is_admin) await loadGemini();
     await Promise.all([me.is_admin ? loadUsers() : null, me.is_admin ? loadGrocyImport() : null,
-      me.is_admin ? loadDatabase() : null, me.is_admin ? loadMqtt() : null, me.is_admin ? loadDevices() : null,
+      me.is_admin ? loadDatabase() : null, me.is_admin ? loadBackups() : null, me.is_admin ? loadMqtt() : null, me.is_admin ? loadDevices() : null,
       me.is_admin ? loadSchool() : null]);
   }
 
@@ -1970,9 +2039,6 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
       .map(function (g) { return (STORAGE_GROUPS[g] || g) + ' ' + bytes(m.storage.groups[g].size); });
     add('Pictures and files', bytes(m.storage.size) + ' in ' + count(m.storage.files) + ' file' + (m.storage.files === 1 ? '' : 's'),
       groups.length ? h('div', { class: 'meta', text: groups.join(' \u00b7 ') }) : null);
-    var latest = m.backups[0];
-    add('Backups', latest ? count(m.backups.length) + ' \u00b7 latest ' + latest.created + ' (' + bytes(latest.size) + ')' : 'None yet',
-      latest ? h('div', { class: 'meta', text: 'In the data folder\u2019s backups/' + latest.name }) : null);
     add('Disk', bytes(m.disk.free) + ' free of ' + bytes(m.disk.total));
     add('Schema', 'grocy migration ' + d.latest_migration + ' \u00b7 SQLite ' + d.sqlite_version + ' \u00b7 ' +
       String(d.journal_mode).toUpperCase() + ' journal');
@@ -1985,7 +2051,195 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     });
   }
 
-  $('db-refresh').addEventListener('click', action(loadDatabase));
+  $('db-refresh').addEventListener('click', action(function () { return Promise.all([loadDatabase(), loadBackups()]); }));
+
+  // ------------------------------------------------------------ backups
+
+  var backups = null;
+  var drivePoll = null;
+
+  async function loadBackups() {
+    backups = await api('GET', 'admin/backups');
+    var st = backups.status, last = $('bk-last');
+    last.hidden = !st;
+    if (st) {
+      last.className = 'health ' + (st.ok ? 'ok' : 'bad');
+      last.textContent = st.ok
+        ? 'Last backup ' + when(st.at) + (st.scheduled ? ' (scheduled)' : '') + ', ' + bytes(st.size) +
+          (st.cloud && st.cloud.ok ? ', copied to ' + st.cloud.target : '')
+        : 'Last backup ' + when(st.at) + ' failed: ' + (st.message || 'see the server log');
+    }
+    var set = backups.settings, cloud = backups.cloud;
+    $('bk-schedule').value = set.schedule;
+    $('bk-at').value = set.at;
+    $('bk-keep').value = set.keep;
+    $('bk-cloud').value = cloud ? cloud.type : 'none';
+    $('bk-gid').value = cloud && cloud.type === 'gdrive' ? cloud.client_id || '' : '';
+    $('bk-gsecret').value = '';
+    $('bk-gsecret').placeholder = cloud && cloud.type === 'gdrive' && cloud.client_secret_set ? 'Client secret (saved; type to change)' : 'Client secret';
+    $('bk-wurl').value = cloud && cloud.type === 'webdav' ? cloud.url || '' : '';
+    $('bk-wuser').value = cloud && cloud.type === 'webdav' ? cloud.username || '' : '';
+    $('bk-wpass').value = '';
+    $('bk-wpass').placeholder = cloud && cloud.type === 'webdav' && cloud.password_set ? 'Password (saved; type to change)' : 'Password';
+    $('bk-gstate').textContent = cloud && cloud.type === 'gdrive'
+      ? (cloud.connected ? 'Connected' + (cloud.account ? ' as ' + cloud.account : '') + '. Backups go in its \u201c' + cloud.folder + '\u201d folder.'
+        : 'Not connected yet: Save, then Connect Google Drive.') : '';
+    $('bk-gconnect').textContent = cloud && cloud.type === 'gdrive' && cloud.connected ? 'Connect again' : 'Connect Google Drive';
+    showTarget();
+    $('bk-status').textContent = set.schedule === 'off' ? 'No automatic backups.'
+      : 'Next backup ' + when(backups.next_run) + ', saved in the data folder\u2019s backups folder' +
+        (cloud ? ' and copied to ' + (cloud.type === 'gdrive' ? 'Google Drive' : 'WebDAV') : '') +
+        '. The last ' + plural(set.keep, 'backup') + ' are kept' + (cloud ? ' in each place.' : '.');
+    renderSaved(backups.saved);
+  }
+
+  function showTarget() {
+    var type = $('bk-cloud').value;
+    $('bk-gdrive').hidden = type !== 'gdrive';
+    $('bk-webdav').hidden = type !== 'webdav';
+    // Testing checks the saved target, so only while that's the one chosen
+    var cloud = backups && backups.cloud;
+    $('bk-test').hidden = !cloud || cloud.type !== type || (cloud.type === 'gdrive' && !cloud.connected);
+  }
+  $('bk-cloud').addEventListener('change', showTarget);
+
+  function renderSaved(list) {
+    var box = $('bk-saved');
+    box.replaceChildren();
+    if (!list.length) { box.append(h('p', { class: 'hint', style: 'margin:0', text: 'No backups saved on this server yet.' })); return; }
+    list.forEach(function (b) {
+      var what = b.kind === 'folder' ? (b.name.indexOf('before-') === 0 ? 'saved before a restore or import' : 'folder') : 'zip';
+      box.append(h('div', { class: 'item' },
+        h('div', {}, h('div', { text: b.name }), h('div', { class: 'meta', text: when(b.created) + ' \u00b7 ' + bytes(b.size) + ' \u00b7 ' + what })),
+        h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'link', text: 'Download', onclick: action(function () {
+            return download('admin/backups/saved/' + encodeURIComponent(b.name), b.name.replace(/\.zip$/, '') + '.zip');
+          }) }),
+          h('button', { type: 'button', class: 'link', text: 'Restore', onclick: action(function () {
+            if (!confirmRestore('the backup \u201c' + b.name + '\u201d from ' + when(b.created))) return;
+            return restoreWith(api('POST', 'admin/backups/saved/' + encodeURIComponent(b.name) + '/restore'));
+          }) }),
+          h('button', { type: 'button', class: 'link danger', text: 'Delete', onclick: action(async function () {
+            if (!confirm('Delete the backup \u201c' + b.name + '\u201d? This can\u2019t be undone.')) return;
+            await api('DELETE', 'admin/backups/saved/' + encodeURIComponent(b.name));
+            await Promise.all([loadBackups(), loadDatabase()]);
+            flash('Backup deleted.');
+          }) }))));
+    });
+  }
+
+  // A file from the API, which needs the session header, so a plain link won't do
+  async function download(path, fallback) {
+    var res = await api('GET', path, undefined, true);
+    var blob = await res.blob();
+    var m = /filename="?([^";]+)"?/.exec(res.headers.get('Content-Disposition') || '');
+    var url = URL.createObjectURL(blob);
+    var a = h('a', { href: url, download: m ? m[1] : fallback });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  }
+
+  function confirmRestore(what) {
+    return confirm('Restore ' + what + '?\n\nEverything on this server is replaced with what\u2019s in the backup: ' +
+      'products, stock, lists, recipes, meal plans, chores, custom lists, users and API keys, and the pictures and ' +
+      'files if it has them. What\u2019s here now is saved first, in the data folder\u2019s backups folder, so you can go back.');
+  }
+
+  async function restoreWith(request) {
+    flash('Restoring\u2026 this can take a minute.');
+    var r = await request;
+    flash('Restored. ' + r.notes.join(' '));
+    await load();
+  }
+
+  $('bk-export').addEventListener('click', action(function () { return download('admin/backups/export', 'basil-backup.zip'); }));
+
+  $('bk-run').addEventListener('click', action(async function () {
+    var r = await api('POST', 'admin/backups/run');
+    await Promise.all([loadBackups(), loadDatabase()]);
+    flash(r.ok ? 'Backup saved' + (r.cloud ? ' and copied to ' + r.cloud.target : '') + '.' : r.message, !r.ok);
+  }));
+
+  $('bk-restore').addEventListener('click', function () { $('bk-file').value = ''; $('bk-file').click(); });
+  $('bk-file').addEventListener('change', action(async function () {
+    var file = $('bk-file').files[0];
+    if (!file || !confirmRestore('\u201c' + file.name + '\u201d')) return;
+    var headers = { 'Content-Type': 'application/octet-stream', Accept: 'application/json' };
+    var token = localStorage.getItem(TOKEN);
+    if (token) headers['BASIL-SESSION'] = token;
+    await restoreWith((async function () {
+      var res = await fetch('api/admin/backups/restore', { method: 'POST', headers: headers, body: file });
+      var data = null;
+      try { data = await res.json(); } catch (e) { /* not JSON */ }
+      if (!res.ok) throw new Error((data && data.error_message) || ('Restore failed (' + res.status + ')'));
+      return data;
+    })());
+  }));
+
+  function backupForm() {
+    var body = { schedule: $('bk-schedule').value, at: $('bk-at').value, keep: parseInt($('bk-keep').value, 10) };
+    var type = $('bk-cloud').value;
+    if (type === 'gdrive') {
+      body.cloud = { type: 'gdrive', client_id: $('bk-gid').value.trim() };
+      if ($('bk-gsecret').value) body.cloud.client_secret = $('bk-gsecret').value.trim();
+    } else if (type === 'webdav') {
+      body.cloud = { type: 'webdav', url: $('bk-wurl').value.trim(), username: $('bk-wuser').value.trim() };
+      if ($('bk-wpass').value) body.cloud.password = $('bk-wpass').value;
+    } else {
+      body.cloud = { type: 'none' };
+    }
+    return body;
+  }
+
+  $('bk-form').addEventListener('submit', action(async function () {
+    var body = backupForm();
+    var had = backups && backups.cloud;
+    if (body.cloud.type === 'none' && had && !confirm('Stop copying backups to ' + (had.type === 'gdrive' ? 'Google Drive' : 'WebDAV') +
+      '? Its saved sign-in is removed; the backups already there stay.')) return;
+    await api('PUT', 'admin/backups', body);
+    await loadBackups();
+    flash('Backup settings saved.');
+  }));
+
+  $('bk-test').addEventListener('click', action(async function () {
+    $('bk-status').textContent = 'Connecting\u2026';
+    try {
+      $('bk-status').textContent = (await api('POST', 'admin/backups/test')).message;
+    } catch (e) {
+      $('bk-status').textContent = e.message;
+    }
+  }));
+
+  $('bk-gconnect').addEventListener('click', action(async function () {
+    if (drivePoll) clearTimeout(drivePoll);
+    await api('PUT', 'admin/backups', backupForm());
+    var code = await api('POST', 'admin/backups/gdrive/connect');
+    var box = $('bk-gcode');
+    box.hidden = false;
+    box.replaceChildren('On any phone or computer, go to ',
+      h('a', { href: code.verification_url, target: '_blank', rel: 'noopener', text: code.verification_url.replace(/^https?:\/\//, '') }),
+      ' and enter ', h('code', { text: code.user_code }), '. Waiting for Google\u2026');
+    var poll = async function (interval) {
+      drivePoll = setTimeout(async function () {
+        try {
+          var r = await api('POST', 'admin/backups/gdrive/poll');
+          if (r.state === 'pending') return poll(r.interval || interval);
+          box.hidden = r.state === 'connected';
+          box.textContent = r.state === 'denied' ? 'Google Drive wasn\u2019t allowed. Connect again to retry.'
+            : r.state === 'expired' ? 'The code ran out. Connect again for a new one.' : '';
+          if (r.state === 'connected') {
+            await loadBackups();
+            flash('Google Drive connected' + (r.account ? ' as ' + r.account : '') + '.');
+          }
+        } catch (e) {
+          box.textContent = e.message;
+        }
+      }, interval * 1000);
+    };
+    poll(code.interval);
+  }));
 
   // ------------------------------------------------------------ import from grocy
 

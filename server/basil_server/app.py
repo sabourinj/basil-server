@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from .config import VERSION, Config
 from .db import Database, migrate
 from .errors import GrocyError
-from .routers import admin, admin_db, basil, chores, files, objects, recipes, stock, system, users, web
+from .routers import admin, admin_backups, admin_db, basil, chores, files, objects, recipes, stock, system, users, web
 from .services import apikeys
 
 log = logging.getLogger('basil_server')
@@ -61,7 +61,7 @@ def create_app(config: Config | None = None, run_bootstrap: bool = True) -> Fast
 	app.state.https = None  # set by serving.run when HTTPS is on
 
 	api = APIRouter(prefix='/api')
-	for r in (system.router, objects.router, files.router, users.router, stock.router, recipes.router, chores.router, admin.router, admin_db.router,
+	for r in (system.router, objects.router, files.router, users.router, stock.router, recipes.router, chores.router, admin.router, admin_backups.router, admin_db.router,
 			basil.router):
 		api.include_router(r)
 	for method, path in NOT_IMPLEMENTED:

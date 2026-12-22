@@ -29,6 +29,7 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	POST   /api/admin/grocy-import        {"url", "api_key"}: replace everything with grocy's data, in the background (ADMIN)
 	GET    /api/admin/grocy-import        how that's going (ADMIN)
 	GET    /api/admin/database            database and storage sizes, row counts, backups and disk space (ADMIN)
+	                                      (backing up and restoring: routers/admin_backups.py)
 	GET    /api/admin/mqtt                the MQTT broker Capture devices use, without its password (ADMIN)
 	PUT    /api/admin/mqtt                {"host", "port", "username", "password"?, "tls"}: set it; leave password
 	                                      out to keep it, an empty host clears everything (ADMIN)
@@ -74,7 +75,7 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import SESSION_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import apikeys, catalogs, devices, gemini, grocy_import, labels, module_access, mqtt, school_menus, sessions
+from ..services import apikeys, backups, catalogs, devices, gemini, grocy_import, labels, module_access, mqtt, school_menus, sessions
 from ..services.common import is_iso_datetime
 from ..services.users import find_by_username, verify_password
 
@@ -592,14 +593,7 @@ def database_metrics(ctx: Ctx = Depends(get_ctx)):
 				g_size, g_files = _tree_size(entry)
 				groups[entry.name] = {'size': g_size, 'files': g_files}
 
-	backups = []
-	backup_dir = config.data_dir / 'backups'
-	if backup_dir.is_dir():
-		for entry in backup_dir.iterdir():
-			if entry.is_dir():
-				b_size, _ = _tree_size(entry)
-				backups.append({'name': entry.name, 'created': _stamp(entry.stat().st_mtime), 'size': b_size})
-	backups.sort(key=lambda b: b['created'], reverse=True)
+	saved = [{k: b[k] for k in ('name', 'created', 'size')} for b in backups.saved(config)]
 
 	disk = shutil.disk_usage(config.data_dir)
 	return {
@@ -618,6 +612,6 @@ def database_metrics(ctx: Ctx = Depends(get_ctx)):
 			'groups': groups,
 		},
 		'tables': {t: db.scalar(f'SELECT COUNT(*) FROM {t}') for t in METRIC_TABLES},
-		'backups': backups,
+		'backups': saved,
 		'disk': {'free': disk.free, 'total': disk.total},
 	}

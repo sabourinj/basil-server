@@ -51,9 +51,9 @@ ERRORS = {
 
 def doc(response: Any = None, *, body: type[BaseModel] | None = None, tag: str, summary: str | None = None,
 		status: int = 200, errors=(400, 401, 403), params: list[dict] | None = None, no_auth: bool = False,
-		media: str | None = None, passthrough: bool = False) -> dict:
+		media: str | None = None, passthrough: bool = False, raw_body: str | None = None) -> dict:
 	"""Keyword arguments for a route decorator that describe it, without validating anything. passthrough:
-	the route passes another service's answers on, errors included."""
+	the route passes another service's answers on, errors included. raw_body: the body is a file of this type."""
 	responses: dict = {}
 	if media:
 		responses[status] = {'description': 'OK', 'content': {media: {'schema': {'type': 'string'}}}}
@@ -64,7 +64,7 @@ def doc(response: Any = None, *, body: type[BaseModel] | None = None, tag: str, 
 	# Any signed-in route can refuse the key or session (401), or acting as someone (403, or 400 for a user who
 	# doesn't exist), and any body can be malformed (400)
 	codes = set(errors) | (set() if no_auth or passthrough else {400, 401, 403})
-	if body is not None:
+	if body is not None or raw_body:
 		codes.add(400)
 	for code in sorted(codes):
 		responses[code] = {'model': Error, 'description': ERRORS[code]}
@@ -73,6 +73,8 @@ def doc(response: Any = None, *, body: type[BaseModel] | None = None, tag: str, 
 		_bodies[body.__name__] = body
 		extra['requestBody'] = {'required': True,
 			'content': {'application/json': {'schema': {'$ref': REF.format(model=body.__name__)}}}}
+	elif raw_body:
+		extra['requestBody'] = {'required': True, 'content': {raw_body: {'schema': {'type': 'string', 'format': 'binary'}}}}
 	if params:
 		extra['parameters'] = params
 	if no_auth:
@@ -730,6 +732,103 @@ class DatabaseMetrics(Model):
 	tables: dict[str, int] = Field(description='Row counts')
 	backups: list[Backup]
 	disk: Disk
+
+
+class SavedBackup(Model):
+	name: str
+	created: str
+	size: int
+	kind: Literal['zip', 'folder'] = Field(description='A zip, or a folder with grocy.db and storage/ (a copy saved before a restore or an import)')
+	scheduled: bool = Field(description='Made by the schedule or Back up now, and pruned to the last N')
+
+
+class BackupCloud(Model):
+	type: Literal['gdrive', 'webdav']
+	client_id: str | None = Field(None, description='Google Drive: the OAuth client ID')
+	client_secret_set: bool | None = None
+	connected: bool | None = Field(None, description='Google Drive: signed in, with a refresh token')
+	account: str | None = Field(None, description='Google Drive: the account it signed in as')
+	folder: str | None = Field(None, description='Google Drive: the folder backups go in')
+	url: str | None = Field(None, description='WebDAV: the folder\'s address')
+	username: str | None = None
+	password_set: bool | None = None
+
+
+class BackupCloudResult(Model):
+	ok: bool
+	target: str
+	message: str | None = None
+	removed: int | None = Field(None, description='Old backups trashed or deleted there')
+
+
+class BackupStatus(Model):
+	at: str = Field(description='When it started')
+	ok: bool
+	scheduled: bool = Field(description='Made by the schedule, not Back up now')
+	message: str | None = Field(None, description='What went wrong')
+	file: str | None = Field(None, description="Its name in the data folder's backups/")
+	size: int | None = None
+	files: int | None = Field(None, description='Pictures and files in it')
+	seconds: float | None = None
+	cloud: BackupCloudResult | None = None
+	scheduled_at: str | None = Field(None, description='When the last scheduled one ran')
+
+
+class BackupSchedule(Model):
+	schedule: Literal['off', 'daily', 'weekly']
+	at: str = Field(description='Time of day, HH:MM, server time')
+	keep: int = Field(description='How many to keep, here and in the cloud')
+
+
+class Backups(Model):
+	settings: BackupSchedule
+	next_run: str | None = Field(description='When the next scheduled one is due')
+	status: BackupStatus | None = Field(description='How the last one went')
+	cloud: BackupCloud | None = Field(description='Where they are copied to, secrets left out')
+	saved: list[SavedBackup]
+
+
+class BackupCloudChange(Model):
+	type: Literal['none', 'gdrive', 'webdav'] = Field(description='none clears it')
+	client_id: str | None = None
+	client_secret: str | None = Field(None, description='Left out keeps the saved one')
+	url: str | None = None
+	username: str | None = None
+	password: str | None = Field(None, description='Left out keeps the saved one')
+
+
+class BackupChange(Model):
+	schedule: Literal['off', 'daily', 'weekly'] | None = None
+	at: str | None = Field(None, description='HH:MM')
+	keep: int | None = Field(None, description='1 to 365')
+	cloud: BackupCloudChange | None = Field(None, description='Left out keeps the saved target')
+
+
+class BackupTest(Model):
+	ok: bool
+	message: str
+
+
+class DriveCode(Model):
+	user_code: str = Field(description='The code to enter at verification_url')
+	verification_url: str
+	expires_in: int = Field(description='Seconds')
+	interval: int = Field(description='Seconds to wait between polls')
+
+
+class DriveConnection(Model):
+	state: Literal['pending', 'connected', 'denied', 'expired']
+	interval: int | None = None
+	account: str | None = None
+
+
+class Restored(Model):
+	restored: bool
+	before_restore: str = Field(description="The copy of what was there before, in the data folder's backups/")
+	files_restored: bool = Field(description='Whether the backup had pictures and files (if not, the ones there were kept)')
+	migrations_applied: int
+	counts: dict[str, int]
+	notes: list[str]
 
 
 class DbColumn(Model):

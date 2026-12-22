@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.12
+
+- **Backups**, on the admin page's Database card (admins only). **Export** downloads one zip with the database, copied with SQLite's backup API while the server keeps running, and every picture and file. The server's own settings file isn't in it, since it holds keys and passwords for other services.
+- **Restore from a file** replaces everything with a backup: an exported zip, or a bare `grocy.db` from Basil or grocy. It's checked first (grocy's tables, SQLite's integrity check, not from a newer server), brought up to date with the migrations, and what was here is saved as `backups/before-restore-<time>/` before it's put in place. Nothing restarts, and the admin who restores stays signed in.
+- **Automatic backups**, every day or week at a set time, saved in the data folder's `backups/` keeping the last N, and optionally copied to **Google Drive** (with your own Google OAuth client, connected by entering a code at google.com/device) or a **WebDAV** folder (Nextcloud, a NAS and the like), keeping the last N there too. **Back up now** makes one at once. The card shows how the last one went and when the next is due, and lists the saved backups to download, restore or delete, including the copies saved before a restore or an Import from Grocy.
+- New admin routes under `/api/admin/backups`; `GET /api/admin/database`'s `backups` now lists the saved zips too.
+
 ## 0.8.11
 
 - On a **Log field**, only someone who **manages** the list logs for someone else, or for no one, and deletes others' entries. With edit access you log for yourself and delete only your own entries; the server refuses the rest. `GET /api/basil/field-log/{entity}` says which with `manage`, so the apps show a name picker only to managers.

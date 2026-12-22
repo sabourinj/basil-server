@@ -96,8 +96,8 @@ picks it up again when you come back. The import copies:
 
 It builds a complete new database beside the live one, so a problem on the way leaves basil-server as it was.
 Only when the copy is complete are the old database and files moved to `data/backups/before-grocy-import-<time>/`
-and the new ones put in place. To go back, stop the server and copy that backup's `grocy.db` and `storage` into the
-data folder.
+and the new ones put in place. To go back, **Restore** that backup from the Database card's list of saved backups
+(see [Backups](#backups)).
 
 What grocy's API doesn't reveal, and what happens instead:
 
@@ -106,6 +106,43 @@ What grocy's API doesn't reveal, and what happens instead:
 * **Passwords.** A user with the same name in both keeps their basil-server password. Others need one set under
   Users before they can sign in. The admin running the import always stays signed in and an admin.
 * **Other users' settings.** grocy only shows the settings of the user whose key is used.
+
+## Backups
+
+The admin page's **Database** card backs up and restores everything (admins only):
+
+* **Export** downloads a backup now: one zip with `grocy.db`, taken with SQLite's backup API while the server keeps
+  running, and the `storage` folder's pictures and files (product and recipe pictures, custom field files). The
+  server's own settings, `basil-settings.json`, aren't in it: they hold keys and passwords for other services. The
+  database does hold API keys and password hashes, so keep backups as private as the server.
+* **Restore from a file** replaces everything with a backup: an exported zip, or a bare `grocy.db` from Basil or
+  from grocy (then the pictures already here are kept). It's checked first (an SQLite database with grocy's tables,
+  that passes its integrity check, and not from a newer server than this one), brought up to date with the
+  migrations, and only then put in place. What was here is saved as `backups/before-restore-<time>/` first, which
+  the card lists, so a restore can be undone with another. Nothing restarts: the next request reads the restored
+  data, and the admin who restored stays signed in when the backup has a user of the same name.
+* **Automatic backups** run every day or every week at a time you choose, and save `basil-backup-<time>.zip` in the
+  data folder's `backups/`, keeping the last N (7 unless you say). **Back up now** makes one at once. The card shows
+  how the last one went and when the next is due, and lists the saved backups to download, restore or delete.
+* **Also copy to** sends each automatic backup off the machine, keeping the last N there too:
+  * **Google Drive.** Google only lets an app into a Drive through an OAuth client registered to someone, so you
+    bring your own (free). In the [Google Cloud console](https://console.cloud.google.com/), make a project and turn
+    on the Google Drive API; under Google Auth Platform set it up as External, then under Audience **Publish app**
+    (left in Testing, Google ends the connection after 7 days; Basil asks only for `drive.file`, to see the files it
+    makes, so Google doesn't need to review it); under Clients, create a client of type **TVs and Limited Input
+    devices**. Paste its client ID and secret on the card, Save, then **Connect Google Drive**: enter the code it
+    shows at google.com/device from any phone or computer. This kind of sign-in needs no address for Google to come
+    back to, so it works on a home server, in Docker or as the Home Assistant add-on. Backups go in a **Basil
+    backups** folder in the Drive, and old ones go to its trash.
+  * **WebDAV**, for Nextcloud, ownCloud, a NAS (Synology, QNAP), Koofr and other WebDAV servers: the folder's
+    address, a username and a password (an app password, best). The folder is made if it isn't there.
+
+  The client secret, refresh token and WebDAV password stay in `basil-settings.json` and are never sent back to the
+  page.
+
+As the Home Assistant add-on, the data folder is also in Home Assistant's own backups, which Home Assistant can
+send to Google Drive itself (Settings, System, Backups). Basil's own backups add a copy you can restore from the
+admin page without restoring all of Home Assistant.
 
 ## HTTPS with Let's Encrypt
 
@@ -203,8 +240,8 @@ in with its API key and can't get past Access's login page.
 The admin page at `/` covers keys and users. Admins see and manage every user's keys; other users see their own.
 Admins add users with **New user** and set other users' passwords with **Set password**. You change your own
 password under Account, with your current one. Every new password is typed twice, into password fields with a
-Show button. Admins also see a **Database** card: the database's size, pictures and files by kind, backups, free
-disk space, the schema's grocy migration and the row count of each main table. Its **Browse tables** link opens
+Show button. Admins also see a **Database** card: the database's size, pictures and files by kind, free disk
+space, the schema's grocy migration, the row count of each main table, and [backups](#backups). Its **Browse tables** link opens
 the database viewer at `/database` in a tab of its own: every table and view, a page at a time, sorted by any
 column and filtered with a search or grocy's filters (`name~milk amount>2`), plus a box for read-only SQL. It
 only reads: the database is opened read-only for it, and password hashes, API keys and session tokens always
@@ -236,6 +273,17 @@ Over HTTP, the routes the admin page uses. They accept an API key, or the sessio
 | `POST` | `/api/admin/grocy-import` | `{"url", "api_key"}`: replace everything with grocy's data, in the background (`ADMIN` only) |
 | `GET` | `/api/admin/grocy-import` | How the import is going: `state` (`running`, `done`, `failed`), `step`, `done` of `total`, `notes`, `summary` |
 | `GET` | `/api/admin/database` | `database` (size, unused space, last change, journal mode, SQLite version, migrations), `storage` (size and files per group), `tables` (row counts), `backups`, `disk` (free and total) (`ADMIN` only) |
+| `GET` | `/api/admin/backups` | `settings` (`schedule`: `off`, `daily` or `weekly`; `at`; `keep`), `next_run`, `status` (how the last backup went: `at`, `ok`, `message`, `file`, `size`, `cloud`), `cloud` (the target, without its secrets) and `saved` (the backups in `data/backups`) (`ADMIN` only) |
+| `PUT` | `/api/admin/backups` | `{"schedule": "daily", "at": "03:00", "keep": 7, "cloud": {"type": "gdrive", "client_id", "client_secret"}}` or `"cloud": {"type": "webdav", "url", "username", "password"}`, or `{"type": "none"}` to stop copying. Any can be left out; a left-out secret keeps the saved one (`ADMIN` only) |
+| `POST` | `/api/admin/backups/run` | Back up now, here and to the cloud target → how it went (`ADMIN` only) |
+| `POST` | `/api/admin/backups/test` | Check the cloud target can be reached (`ADMIN` only) |
+| `POST` | `/api/admin/backups/gdrive/connect` | Start Google's sign-in: `user_code` to enter at `verification_url`, and the `interval` to poll at (`ADMIN` only) |
+| `POST` | `/api/admin/backups/gdrive/poll` | `state`: `pending`, `connected` (with `account`), `denied` or `expired` (`ADMIN` only) |
+| `GET` | `/api/admin/backups/export` | A backup of everything now, as a zip (`ADMIN` only) |
+| `POST` | `/api/admin/backups/restore` | A backup's zip, or a `grocy.db`, as the body (`application/octet-stream`): replace everything with it → `before_restore`, `files_restored`, `migrations_applied`, `counts`, `notes` (`ADMIN` only) |
+| `GET` | `/api/admin/backups/saved/{name}` | Download a saved backup; a folder comes zipped (`ADMIN` only) |
+| `POST` | `/api/admin/backups/saved/{name}/restore` | Replace everything with a saved backup (`ADMIN` only) |
+| `DELETE` | `/api/admin/backups/saved/{name}` | Delete a saved backup (`ADMIN` only) |
 | `GET` | `/api/admin/db/tables` | The database viewer's tables and views: `name`, `type` (`table` or `view`), `columns` (`name`, `type`, `pk`, `hidden` for the secret ones) and `rows` for tables (`ADMIN` only) |
 | `GET` | `/api/admin/db/tables/{name}?limit=50&offset=0&order=name:asc&search=milk&query[]=amount>2` | One page of a table or view: `columns`, `rows` (arrays, in column order; a blob as `{"blob": size, "hex": "..."}`), `total` matching, `limit`, `offset`. `search` looks in every column; `query[]` takes grocy's filters. Up to 500 rows a page (`ADMIN` only) |
 | `POST` | `/api/admin/db/sql` | `{"sql": "SELECT ..."}` → `columns`, `rows`, `truncated`: one read-only statement (`SELECT`, `WITH`, informational `PRAGMA`s), the first 1,000 rows, 5 seconds at most (`ADMIN` only) |

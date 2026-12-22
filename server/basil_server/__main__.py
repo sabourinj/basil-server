@@ -92,10 +92,11 @@ def main(argv=None):
 	if args.command == 'serve':
 		from .app import create_app
 		from .serving import run, tls_from_config
-		from .services import school_menus
+		from .services import backups, school_menus
 		tls = tls_from_config(args.ssl_certfile or config.ssl_certfile, args.ssl_keyfile or config.ssl_keyfile)
 		app = create_app(config)
 		school_menus.start(config)
+		backups.start(config)
 		run(app, args.host, args.port, args.https_port or config.https_port, tls)
 		return
 
