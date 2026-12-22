@@ -71,7 +71,9 @@
 	POST /api/basil/field-log                                     {"field_id", "object_id", "user_id", "amount", "at",
 	                                                              "note"}: log an entry; amount defaults to the field's
 	                                                              step, user_id to the caller -> {"entry", "total"}
-	DELETE /api/basil/field-log/{entry_id}                        -> {"object_id", "total"} (see services/field_log.py)
+	DELETE /api/basil/field-log/{entry_id}                        -> {"object_id", "total"} (see services/field_log.py).
+	                                                              Without manage on the list, only your own entries
+	                                                              ("manage" in the GET says which)
 	GET  /api/basil/recipes/{id}/steps                            {"steps": ["..."], "saved"}: a recipe's instructions as
 	                                                              steps, for cooking mode (feature "recipe_steps")
 	PUT  /api/basil/recipes/{id}/steps                            {"steps": ["..."]}: saves them, and the recipe's
@@ -421,21 +423,29 @@ def _log_entity(ctx: Ctx, entity_id, level: str) -> dict:
 	return row
 
 
+def _manages(ctx: Ctx, entity_row: dict) -> bool:
+	"""Whether the caller manages the entity, and so may log, and delete entries, for anyone, not only themselves."""
+	return module_access.at_least(ctx.users.module_level(module_access.entity_module(entity_row['id'])), 'manage')
+
+
 @router.get('/field-log/{entity_id}', **doc(FieldLog, tag='Log fields', summary="A custom entity's log fields and their entries",
 	errors=(401, 403, 404)))
 def get_field_log(entity_id: int, object_id: int | None = None, since: str | None = None, ctx: Ctx = Depends(get_ctx)):
 	"""Who logged how much, and when, on the entity's log fields: of one item, or of all for a report; since a
 	date if given. People are the server's users, to say who an entry was."""
-	return {**field_log.entries(ctx.db, _log_entity(ctx, entity_id, 'view'), object_id, since), 'me': ctx.user_id}
+	row = _log_entity(ctx, entity_id, 'view')
+	return {**field_log.entries(ctx.db, row, object_id, since), 'me': ctx.user_id, 'manage': _manages(ctx, row)}
 
 
 @router.post('/field-log', **doc(FieldLogAdded, body=FieldLogAdd, tag='Log fields', summary='Log an entry on an item',
 	errors=(400, 401, 403, 404)))
 def add_field_log(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	"""The field's value becomes the total of its entries. Without amount, the field's step is logged; without
-	user_id, it's the caller's, and null logs it as no one's."""
+	user_id, it's the caller's, and null logs it as no one's. Only someone who manages the list logs for someone else."""
 	f = field_log.field(ctx.db, body.get('field_id'))
-	_log_entity(ctx, field_log.entity_id(ctx.db, f), 'edit')
+	row = _log_entity(ctx, field_log.entity_id(ctx.db, f), 'edit')
+	if body.get('user_id', ctx.user_id) != ctx.user_id and not _manages(ctx, row):
+		raise GrocyError('You can only log for yourself here: ask someone who manages this list', 403)
 	object_id = body.get('object_id')
 	if isinstance(object_id, bool) or not isinstance(object_id, int):
 		raise GrocyError('Give object_id: the item')
@@ -449,7 +459,9 @@ def delete_field_log(entry_id: int, ctx: Ctx = Depends(get_ctx)):
 	r = ctx.db.get('basil_field_log', entry_id)
 	if r is None:
 		raise GrocyError('No such entry', 404)
-	_log_entity(ctx, field_log.entity_id(ctx.db, field_log.field(ctx.db, r['field_id'])), 'edit')
+	row = _log_entity(ctx, field_log.entity_id(ctx.db, field_log.field(ctx.db, r['field_id'])), 'edit')
+	if r['user_id'] != ctx.user_id and not _manages(ctx, row):
+		raise GrocyError("You can only delete your own entries here: ask someone who manages this list", 403)
 	with ctx.db.transaction():
 		return field_log.remove(ctx.db, entry_id)[1]
 

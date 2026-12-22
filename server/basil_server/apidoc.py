@@ -527,6 +527,8 @@ class FieldLog(Model):
 	people: list[FieldLogPerson]
 	entries: list[FieldLogEntry] = Field(description='Newest first')
 	me: int = Field(description="The caller's user id, who an app logs for unless another is picked")
+	manage: bool = Field(description='Whether the caller manages the list, and so may log, and delete entries, for anyone. '
+		'Without it, only for themselves')
 
 
 class FieldLogAdd(Model):

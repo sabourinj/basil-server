@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.11
+
+- On a **Log field**, only someone who **manages** the list logs for someone else, or for no one, and deletes others' entries. With edit access you log for yourself and delete only your own entries; the server refuses the rest. `GET /api/basil/field-log/{entity}` says which with `manage`, so the apps show a name picker only to managers.
+
 ## 0.8.10
 
 - **Recipes keep their instructions as steps** (migration 9023), for the apps' new cooking mode, which shows one step at a time. `GET /api/basil/recipes/{id}/steps` gives them as a list, and `PUT` with `{"steps": [...]}` saves them. They're written into the recipe's description too, as a numbered list, so grocy still shows the instructions. A recipe with no steps saved yet, or whose description was edited on grocy's own page since, has its steps read from the description, one per paragraph or line. Copying a recipe copies its steps.

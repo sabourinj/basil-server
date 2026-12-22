@@ -81,3 +81,25 @@ def test_viewers_read_and_editors_log(api, client):
 	added = sam.post('/basil/field-log', {'field_id': minutes, 'object_id': book})
 	assert added['entry']['user_id'] == uid and added['total'] == 20
 	sam.delete(f'/basil/field-log/{added["entry"]["id"]}', expect=200)
+
+
+def test_only_managers_log_for_someone_else(api, client):
+	"""Without manage on the list, you log for yourself and delete only your own entries."""
+	uid, sam = _user(api, client)
+	entity, minutes, book = _reading(api)
+	_set(api, uid, **{f'entity:{entity}': 'edit'})
+	assert sam.get(f'/basil/field-log/{entity}')['manage'] is False
+	assert api.get(f'/basil/field-log/{entity}')['manage'] is True  # the admin
+	sam.post('/basil/field-log', {'field_id': minutes, 'object_id': book, 'user_id': 1}, expect=403)
+	sam.post('/basil/field-log', {'field_id': minutes, 'object_id': book, 'user_id': None}, expect=403)
+	mine = sam.post('/basil/field-log', {'field_id': minutes, 'object_id': book, 'user_id': uid})['entry']
+	theirs = api.post('/basil/field-log', {'field_id': minutes, 'object_id': book, 'user_id': uid, 'amount': 5})['entry']
+	admins = api.post('/basil/field-log', {'field_id': minutes, 'object_id': book})['entry']
+	sam.delete(f'/basil/field-log/{admins["id"]}', expect=403)
+	sam.delete(f'/basil/field-log/{theirs["id"]}', expect=200)  # logged for Sam by the admin: still Sam's
+	sam.delete(f'/basil/field-log/{mine["id"]}', expect=200)
+
+	_set(api, uid, **{f'entity:{entity}': 'manage'})
+	assert sam.get(f'/basil/field-log/{entity}')['manage'] is True
+	sam.post('/basil/field-log', {'field_id': minutes, 'object_id': book, 'user_id': 1})
+	sam.delete(f'/basil/field-log/{admins["id"]}', expect=200)
