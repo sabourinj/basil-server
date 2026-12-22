@@ -7,6 +7,7 @@
 - A product can't take a barcode whose item already belongs to another product, so every package of an item scans to one product.
 - Servers that have this list `variable_measure` in `/api/system/info`.
 - On the admin page, each user's **number of API keys is a chip** beside their other chips (blue, or an outline for No keys), instead of grey text under their name.
+- **School meals are marked done on their own** once they're eaten: when their meal's time has passed (or, for a meal with no time, once the day is over). The meal plan says so whenever it's read.
 
 ## 0.8.7
 

@@ -257,3 +257,26 @@ def test_school_meals_are_marked_fixed_and_hidden_per_day(api, admin, meals, mea
 	mealviewer.days['2030-03-04'] = {'Lunch': [item('Snow Day', 'MISCELLANEOUS')]}
 	admin.post('/admin/school-menu/sync')
 	assert api.get('/basil/school-meals/hidden') == {'meals': []}
+
+
+def test_school_meals_are_done_once_eaten(api, admin, meals, mealviewer, monkeypatch):
+	api.put(f"/objects/meal_plan_sections/{meals['Kids Lunch']}", {'time_info': '12:00'})
+	admin.put('/admin/school-menu', {'school': 'ExampleElementary',
+		'meals': {'Lunch': meals['Kids Lunch'], 'Breakfast': meals['Breakfast']}})
+	admin.post('/admin/school-menu/sync')
+	monkeypatch.setattr(school_menus, '_now', lambda: dt.datetime(2030, 3, 5, 12, 30))
+	api.post('/objects/meal_plan', {'day': '2030-03-04', 'type': 'note', 'note': 'Leftovers', 'section_id': meals['Lunch']})
+	done = {(m['day'][:10], m['section_id']): int(m['done'] or 0) for m in api.get('/objects/meal_plan')}
+	# Lunch has a time: done once it's passed, today too
+	assert done[('2030-03-04', meals['Kids Lunch'])] == 1
+	assert done[('2030-03-05', meals['Kids Lunch'])] == 1
+	assert done[('2030-03-06', meals['Kids Lunch'])] == 0
+	# Breakfast has none: done once its day is over
+	assert done[('2030-03-04', meals['Breakfast'])] == 1
+	assert done[('2030-03-05', meals['Breakfast'])] == 0
+	# Only school meals
+	assert done[('2030-03-04', meals['Lunch'])] == 0
+	# Kept, not just shown that way
+	monkeypatch.setattr(school_menus, '_now', lambda: dt.datetime(2030, 3, 1))
+	again = {(m['day'][:10], m['section_id']): int(m['done'] or 0) for m in api.get('/objects/meal_plan')}
+	assert again[('2030-03-04', meals['Kids Lunch'])] == 1

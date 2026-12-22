@@ -73,6 +73,10 @@ def _today() -> dt.date:
 	return dt.date.today()
 
 
+def _now() -> dt.datetime:
+	return dt.datetime.now()
+
+
 # ------------------------------------------------------------------ settings
 
 def settings(config) -> dict | None:
@@ -348,11 +352,56 @@ def _ids(db: Database) -> set:
 	return {r['meal_plan_id'] for r in db.query('SELECT meal_plan_id FROM basil_school_menus WHERE meal_plan_id IS NOT NULL')}
 
 
-def mark(db: Database, rows: list[dict]):
-	"""Adds "basil_school": true or false to each meal_plan row."""
+def mark(db: Database, rows: list[dict], now_at: dt.datetime | None = None):
+	"""Adds "basil_school": true or false to each meal_plan row, and marks a school meal done once it's
+	been eaten (settle)."""
 	ids = _ids(db) if rows else set()
 	for row in rows:
 		row['basil_school'] = row.get('id') in ids
+	settle(db, [r for r in rows if r['basil_school']], now_at)
+
+
+MEAL_TIME = re.compile(r'(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?m?\b', re.I)
+
+
+def _minutes(text) -> int | None:
+	"""Minutes after midnight of a meal section's time, e.g. "12:00" or "7 AM" (as the apps read it)."""
+	m = MEAL_TIME.search(str(text or ''))
+	if not m or (m.group(2) is None and not m.group(3)):
+		return None
+	h, mins, ap = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or '').lower()
+	if ap == 'p' and h < 12:
+		h += 12
+	if ap == 'a' and h == 12:
+		h = 0
+	return h * 60 + mins if h <= 23 and mins <= 59 else None
+
+
+def settle(db: Database, rows: list[dict], now_at: dt.datetime | None = None):
+	"""A school meal is eaten at school, so nobody marks it done: it's done once its meal's time has passed,
+	or once its day is over when the meal has no time. Changes rows and the database."""
+	due = [r for r in rows if not _done(r)]
+	if not due:
+		return
+	now_at = now_at or _now()
+	today, minute = now_at.date().isoformat(), now_at.hour * 60 + now_at.minute
+	times = {r['id']: _minutes(r['time_info']) for r in db.query('SELECT id, time_info FROM meal_plan_sections')}
+	done = []
+	for row in due:
+		day = str(row.get('day') or '')[:10]
+		at = times.get(row.get('section_id'))
+		if day < today or (day == today and at is not None and at <= minute):
+			row['done'] = 1
+			done.append(row['id'])
+	if done:
+		db.execute(f'UPDATE meal_plan SET done = 1 WHERE id IN ({",".join("?" * len(done))})', done)
+
+
+def _done(row: dict) -> bool:
+	try:
+		return int(row.get('done') or 0) == 1
+	except (TypeError, ValueError):
+		return False
 
 
 def is_school(db: Database, entry_id) -> bool:
