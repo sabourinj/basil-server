@@ -81,7 +81,7 @@ from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
 from ..services import (apikeys, catalogs, devices, field_lookup, gemini, item_codes, labels, module_access, preferences, school_menus,
-	userfields)
+	userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
 
@@ -142,6 +142,8 @@ def barcode_lookup(barcode: str, request: Request, ctx: Ctx = Depends(get_ctx)):
 	code = barcode.strip()
 	if not catalogs.valid_barcode(code):
 		return _error(400, f'{code} is not a product barcode (6 to 14 digits)')
+	if variable_measure.is_store_label(code):
+		return _error(404, f"{code} is a store's own label (deli, meat or bakery counter), which no catalog knows.")
 	# Tests point this at fake catalogs instead of the network
 	hit, unreachable = catalogs.lookup(code, getattr(request.app.state, 'catalog_http_client', None),
 		[p['id'] for p in on])

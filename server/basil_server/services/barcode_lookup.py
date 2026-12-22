@@ -14,6 +14,7 @@ import httpx
 
 from ..config import VERSION
 from ..errors import GrocyError
+from . import variable_measure
 from .files import FilesService
 
 USER_AGENT = f'BasilServer/{VERSION} (grocy-compatible server)'
@@ -83,6 +84,8 @@ def lookup(ctx, barcode: str) -> dict | None:
 	plugin = PLUGINS.get(name)
 	if plugin is None:
 		raise GrocyError(f'Plugin {name} was not found')
+	if variable_measure.is_store_label(barcode):
+		return None  # a store's own label: no catalog knows it
 	locations = ctx.db.query('SELECT * FROM locations WHERE active = 1')
 	units = ctx.db.query('SELECT * FROM quantity_units WHERE active = 1')
 	output = plugin(barcode, ctx.config['DEFAULT_LOCALE'], locations, units, ctx.users.get_settings())

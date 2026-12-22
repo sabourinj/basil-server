@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.8
+
+- **Store labels scan to their product.** A deli, meat or bakery counter prints a new barcode on each package, with its price or weight inside, so before this every package looked like a new product. Now scanning any package finds the product that has another package's barcode, by the item number they share; the price or weight inside isn't used. Two layouts are read, the US standards: UPC-A starting with 2 (the 2 and the 5-digit item number, as in **216382**322269), also when a scanner sends it with a leading 0, and EAN-13 starting with 20 to 29 (the first 7 digits, as in **2075124**005499). The check digit must be right; other barcodes still match exactly. The by-barcode actions (add, consume, open, transfer, inventory) find the product the same way.
+- These labels aren't sent to the public catalogs (`/api/basil/barcode-lookup` says it's a store's own label, grocy's external lookup finds nothing, and a custom field's Products lookup isn't asked), since only the store knows them.
+- A product can't take a barcode whose item already belongs to another product, so every package of an item scans to one product.
+- Servers that have this list `variable_measure` in `/api/system/info`.
+
 ## 0.8.7
 
 - **More school menu services.** The School menu card now asks which service the school's menu is on: MealViewer as before, **Nutrislice** (give the school's menu page, e.g. `https://example.nutrislice.com/menu/example-elementary/lunch`), **SchoolCafé** (the district's page or short name, e.g. `EXAMPLEISD`, and the school's name as SchoolCafé lists it), **Health-e Pro** (the menu's page on menus.healthepro.com), or **a calendar link (.ics)** that many districts publish, often a Google Calendar. The school's breakfast and lunch menus are both found from one address. The server looks up the school once, when you save.

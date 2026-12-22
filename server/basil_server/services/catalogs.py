@@ -10,6 +10,8 @@ The admin page sets the order and turns each catalog on or off: `barcode_provide
 basil-settings.json, `[{"id": "openfoodfacts", "on": true}, ...]`. Before 0.6.1 there was one switch,
 `barcode_lookup` (on unless set false); without `barcode_providers`, that means every catalog on in the
 order above, or every one off. With every catalog off, clients add unknown barcodes by hand.
+
+A store's own label from a deli or meat counter (services/variable_measure.py) is never sent to a catalog: only the store knows it.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ import re
 import httpx
 
 from ..config import VERSION
+from . import variable_measure
 
 USER_AGENT = f'BasilServer/{VERSION} (+https://github.com/sabourinj/basil-server)'
 TIMEOUT = 10
@@ -127,6 +130,9 @@ def _upcitemdb(client: httpx.Client, code: str) -> dict | None:
 def lookup(code: str, client: httpx.Client | None = None, order: list[str] | None = None) -> tuple[dict | None, bool]:
 	"""(what a catalog knows, None if none does; whether every catalog that didn't know it failed to answer).
 	order: the catalogs' ids to ask, in order (providers() gives the admin's); all of them if left out."""
+	if variable_measure.is_store_label(code):
+		# Only the store knows its own labels
+		return None, False
 	own = client is None
 	client = client or httpx.Client(timeout=TIMEOUT, headers={'User-Agent': USER_AGENT}, follow_redirects=True)
 	failures = 0

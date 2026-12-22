@@ -10,7 +10,7 @@ from ..db import quote_ident
 from ..deps import get_ctx, json_body
 from ..errors import GrocyError, NotFound
 from ..query import filtered, query_list
-from ..services import field_lookup, item_codes, module_access, school_menus, userfields
+from ..services import field_lookup, item_codes, module_access, school_menus, userfields, variable_measure
 from ..services.stock import StockService
 
 router = APIRouter()
@@ -119,6 +119,20 @@ def _userfield_ref(entity: str) -> str:
 	return 'stock_id' if entity == 'stock' else 'id'
 
 
+def _check_store_label(ctx: Ctx, row: dict):
+	"""A store label's item belongs to one product: every package of it scans to that product, so a
+	second product can't take another package's barcode."""
+	try:
+		product_id = int(row.get('product_id'))
+	except (TypeError, ValueError):
+		product_id = None
+	other = variable_measure.find(ctx.db, str(row.get('barcode') or ''), exclude_product_id=product_id)
+	if other is not None:
+		product = ctx.db.get('products', other['product_id']) or {}
+		raise GrocyError(f"This store label's item is already {product.get('name') or 'another product'}'s "
+			f'(barcode {other["barcode"]}), and every package of it scans to that product')
+
+
 def _auto_add_missing(ctx: Ctx, entity: str):
 	if entity == 'products' and ctx.users.setting_bool('shopping_list_auto_add_below_min_stock_amount'):
 		StockService(ctx).add_missing_products_to_shopping_list(ctx.users.get_setting('shopping_list_auto_add_below_min_stock_amount_list_id'))
@@ -188,6 +202,8 @@ def add_object(entity: str, body: dict = Depends(json_body), ctx: Ctx = Depends(
 		ctx.require('ADMIN')
 	_clean_userfield(entity, body)
 	with ctx.db.transaction():
+		if entity == 'product_barcodes':
+			_check_store_label(ctx, body)
 		new_id = ctx.db.insert(entity, body)
 		_auto_add_missing(ctx, entity)
 		if entity == 'userobjects':
@@ -217,6 +233,8 @@ def edit_object(entity: str, object_id: str, body: dict = Depends(json_body), ct
 			raise GrocyError('Object not found')
 		if entity == 'userentities':
 			item_codes.check_prefix_change(ctx.db, current, body)
+		if entity == 'product_barcodes':
+			_check_store_label(ctx, {**current, **body})
 		if entity == 'meal_plan':
 			body.pop('basil_school', None)
 			school_menus.check_edit(ctx.db, current, body)  # a school meal stays on its day

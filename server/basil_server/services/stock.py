@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..db import Database, uniqid
 from ..errors import GrocyError
-from . import labels
+from . import labels, variable_measure
 from .common import EPSILON, days_from_today, now, php_bool, today
 
 TRANSACTION_TYPE_CONSUME = 'consume'
@@ -174,6 +174,9 @@ class StockService:
 			except ValueError:
 				raise GrocyError('Invalid Grocycode')
 		row = self.db.one('SELECT product_id FROM product_barcodes WHERE barcode = ? COLLATE NOCASE', [barcode])
+		if row is None:
+			# A store label (deli, meat counter): another package of the same item
+			row = variable_measure.find(self.db, barcode)
 		if row is None:
 			raise GrocyError(f'No product with barcode {barcode} found')
 		return row['product_id']

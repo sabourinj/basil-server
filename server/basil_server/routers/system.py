@@ -54,7 +54,10 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('field_lookup', True),  # userfields.lookup and /api/basil/lookup (migration 9012)
 				# item codes and labels for custom entities, /api/basil/items (migration 9015)
 				('item_labels', True),
-				('codes_on_cards', True),  # userentities.codes_on_cards: a list's cards may leave out item codes (migration 9018)
+				('codes_on_cards', True),
+				# store labels (deli, meat counter): by-barcode finds another package of the same item, and
+				# catalogs aren't asked about them (services/variable_measure.py)
+				('variable_measure', True),  # userentities.codes_on_cards: a list's cards may leave out item codes (migration 9018)
 				('start_screen', True),
 				('view_prefs', True),  # /api/basil/me/views: each user's sort and list views (migration 9013)  # /api/basil/me/start: the screen each user's apps open to (migration 9011)
 				('device_pairing', True),  # /api/basil/devices (migration 9004)
