@@ -107,7 +107,7 @@ def test_a_school_week_goes_in_kids_lunch(api, admin, meals, mealviewer):
 		'meals': {'Lunch': meals['Kids Lunch'], 'Breakfast': None}})
 	got = admin.get('/admin/school-menu')
 	assert got['settings'] == {'service': 'mealviewer', 'school': 'ExampleElementary', 'building': None,
-		'meals': {'Lunch': meals['Kids Lunch']}, 'show_types': None, 'source': None}
+		'meals': {'Lunch': meals['Kids Lunch']}, 'show_types': None, 'source': None, 'users': []}
 	assert {m['name'] for m in got['meals']} >= {'Breakfast', 'Lunch', 'Kids Lunch'}
 
 	r = admin.post('/admin/school-menu/sync')
@@ -280,3 +280,62 @@ def test_school_meals_are_done_once_eaten(api, admin, meals, mealviewer, monkeyp
 	monkeypatch.setattr(school_menus, '_now', lambda: dt.datetime(2030, 3, 1))
 	again = {(m['day'][:10], m['section_id']): int(m['done'] or 0) for m in api.get('/objects/meal_plan')}
 	assert again[('2030-03-04', meals['Kids Lunch'])] == 1
+
+
+def test_several_schools_each_with_their_kids(api, admin, meals, mealviewer, monkeypatch):
+	for name in ('Sam', 'Alex'):
+		api.post('/users', {'username': name.lower(), 'first_name': name, 'password': 'pw'}, expect=204)
+	ids = {u['first_name']: u['id'] for u in api.get('/users')}
+	sam, alex = ids['Sam'], ids['Alex']
+	teen = api.post('/objects/meal_plan_sections', {'name': 'Teen Lunch'})['created_object_id']
+	middle = {'2030-03-04': {'Lunch': [item('Nachos', 'ENTREES')]}}
+	elementary = mealviewer.days
+
+	def fetch(school, start, end):
+		days = middle if school == 'ExampleMiddle' else elementary
+		if school == 'ExampleMiddle' and isinstance(middle.get('error'), Exception):
+			raise middle['error']
+		return answer({d: b for d, b in days.items() if d != 'error' and start.isoformat() <= d <= end.isoformat()})
+	monkeypatch.setattr(school_menus, 'fetch', fetch)
+
+	# Each meal gets one school's menu; users must be real
+	both = [{'school': 'ExampleElementary', 'meals': {'Lunch': meals['Kids Lunch']}, 'users': [sam]},
+		{'school': 'ExampleMiddle', 'meals': {'Lunch': meals['Kids Lunch']}, 'users': [alex]}]
+	assert 'already gets' in admin.put('/admin/school-menu', {'schools': both}, expect=400)['error_message']
+	both[1]['meals'] = {'Lunch': teen}
+	admin.put('/admin/school-menu', {'schools': [both[0], {**both[1], 'users': [999]}]}, expect=400)
+	admin.put('/admin/school-menu', {'schools': both + [{'school': ''}]})
+	got = admin.get('/admin/school-menu')
+	assert [(s['school'], s['users']) for s in got['schools']] == [('ExampleElementary', [sam]), ('ExampleMiddle', [alex])]
+	assert got['settings']['school'] == 'ExampleElementary'
+	assert {'id': sam, 'name': 'Sam'} in got['users']
+
+	r = admin.post('/admin/school-menu/sync')
+	assert (r['added'], [s['school'] for s in r['schools']]) == (5, ['ExampleElementary', 'ExampleMiddle'])
+	rows = {(m['day'][:10], m['section_id']): m for m in api.get('/objects/meal_plan')}
+	lunch, nachos = rows[('2030-03-04', meals['Kids Lunch'])], rows[('2030-03-04', teen)]
+	assert nachos['note'] == 'Nachos'
+	assert lunch['basil_school_kids'] == [{'id': sam, 'name': 'Sam', 'on': True}]
+	assert nachos['basil_school_kids'] == [{'id': alex, 'name': 'Alex', 'on': True}]
+
+	# Sam brings lunch from home Monday; Alex isn't at Sam's school
+	assert api.put(f"/basil/school-meals/{lunch['id']}/kids", {'kids': []}, expect=200) == {'kids': [{'id': sam, 'name': 'Sam', 'on': False}]}
+	assert api.get(f"/objects/meal_plan/{lunch['id']}")['basil_school_kids'][0]['on'] is False
+	assert rows[('2030-03-05', meals['Kids Lunch'])]['basil_school_kids'][0]['on'] is True
+	api.put(f"/basil/school-meals/{lunch['id']}/kids", {'kids': [alex]}, expect=400)
+	api.put(f"/basil/school-meals/{lunch['id']}/kids", {'kids': 'Sam'}, expect=400)
+	leftovers = api.post('/objects/meal_plan', {'day': '2030-03-05', 'type': 'note', 'note': 'Soup', 'section_id': meals['Lunch']})
+	api.put(f"/basil/school-meals/{leftovers['created_object_id']}/kids", {'kids': []}, expect=404)
+	api.put(f"/basil/school-meals/{lunch['id']}/kids", {'kids': [sam]}, expect=200)
+	assert api.get(f"/objects/meal_plan/{lunch['id']}")['basil_school_kids'][0]['on'] is True
+
+	# One school can't be read: the other still syncs, and the status says which
+	middle['error'] = GrocyError("Couldn't reach MealViewer: down", 502)
+	r = admin.post('/admin/school-menu/sync')
+	assert [s['ok'] for s in r['schools']] == [True, False]
+	status = admin.get('/admin/school-menu')['status']
+	assert status['ok'] is False and 'ExampleMiddle' in status['message']
+
+	# The settings from before several schools are read as one
+	admin.put('/admin/school-menu', {'schools': []})
+	assert admin.get('/admin/school-menu')['schools'] == []

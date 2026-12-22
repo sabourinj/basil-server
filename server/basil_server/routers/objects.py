@@ -160,7 +160,7 @@ def get_objects(entity: str, request: Request, ctx: Ctx = Depends(get_ctx)):
 		return rows
 
 	if entity == 'meal_plan':
-		school_menus.mark(ctx.db, rows)  # "basil_school": the school menu's own (migration 9020)
+		school_menus.mark(ctx.db, rows, config=ctx.config)  # "basil_school": the school menu's own (migration 9020)
 	fields = userfields.get_fields(ctx.db, entity)
 	if fields:
 		values = userfields.get_all_values_by_object(ctx.db, entity)
@@ -187,7 +187,7 @@ def get_object(entity: str, object_id: str, ctx: Ctx = Depends(get_ctx)):
 		row['basil_code'] = item_codes.code_of(ctx.db, row['id'])
 		return row
 	if entity == 'meal_plan':
-		school_menus.mark(ctx.db, [row])
+		school_menus.mark(ctx.db, [row], config=ctx.config)
 	values = userfields.get_values(ctx.db, entity, row.get(_userfield_ref(entity)))
 	row['userfields'] = values or None
 	return row

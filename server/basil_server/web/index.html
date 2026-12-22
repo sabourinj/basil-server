@@ -50,6 +50,11 @@ input { padding:.6rem; border-radius:8px; border:0; flex:1 1 10rem; min-width:0;
 .check { display:flex; align-items:center; gap:.5rem; cursor:pointer; }
 .school-line { display:flex; gap:.5rem 1rem; flex-wrap:wrap; align-items:center; flex-basis:100%; }
 .school-line input { flex:1 1 16rem; min-width:0; }
+/* One tab per school, and one to add another */
+.school-tabs { display:flex; gap:.4rem; flex-wrap:wrap; margin:.25rem 0 .75rem; }
+.school-tabs button { padding:.35rem .9rem; font-size:14px; background:#5D3A50; color:#D3D3D3; font-weight:500; }
+.school-tabs button.on { background:#fff; color:#5D3A50; font-weight:600; }
+.school-users { display:flex; gap:.4rem 1rem; flex-wrap:wrap; }
 .types { flex-basis:100%; margin:.25rem 0 0; padding:.5rem .75rem .75rem; border:1px solid var(--line, #ddd); border-radius:.6rem; }
 .types legend { padding:0 .3rem; font-weight:600; }
 .types .hint { margin:.1rem 0 .5rem; }
@@ -432,8 +437,9 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     <summary><h2>School menu</h2><span class="sum" id="school-sum"></span></summary>
     <p class="hint" style="margin-top:0">Each school day's lunch goes in the meal plan, from the school's online menu:
       just the main dish, such as “Chicken Fingers”, in a meal with nothing else planned. Days off are skipped. The
-      server looks two weeks ahead every 6 hours. School meals stay on the school's day; hide one in Basil on a day
-      it isn't wanted.</p>
+      server looks two weeks ahead every 6 hours. School meals stay on the school's day, and are done once eaten;
+      hide one in Basil on a day it isn't wanted. Kids at different schools: add each school, with its own meals.</p>
+    <div class="school-tabs" id="school-tabs" hidden></div>
     <form id="school-form" autocomplete="off">
       <div class="school-line">
         <label class="check" style="white-space:nowrap">Menu from <select id="school-service" aria-label="Menu service"></select></label>
@@ -445,6 +451,10 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
         <label class="check" style="white-space:nowrap">Lunch goes in <select id="school-lunch" aria-label="Meal for lunch"></select></label>
         <label class="check" style="white-space:nowrap">Breakfast goes in <select id="school-breakfast" aria-label="Meal for breakfast"></select></label>
       </div>
+      <div class="school-line" id="school-users-line"><span style="white-space:nowrap">Who eats here</span>
+        <span class="school-users" id="school-users"></span></div>
+      <p class="hint" style="flex-basis:100%;margin:0">Their names show on each of the school's meals in Basil; untag
+        one on a day they bring lunch from home.</p>
       <fieldset id="school-types" class="types" hidden><legend>Show in the plan</legend>
         <p class="hint">Menus list everything served, sides and all, and each district names its own kinds of
           item. Tick the kinds that are the meal itself; the rest stay out of the plan.</p>
@@ -1108,7 +1118,10 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   // ------------------------------------------------------------ School menu
 
-  var school = null;
+  var school = null; // the school the form shows; null for a new one
+  var schools = [];   // every school, as saved
+  var schoolAt = 0;   // which tab is open: an index in schools, or schools.length for a new one
+  var schoolInfo = null; // the last GET: meals, users, status
   var schoolTypesFor = null; // the school the ticks are for: "service|school|building"
   var schoolServices = [];
   // What each service wants: the field's placeholder and how to find it
@@ -1134,6 +1147,9 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   function schoolStatus(st) {
     if (!st) return '';
     var when = new Date(st.at.replace(' ', 'T')).toLocaleString();
+    // With several schools, this one's own
+    var mine = school && (st.schools || []).find(function (x) { return x.school === school.school; });
+    if (mine) st = Object.assign({ at: st.at }, mine);
     if (!st.ok) return 'Last sync, ' + when + ': ' + st.message;
     var changes = [st.added && st.added + ' added', st.updated && st.updated + ' changed', st.removed && st.removed + ' removed'].filter(Boolean);
     return 'Last sync, ' + when + ': ' + (st.school_name || st.school) + ', ' + plural(st.school_days || 0, 'school day') +
@@ -1146,25 +1162,58 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     meals.forEach(function (m) { sel.append(new Option(m.name, m.id, false, m.id === chosen)); });
   }
 
+  // A school's name as the last sync found it
+  function schoolName(s) {
+    var st = schoolInfo && schoolInfo.status;
+    var mine = st && ((st.schools || []).find(function (x) { return x.school === s.school; }) || (st.school === s.school ? st : null));
+    return mine && mine.ok !== false && mine.school_name || s.source && s.source.name || s.school;
+  }
+
   async function loadSchool() {
-    var r = await api('GET', 'admin/school-menu');
-    school = r.settings;
-    schoolServices = r.services || [];
+    schoolInfo = await api('GET', 'admin/school-menu');
+    schools = schoolInfo.schools || [];
+    schoolServices = schoolInfo.services || [];
+    if (schoolAt > schools.length) schoolAt = schools.length;
+    summarize('school', schools.length ? schools.map(schoolName).join(', ') : 'None');
+    await showSchool();
+  }
+
+  // The tabs, and the open school in the form
+  async function showSchool() {
+    var r = schoolInfo;
+    school = schools[schoolAt] || null;
+    var tabs = $('school-tabs');
+    tabs.hidden = !schools.length;
+    tabs.innerHTML = '';
+    schools.forEach(function (s, i) {
+      tabs.append(h('button', { type: 'button', class: i === schoolAt ? 'on' : '', text: schoolName(s),
+        onclick: function () { schoolAt = i; showSchool(); } }));
+    });
+    tabs.append(h('button', { type: 'button', class: schoolAt === schools.length ? 'on' : '', text: '+ Add a school',
+      onclick: function () { schoolAt = schools.length; showSchool(); } }));
     var meals = school ? school.meals : {};
-    summarize('school', school ? (r.status && r.status.school_name || school.school) : 'None');
     var sel = $('school-service');
     sel.innerHTML = '';
     schoolServices.forEach(function (x) { sel.append(new Option(x.label, x.id, false, school ? x.id === school.service : x.id === 'mealviewer')); });
     $('school-name').value = school ? school.school : '';
     $('school-building').value = school && school.building || '';
     showSchoolService();
-    // A new school's lunch goes in Kids Lunch, if there is one
-    var kids = r.meals.find(function (m) { return /kid/i.test(m.name) && /lunch/i.test(m.name); });
+    // A first school's lunch goes in Kids Lunch, if there is one
+    var kids = !schools.length && r.meals.find(function (m) { return /kid/i.test(m.name) && /lunch/i.test(m.name); });
     mealOptions($('school-lunch'), r.meals, school ? meals.Lunch : kids && kids.id, 'Don’t add');
     mealOptions($('school-breakfast'), r.meals, meals.Breakfast, 'Don’t add');
+    // Who eats there: a tick per user
+    var users = $('school-users');
+    users.innerHTML = '';
+    var mine = school ? school.users || [] : [];
+    (r.users || []).forEach(function (u) {
+      var box = h('input', { type: 'checkbox', value: String(u.id) });
+      box.checked = mine.indexOf(u.id) >= 0;
+      users.append(h('label', { class: 'check' }, box, h('span', { text: u.name })));
+    });
     $('school-sync').hidden = $('school-clear').hidden = !school;
     $('school-status').textContent = school ? schoolStatus(r.status) : '';
-    if (school) await loadSchoolTypes(); else { schoolTypesFor = null; $('school-types').hidden = true; }
+    if (school) await loadSchoolTypes(true); else { schoolTypesFor = null; $('school-types').hidden = true; }
   }
 
   // The kinds of item the school's menu has, each a tick box with a few of its dishes
@@ -1206,7 +1255,11 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   function schoolForm() {
     var id = function (sel) { return $(sel).value ? parseInt($(sel).value, 10) : null; };
     var body = { service: schoolService(), school: $('school-name').value.trim(), building: $('school-building').value.trim() || null,
-      meals: { Lunch: id('school-lunch'), Breakfast: id('school-breakfast') } };
+      meals: { Lunch: id('school-lunch'), Breakfast: id('school-breakfast') },
+      users: Array.prototype.filter.call($('school-users').querySelectorAll('input'), function (b) { return b.checked; })
+        .map(function (b) { return parseInt(b.value, 10); }) };
+    // Ticks not read again: as they were saved
+    if (school && school.show_types && schoolKey() === [school.service, school.school, school.building || ''].join('|')) body.show_types = school.show_types;
     // The ticks, when they're for this school
     var boxes = $('school-type-list').querySelectorAll('input[type=checkbox]');
     if (boxes.length && schoolTypesFor === schoolKey())
@@ -1220,10 +1273,19 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     await loadSchool();
   }
 
+  // Every school as saved, with the open one as the form has it (or without it)
+  function schoolList(open) {
+    var list = schools.map(function (s) {
+      return { service: s.service, school: s.school, building: s.building, meals: s.meals, show_types: s.show_types, users: s.users };
+    });
+    if (open) list[schoolAt] = open; else list.splice(schoolAt, 1);
+    return list;
+  }
+
   $('school-form').addEventListener('submit', action(async function () {
     var body = schoolForm();
     if (!body.school) throw new Error('Give the school, or Remove to stop.');
-    await api('PUT', 'admin/school-menu', body);
+    await api('PUT', 'admin/school-menu', { schools: schoolList(body) });
     await syncSchool();
     flash('School menu saved.');
   }));
@@ -1246,10 +1308,11 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   });
 
   $('school-clear').addEventListener('click', action(async function () {
-    if (!confirm('Stop adding the school menu? Lunches already in the meal plan stay.')) return;
-    await api('PUT', 'admin/school-menu', { school: '' });
+    if (!confirm('Stop adding ' + schoolName(school) + '’s menu? Its meals already in the meal plan stay.')) return;
+    await api('PUT', 'admin/school-menu', { schools: schoolList(null) });
+    schoolAt = 0;
     await loadSchool();
-    flash('School menu removed.');
+    flash('School removed.');
   }));
 
   // ------------------------------------------------------------ MQTT broker

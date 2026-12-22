@@ -8,6 +8,9 @@
 - Servers that have this list `variable_measure` in `/api/system/info`.
 - On the admin page, each user's **number of API keys is a chip** beside their other chips (blue, or an outline for No keys), instead of grey text under their name.
 - **School meals are marked done on their own** once they're eaten: when their meal's time has passed (or, for a meal with no time, once the day is over). The meal plan says so whenever it's read.
+- **Several schools.** The School menu card has a tab for each school and **+ Add a school**, for kids at different schools. Each school puts its meals in its own meals (a meal can belong to only one school), and syncs on its own: one school failing doesn't stop the others, and the status names the one that failed. `GET` and `PUT /api/admin/school-menu` take and give `schools`; the single-school body still works.
+- **Who eats at each school.** Tick the users who eat at a school (migration 9022), and its meals on the plan come tagged with them, as `basil_school_kids` (`id`, `name`, `on`). Untag a kid for a day, say when they bring lunch from home, with `PUT /api/basil/school-meals/{id}/kids` `{"kids": [ids]}`.
+- A Nutrislice week that isn't published yet, as over a break, is skipped instead of failing the whole sync.
 
 ## 0.8.7
 

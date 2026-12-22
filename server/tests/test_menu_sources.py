@@ -117,7 +117,8 @@ class FakeWeb:
 		if url in NUTRISLICE:
 			return httpx.Response(200, json=NUTRISLICE[url], request=req)
 		if url.startswith('https://example.api.nutrislice.com/menu/api/weeks/'):
-			return httpx.Response(200, json={'days': []}, request=req)
+			# A week not published yet, as over a break
+			return httpx.Response(404, json={'detail': 'Not found.'}, request=req)
 		if url.startswith(menu_sources.SCHOOLCAFE_API):
 			answer = SCHOOLCAFE.get(url[len(menu_sources.SCHOOLCAFE_API):])
 			if answer:

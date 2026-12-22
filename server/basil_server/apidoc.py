@@ -400,6 +400,7 @@ class SchoolMenuSettings(Model):
 	meals: dict[str, int] = Field(description='Menu (Lunch, Breakfast) -> the meal it goes in (meal_plan_sections.id)')
 	show_types: list[str] | None = Field(description="The item types that go in the note; null: every type that isn't a side")
 	source: dict[str, Any] | None = Field(None, description='The ids the service needs, found when the settings were saved')
+	users: list[int] = Field([], description="Who eats there (users.id): the school's meals come tagged with them")
 
 
 class SchoolMenuService(Model):
@@ -420,6 +421,7 @@ class SchoolMenuStatus(Model):
 	updated: int | None = None
 	removed: int | None = None
 	school_days: int | None = None
+	schools: list[dict[str, Any]] | None = Field(None, description='With several schools, each one\'s own: the fields above')
 
 
 class SchoolMenuMeal(Model):
@@ -428,13 +430,18 @@ class SchoolMenuMeal(Model):
 
 
 class SchoolMenu(Model):
-	settings: SchoolMenuSettings | None
+	settings: SchoolMenuSettings | None = Field(description='The first school, as before 0.8.8')
+	schools: list[SchoolMenuSettings] = Field(description='Each school whose menu goes in the meal plan')
 	status: SchoolMenuStatus | None
 	meals: list[SchoolMenuMeal] = Field(description="The meal plan's meals, to choose from")
 	services: list[SchoolMenuService] = Field(description='The menu services a school can use')
+	users: list[SchoolMenuMeal] = Field(description="The server's users, to choose who eats at each school ({id, name})")
 
 
 class SchoolMenuChange(Model):
+	schools: list[dict[str, Any]] | None = Field(None, description='Each school, with the fields below; [] clears them. '
+		'Left out: the fields below are the one school')
+	users: list[int] | None = Field(None, description='Who eats there (users.id)')
 	service: str | None = Field(None, description='mealviewer (the default), nutrislice, schoolcafe, healthepro or ical')
 	school: str | None = Field(None, description="MealViewer name or page address, the menu page's address, SchoolCafé's district, "
 		"or a calendar link; empty clears everything")
@@ -478,13 +485,29 @@ class SchoolMealShown(Model):
 	created_object_id: int = Field(description='Its meal_plan entry')
 
 
+class SchoolMealKid(Model):
+	id: int = Field(description='users.id')
+	name: str = Field(description='Their first name, or username')
+	on: bool = Field(description="Whether they're having this meal")
+
+
+class SchoolMealKids(Model):
+	kids: list[SchoolMealKid] = Field(description="The school's users, as the meal_plan row's basil_school_kids")
+
+
+class SchoolMealKidsChange(Model):
+	kids: list[int] = Field(description="Who's having it: user ids, of the school's users")
+
+
 class SchoolMenuSynced(Model):
-	school: str
+	school: str = Field(description='The first school synced')
 	school_name: str
-	added: int
+	added: int = Field(description="Every school's, added up")
 	updated: int
 	removed: int
 	school_days: int = Field(description='School days found in the next 14')
+	schools: list[dict[str, Any]] | None = Field(None, description='With several schools, each one\'s own: service, school, '
+		'school_name, ok, and the counts or message')
 
 
 # ---------------------------------------------------------------- /api/admin: MQTT and devices

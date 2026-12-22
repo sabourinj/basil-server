@@ -38,6 +38,7 @@ The server syncs every 6 hours, and right after the settings change (start()).
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
 import re
 import threading
@@ -79,19 +80,32 @@ def _now() -> dt.datetime:
 
 # ------------------------------------------------------------------ settings
 
-def settings(config) -> dict | None:
-	"""{"service", "school", "building", "meals": {block name: section id}, "show_types", "source"}, or None
-	when no school is set."""
-	raw = config.server_settings().get('school_menu')
-	if not isinstance(raw, dict) or not raw.get('school'):
-		return None
+def schools(config) -> list[dict]:
+	"""Each school whose menu goes in the meal plan: {"service", "school", "building", "meals": {block name:
+	section id}, "show_types", "source", "users": [the user ids who eat there]}. Before 0.8.8 there was one,
+	"school_menu"; it's read the same way."""
+	saved = config.server_settings()
+	raw = saved.get('school_menus')
+	if not isinstance(raw, list):
+		raw = [saved.get('school_menu')]
+	return [_school(x) for x in raw if isinstance(x, dict) and x.get('school')]
+
+
+def _school(raw: dict) -> dict:
 	meals = raw.get('meals') if isinstance(raw.get('meals'), dict) else {}
 	show = raw.get('show_types')
 	service = raw.get('service') if raw.get('service') in SERVICES else 'mealviewer'
+	users = raw.get('users') if isinstance(raw.get('users'), list) else []
 	return {'service': service, 'school': str(raw['school']), 'building': raw.get('building') or None,
 		'meals': {str(k): int(v) for k, v in meals.items() if v},
 		'show_types': [str(t).upper() for t in show] if isinstance(show, list) else None,
-		'source': raw.get('source') if isinstance(raw.get('source'), dict) else None}
+		'source': raw.get('source') if isinstance(raw.get('source'), dict) else None,
+		'users': [int(u) for u in users if str(u).lstrip('-').isdigit()]}
+
+
+def settings(config) -> dict | None:
+	"""The first school (schools()), or None when there's none."""
+	return next(iter(schools(config)), None)
 
 
 def services() -> list[dict]:
@@ -134,8 +148,30 @@ def school_from(text: str) -> str:
 	return text
 
 
-def clean(db: Database, body: dict) -> dict | None:
-	"""New settings from the admin page, checked, with the source's ids looked up. An empty school clears them."""
+def clean_all(db: Database, body: dict, config=None) -> list[dict]:
+	"""The schools from the admin page, {"schools": [...]} (or one school, as before 0.8.8), each checked
+	(clean()). Each meal gets one school's menu; schools left empty are dropped."""
+	raw = body.get('schools') if 'schools' in body else [body]
+	if not isinstance(raw, list) or len(raw) > 20:
+		raise GrocyError('schools: a list of schools')
+	out, taken = [], {}
+	known = schools(config) if config is not None else []
+	for one in raw:
+		s = clean(db, one if isinstance(one, dict) else {}, known)
+		if s is None:
+			continue
+		for block, section in s['meals'].items():
+			if section in taken:
+				name = db.scalar('SELECT name FROM meal_plan_sections WHERE id = ?', [section])
+				raise GrocyError(f"{name} already gets {taken[section]}'s menu: give each school its own meals")
+			taken[section] = s['school']
+		out.append(s)
+	return out
+
+
+def clean(db: Database, body: dict, known: list[dict] | None = None) -> dict | None:
+	"""One school from the admin page, checked, with the source's ids looked up: not again for a school
+	already saved (known), as it was. An empty school is None."""
 	if not str(body.get('school') or '').strip():
 		return None
 	service = str(body.get('service') or 'mealviewer')
@@ -155,7 +191,9 @@ def clean(db: Database, body: dict) -> dict | None:
 		meals[str(block).strip().title()] = section
 	if not meals:
 		raise GrocyError('Choose the meal the school lunch goes in, e.g. Kids Lunch')
-	src = resolve(service, str(body['school']), building)
+	same = next((k for k in known or [] if k['service'] == service and k['school'] == str(body['school']).strip()
+		and (k.get('building') or None) == building), None)
+	src = (same.get('source') or {'school': same['school']}) if same else resolve(service, str(body['school']), building)
 	out = {'service': service, 'school': src['school'], 'meals': meals}
 	if service != 'mealviewer':
 		out['source'] = src
@@ -166,6 +204,13 @@ def clean(db: Database, body: dict) -> dict | None:
 		if not isinstance(show, list) or len(show) > 100:
 			raise GrocyError('show_types: a list of item types')
 		out['show_types'] = sorted({str(t).strip().upper() for t in show if str(t).strip()})
+	users = body.get('users') or []
+	if not isinstance(users, list) or any(isinstance(u, bool) or not isinstance(u, int) for u in users):
+		raise GrocyError('users: a list of user ids')
+	for u in users:
+		if not db.scalar('SELECT 1 FROM users WHERE id = ?', [u]):
+			raise GrocyError(f'users: there is no user {u}')
+	out['users'] = sorted(set(users))
 	return out
 
 
@@ -352,13 +397,62 @@ def _ids(db: Database) -> set:
 	return {r['meal_plan_id'] for r in db.query('SELECT meal_plan_id FROM basil_school_menus WHERE meal_plan_id IS NOT NULL')}
 
 
-def mark(db: Database, rows: list[dict], now_at: dt.datetime | None = None):
-	"""Adds "basil_school": true or false to each meal_plan row, and marks a school meal done once it's
-	been eaten (settle)."""
+def mark(db: Database, rows: list[dict], now_at: dt.datetime | None = None, config=None):
+	"""Adds "basil_school": true or false to each meal_plan row, and to a school meal "basil_school_kids":
+	its school's users, [{"id", "name", "on"}], on for the ones having it. Marks a school meal done once
+	it's been eaten (settle)."""
 	ids = _ids(db) if rows else set()
 	for row in rows:
 		row['basil_school'] = row.get('id') in ids
-	settle(db, [r for r in rows if r['basil_school']], now_at)
+	mine = [r for r in rows if r['basil_school']]
+	if mine:
+		_kids(db, mine, config)
+	settle(db, mine, now_at)
+
+
+def _users_by_section(config) -> dict:
+	"""{section id: [the user ids of the school whose menu goes there]}."""
+	out = {}
+	for s in (schools(config) if config is not None else []):
+		for section in s['meals'].values():
+			out[section] = s['users']
+	return out
+
+
+def _kids(db: Database, rows: list[dict], config):
+	by_section = _users_by_section(config)
+	names = {u['id']: (u['first_name'] or '').strip() or u['username']
+		for u in db.query('SELECT id, username, first_name FROM users')}
+	saved = {r['meal_plan_id']: r['users'] for r in db.query(
+		'SELECT meal_plan_id, users FROM basil_school_menus WHERE meal_plan_id IN (%s)' % ','.join('?' * len(rows)),
+		[r['id'] for r in rows])}
+	for row in rows:
+		school = [u for u in by_section.get(row.get('section_id'), []) if u in names]
+		having = _having(saved.get(row['id']), school)
+		row['basil_school_kids'] = [{'id': u, 'name': names[u], 'on': u in having} for u in school]
+
+
+def _having(saved: str | None, school: list[int]) -> set:
+	if saved is None:
+		return set(school)
+	try:
+		return {int(u) for u in json.loads(saved)}
+	except (ValueError, TypeError):
+		return set(school)
+
+
+def set_kids(db: Database, config, entry_id: int, kids: list[int]) -> list[dict]:
+	"""Who's having a school meal: some of its school's users. Returns its "basil_school_kids"."""
+	row = db.one('SELECT * FROM meal_plan WHERE id = ?', [entry_id])
+	if row is None or not is_school(db, entry_id):
+		raise NotFound('No school meal has that id')
+	school = _users_by_section(config).get(row.get('section_id'), [])
+	if any(k not in school for k in kids):
+		raise GrocyError("Only the school's own users can have its meals")
+	value = None if set(kids) == set(school) else json.dumps(sorted(set(kids)))
+	db.execute('UPDATE basil_school_menus SET users = ? WHERE meal_plan_id = ?', [value, entry_id])
+	mark(db, [row], config=config)
+	return row['basil_school_kids']
 
 
 MEAL_TIME = re.compile(r'(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?m?\b', re.I)
@@ -443,26 +537,42 @@ def show(db: Database, day: str, section_id: int) -> int:
 
 
 def sync(config, fetcher=None, today: dt.date | None = None) -> dict:
-	"""One sync with the saved settings. Returns what changed, and keeps it as the status; raises
-	GrocyError (also kept) when MealViewer can't be read."""
-	s = settings(config)
-	if s is None:
+	"""One sync of every school. Returns what changed, the first school's name and the sums, with each
+	school's own in "schools", and keeps it as the status. A school whose menu can't be read is skipped,
+	and said so; when none can be, raises GrocyError (also kept)."""
+	all_schools = schools(config)
+	if not all_schools:
 		raise GrocyError('No school is set')
 	today = today or _today()
 	with _lock:
-		try:
-			name, menu = read(s, today, today + dt.timedelta(days=DAYS - 1), fetcher, list(s['meals']))
-			db = Database(config.db_path)
+		each, errors = [], []
+		for s in all_schools:
 			try:
-				with db.transaction():
-					counts = apply(db, menu, s['meals'], today, s['show_types'])
-			finally:
-				db.close()
-		except GrocyError as ex:
-			config.save_server_settings({'school_menu_status': {'at': now(), 'ok': False, 'message': ex.message}})
-			raise
-		result = {'service': s['service'], 'school': s['school'], 'school_name': name or s['school'], **counts}
-		config.save_server_settings({'school_menu_status': {'at': now(), 'ok': True, **result}})
+				name, menu = read(s, today, today + dt.timedelta(days=DAYS - 1), fetcher, list(s['meals']))
+				db = Database(config.db_path)
+				try:
+					with db.transaction():
+						counts = apply(db, menu, s['meals'], today, s['show_types'])
+				finally:
+					db.close()
+				each.append({'service': s['service'], 'school': s['school'], 'school_name': name or s['school'], 'ok': True,
+					**counts})
+			except GrocyError as ex:
+				errors.append(ex)
+				each.append({'service': s['service'], 'school': s['school'], 'school_name': s['school'], 'ok': False,
+					'message': ex.message})
+		if len(errors) == len(all_schools):
+			message = errors[0].message if len(errors) == 1 else '; '.join(f"{e['school']}: {e['message']}" for e in each)
+			config.save_server_settings({'school_menu_status': {'at': now(), 'ok': False, 'message': message, 'schools': each}})
+			raise GrocyError(message, errors[0].status) if len(errors) > 1 else errors[0]
+		first = next(e for e in each if e['ok'])
+		result = {'service': first['service'], 'school': first['school'], 'school_name': first['school_name'],
+			**{k: sum(e.get(k, 0) for e in each) for k in ('added', 'updated', 'removed', 'school_days')}}
+		if len(all_schools) > 1:
+			result['schools'] = each
+		failed = [e for e in each if not e['ok']]
+		config.save_server_settings({'school_menu_status': {'at': now(), 'ok': not failed, **result,
+			**({'message': '; '.join(f"{e['school']}: {e['message']}" for e in failed)} if failed else {})}})
 		return result
 
 
@@ -472,7 +582,7 @@ def _run(config):
 	if _wake.wait(FIRST_AFTER_SECONDS):
 		_wake.clear()
 	while True:
-		if settings(config):
+		if schools(config):
 			try:
 				r = sync(config)
 				log.info('School menu: %d added, %d changed, %d removed', r['added'], r['updated'], r['removed'])

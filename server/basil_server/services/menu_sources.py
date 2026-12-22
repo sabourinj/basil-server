@@ -12,7 +12,8 @@ for the admin to tick which show; a source without them (a calendar) gives "" fo
   school's name and its menu types, and those with "breakfast" or "lunch" in their name are its breakfast
   and lunch. A week's menu is /menu/api/weeks/school/<school>/menu-type/<type>/<Y>/<M>/<D>/ (the Sunday
   to Saturday week holding that day). Items come in order under section titles ("Entree", "Veggies"):
-  those are the item types. A holiday is one item with is_holiday.
+  those are the item types. A holiday is one item with is_holiday. A week not published yet (over a
+  break) answers 404, and is skipped.
 * SchoolCafé (www.schoolcafe.com, Cybersoft's): a public JSON API at webapis.schoolcafe.com, no key. The
   admin gives the district's page (www.schoolcafe.com/<district>) or its short name, and the school's name.
   Each meal (Breakfast, Lunch) has its own serving line, which differs by district; the first one is
@@ -146,8 +147,13 @@ def nutrislice_read(src: dict, start: dt.date, end: dt.date, blocks=None) -> tup
 		if blocks is not None and block not in blocks:
 			continue
 		for week in _days(start, end, 6):
-			data = _json('Nutrislice', f"https://{src['district']}.api.nutrislice.com/menu/api/weeks/school/{src['slug']}"
-				f"/menu-type/{kind}/{week:%Y/%m/%d}/") or {}
+			try:
+				data = _json('Nutrislice', f"https://{src['district']}.api.nutrislice.com/menu/api/weeks/school/{src['slug']}"
+					f"/menu-type/{kind}/{week:%Y/%m/%d}/") or {}
+			except GrocyError as ex:
+				if '404' in ex.message:
+					continue  # not published yet, e.g. over a break
+				raise
 			for day in data.get('days') or []:
 				date = str((day or {}).get('date') or '')[:10]
 				if not (start.isoformat() <= date <= end.isoformat()):

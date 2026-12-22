@@ -33,11 +33,13 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	PUT    /api/admin/mqtt                {"host", "port", "username", "password"?, "tls"}: set it; leave password
 	                                      out to keep it, an empty host clears everything (ADMIN)
 	POST   /api/admin/mqtt/test           connect to the broker with these settings (or the saved ones) (ADMIN)
-	GET    /api/admin/school-menu         the school whose menu goes in the meal plan and its service, the last
+	GET    /api/admin/school-menu         the schools whose menus go in the meal plan ("schools"; "settings" is the
+	                                      first), each with its service, meals and users, the last
 	                                      sync, the meals and the services to choose from (ADMIN)
-	PUT    /api/admin/school-menu         {"service", "school", "building", "meals": {"Lunch": <section id>,
-	                                      "Breakfast": null}}: look the school up and set it, and sync soon; an
-	                                      empty school clears it (ADMIN; services/school_menus.py, menu_sources.py)
+	PUT    /api/admin/school-menu         {"schools": [{"service", "school", "building", "meals": {"Lunch": <section
+	                                      id>, "Breakfast": null}, "users": [<user id>]}]}: look each school up and set
+	                                      them, and sync soon; no schools clears them. One school without "schools"
+	                                      works too (ADMIN; services/school_menus.py, menu_sources.py)
 	GET    /api/admin/school-menu/types?service=&school=&building=
 	                                      the item types the school's menu uses, with examples, and which show
 	                                      (ADMIN; without school, the saved one)
@@ -386,8 +388,11 @@ def revoke_key(key_id: int, ctx: Ctx = Depends(get_ctx)):
 
 def _school_menu(ctx: Ctx) -> dict:
 	meals = ctx.db.query("SELECT id, name FROM meal_plan_sections WHERE id > 0 AND TRIM(IFNULL(name, '')) != '' ORDER BY sort_number, id")
-	return {'settings': school_menus.settings(ctx.config), 'status': school_menus.status(ctx.config), 'meals': meals,
-		'services': school_menus.services()}
+	users = [{'id': u['id'], 'name': ' '.join(x for x in (u['first_name'], u['last_name']) if x) or u['username']}
+		for u in ctx.db.query('SELECT id, username, first_name, last_name FROM users ORDER BY id')]
+	all_schools = school_menus.schools(ctx.config)
+	return {'settings': all_schools[0] if all_schools else None, 'schools': all_schools, 'status': school_menus.status(ctx.config),
+		'meals': meals, 'services': school_menus.services(), 'users': users}
 
 
 @router.get('/school-menu', **doc(SchoolMenu, tag='School menu', summary='The school whose menu goes in the meal plan, and the menu services there are (ADMIN)', errors=(401, 403)))
@@ -396,11 +401,11 @@ def school_menu(ctx: Ctx = Depends(get_ctx)):
 	return _school_menu(ctx)
 
 
-@router.put('/school-menu', **doc(None, body=SchoolMenuChange, status=204, tag='School menu', summary='Set the school and which meals its menu goes in; an empty school clears it (ADMIN)'))
+@router.put('/school-menu', **doc(None, body=SchoolMenuChange, status=204, tag='School menu', summary='Set the schools, which meals each one\'s menu goes in and who eats there; none clears them (ADMIN)'))
 def save_school_menu(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
-	s = school_menus.clean(ctx.db, body)
-	ctx.config.save_server_settings({'school_menu': s, **({} if s else {'school_menu_status': None})})
+	s = school_menus.clean_all(ctx.db, body, ctx.config)
+	ctx.config.save_server_settings({'school_menus': s, 'school_menu': None, **({} if s else {'school_menu_status': None})})
 	if s:
 		school_menus.wake()
 	return Response(status_code=204)
@@ -413,18 +418,20 @@ def save_school_menu(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx
 		query('building', "The school's name, for SchoolCafé")]))
 def school_menu_types(request: Request, ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
-	saved = school_menus.settings(ctx.config)
+	all_schools = school_menus.schools(ctx.config)
 	asked = (request.query_params.get('school') or '').strip()
 	if not asked:
-		if not saved:
+		if not all_schools:
 			raise GrocyError('No school is set')
+		saved = all_schools[0]
 		return school_menus.read_types(saved, list(saved['meals']), saved['show_types'])
 	service = request.query_params.get('service') or 'mealviewer'
 	building = (request.query_params.get('building') or '').strip() or None
 	src = school_menus.resolve(service, asked, building)
-	same = saved and saved['service'] == service and saved['school'] == src['school'] and (saved.get('building') or None) == (src.get('building') or None)
+	saved = next((x for x in all_schools if x['service'] == service and x['school'] == src['school']
+		and (x.get('building') or None) == (src.get('building') or None)), None)
 	s = {'service': service, 'school': src['school'], 'building': src.get('building'), 'source': None if service == 'mealviewer' else src}
-	return school_menus.read_types(s, list(saved['meals']) if same else None, saved['show_types'] if same else None)
+	return school_menus.read_types(s, list(saved['meals']) if saved else None, saved['show_types'] if saved else None)
 
 
 @router.post('/school-menu/sync', **doc(SchoolMenuSynced, tag='School menu', summary='Put the next 14 days of the menu in the meal plan now (ADMIN)', errors=(400, 401, 403, 502)))

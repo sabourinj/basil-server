@@ -62,6 +62,9 @@
 	                                                              to another day or meal (409)
 	POST /api/basil/school-meals/show                             {"day", "section_id"}: puts a hidden one back ->
 	                                                              {"created_object_id"} (see services/school_menus.py)
+	PUT  /api/basil/school-meals/{entry_id}/kids                  {"kids": [<user id>]}: who's having a school meal, of
+	                                                              its school's users -> {"kids": [{"id", "name", "on"}]};
+	                                                              a meal_plan row lists them as "basil_school_kids"
 """
 
 from __future__ import annotations
@@ -74,8 +77,8 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 
 from ..apidoc import (BarcodeHit, ConfigVersion, DeviceConfig, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
-	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, SchoolMealShow,
-	SchoolMealShown, Start, Views, doc, query)
+	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, SchoolMealKids,
+	SchoolMealKidsChange, SchoolMealShow, SchoolMealShown, Start, Views, doc, query)
 from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
@@ -377,3 +380,16 @@ def show_school_meal(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx
 		raise GrocyError('Give day (YYYY-MM-DD) and section_id')
 	with ctx.db.transaction():
 		return {'created_object_id': school_menus.show(ctx.db, day, section)}
+
+
+@router.put('/school-meals/{entry_id}/kids', **doc(SchoolMealKids, body=SchoolMealKidsChange, tag='School meals',
+	summary="Who's having a school meal: some of its school's users", errors=(400, 401, 403, 404)))
+def set_school_meal_kids(entry_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	"""A school meal comes tagged with its school's users (the admin page's School menus); untag one for a
+	day, e.g. a kid who brings lunch from home."""
+	ctx.require_module('meal_plan', 'edit')
+	kids = body.get('kids')
+	if not isinstance(kids, list) or any(isinstance(k, bool) or not isinstance(k, int) for k in kids):
+		raise GrocyError('Give kids: a list of user ids')
+	with ctx.db.transaction():
+		return {'kids': school_menus.set_kids(ctx.db, ctx.config, entry_id, kids)}
