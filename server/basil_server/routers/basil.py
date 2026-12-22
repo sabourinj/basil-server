@@ -55,23 +55,33 @@
 	                                                              how the caller's lists are shown, null for the
 	                                                              apps' defaults (feature "view_prefs")
 	PUT  /api/basil/me/views                                      any of those keys; one left out stays, null resets
+	GET  /api/basil/school-meals/hidden?from=&to=                 {"meals": [{"day", "section_id", "note"}]}: the school
+	                                                              meals a person hid (deleted) from those days, today on
+	                                                              by default (feature "school_meals"); a school meal's
+	                                                              meal_plan row has "basil_school": true and can't move
+	                                                              to another day or meal (409)
+	POST /api/basil/school-meals/show                             {"day", "section_id"}: puts a hidden one back ->
+	                                                              {"created_object_id"} (see services/school_menus.py)
 """
 
 from __future__ import annotations
 
 import logging
+import re
 
 import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 
-from ..apidoc import (BarcodeHit, ConfigVersion, DeviceConfig, Heartbeat, ItemByCode, ItemCode, ItemCodeSet, KeyName,
-	KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, Start, Views, doc)
+from ..apidoc import (BarcodeHit, ConfigVersion, DeviceConfig, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
+	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, SchoolMealShow,
+	SchoolMealShown, Start, Views, doc, query)
 from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import apikeys, catalogs, devices, field_lookup, gemini, item_codes, labels, module_access, preferences, userfields
+from ..services import (apikeys, catalogs, devices, field_lookup, gemini, item_codes, labels, module_access, preferences, school_menus,
+	userfields)
 
 log = logging.getLogger('basil_server')
 
@@ -329,3 +339,39 @@ def my_modules(ctx: Ctx = Depends(get_ctx)):
 		flag = flags.get(key)
 		out[key] = 'none' if flag and not ctx.config[flag] else ctx.users.module_level(key)
 	return out
+
+
+# ------------------------------------------------------------------ school meals
+
+DAY = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+
+
+def _day(value, name: str) -> str | None:
+	if value in (None, ''):
+		return None
+	if not isinstance(value, str) or not DAY.match(value):
+		raise GrocyError(f'{name} must be a date, YYYY-MM-DD')
+	return value
+
+
+@router.get('/school-meals/hidden', **doc(HiddenSchoolMeals, tag='School meals', summary='The school meals hidden from the meal plan',
+	errors=(400, 401, 403), params=[query('from', 'First day, YYYY-MM-DD; today without'), query('to', 'Last day, YYYY-MM-DD')]))
+def hidden_school_meals(request: Request, ctx: Ctx = Depends(get_ctx)):
+	"""A school meal (services/school_menus.py) that a person deleted is hidden for its day: the server doesn't
+	add it back. These are the ones an app can offer to show again."""
+	ctx.require_module('meal_plan', 'view')
+	start = _day(request.query_params.get('from'), 'from')
+	end = _day(request.query_params.get('to'), 'to')
+	return {'meals': school_menus.hidden(ctx.db, start, end)}
+
+
+@router.post('/school-meals/show', **doc(SchoolMealShown, body=SchoolMealShow, tag='School meals', summary='Put a hidden school meal back in the meal plan',
+	errors=(400, 401, 403, 404)))
+def show_school_meal(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	ctx.require_module('meal_plan', 'edit')
+	day = _day(body.get('day'), 'day')
+	section = body.get('section_id')
+	if not day or not isinstance(section, int) or isinstance(section, bool):
+		raise GrocyError('Give day (YYYY-MM-DD) and section_id')
+	with ctx.db.transaction():
+		return {'created_object_id': school_menus.show(ctx.db, day, section)}

@@ -441,6 +441,25 @@ class SchoolMenuTypes(Model):
 	types: list[SchoolMenuType]
 
 
+class HiddenSchoolMeal(Model):
+	day: str = Field(description='YYYY-MM-DD')
+	section_id: int = Field(description='The meal it goes in (meal_plan_sections.id)')
+	note: str = Field(description='What the school serves that day')
+
+
+class HiddenSchoolMeals(Model):
+	meals: list[HiddenSchoolMeal]
+
+
+class SchoolMealShow(Model):
+	day: str = Field(description='YYYY-MM-DD')
+	section_id: int
+
+
+class SchoolMealShown(Model):
+	created_object_id: int = Field(description='Its meal_plan entry')
+
+
 class SchoolMenuSynced(Model):
 	school: str
 	school_name: str

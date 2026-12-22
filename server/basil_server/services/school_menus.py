@@ -23,8 +23,12 @@ What a sync does, for today and the 13 days after:
   "Martin Luther King Day" or "No Breakfast/Lunch". Those items are left out, so those days get nothing.
 * It adds a note only to a meal with nothing planned that day: a lunch packed from home stays as it is.
 * It remembers the entries it made (basil_school_menus, migration 9020). When the menu changes it
-  rewrites its own note; when a day becomes a day off it removes its note. An entry a person edited,
-  moved or deleted is theirs: it's left alone, and a deleted one isn't added back.
+  rewrites its own note; when a day becomes a day off it removes its note. An entry a person edited
+  is theirs: it's left alone. One a person deleted is hidden for that day (migration 9021): it isn't
+  added back, but show() puts it back, with what the school serves that day by then.
+
+The apps tell a school meal by "basil_school": true on its /api/objects/meal_plan row (mark()). It stays on
+its day and in its meal, since the school sets those: check_edit() refuses to move it.
 
 The server syncs every 6 hours, and right after the settings change (start()).
 """
@@ -40,7 +44,7 @@ import httpx
 
 from ..config import VERSION
 from ..db import Database
-from ..errors import GrocyError
+from ..errors import GrocyError, NotFound
 from .common import now
 
 log = logging.getLogger('basil_server')
@@ -237,12 +241,18 @@ def apply(db: Database, menu: dict, meals: dict, today: dt.date, show: list[str]
 			if note:
 				school_days.add(day)
 			mine = db.one('SELECT * FROM basil_school_menus WHERE day = ? AND section_id = ?', [day, section])
+			if mine and mine['hidden']:
+				# Hidden for the day: kept up to date in case it's shown again
+				if (note or '') != mine['note']:
+					db.execute('UPDATE basil_school_menus SET note = ? WHERE day = ? AND section_id = ?', [note or '', day, section])
+				continue
 			entry = db.get('meal_plan', mine['meal_plan_id']) if mine and mine['meal_plan_id'] else None
 			ours = entry is not None and str(entry['day'])[:10] == day and entry.get('section_id') == section \
 				and entry.get('type') == 'note' and (entry.get('note') or '') == mine['note']
 			if mine and mine['meal_plan_id'] and not ours:
-				# Edited, moved or deleted: theirs now, and not added back
-				db.execute('UPDATE basil_school_menus SET meal_plan_id = NULL WHERE day = ? AND section_id = ?', [day, section])
+				# Deleted some other way: hidden. Edited: theirs now. Neither is added back.
+				db.execute('UPDATE basil_school_menus SET meal_plan_id = NULL, hidden = ? WHERE day = ? AND section_id = ?',
+					[1 if entry is None else 0, day, section])
 				continue
 			if not note:
 				if ours:
@@ -265,6 +275,59 @@ def apply(db: Database, menu: dict, meals: dict, today: dt.date, show: list[str]
 			out['added'] += 1
 	out['school_days'] = len(school_days)
 	return out
+
+
+# What a school meal keeps as the school set it: its day and its meal
+FIXED = ('day', 'section_id')
+
+
+def _ids(db: Database) -> set:
+	return {r['meal_plan_id'] for r in db.query('SELECT meal_plan_id FROM basil_school_menus WHERE meal_plan_id IS NOT NULL')}
+
+
+def mark(db: Database, rows: list[dict]):
+	"""Adds "basil_school": true or false to each meal_plan row."""
+	ids = _ids(db) if rows else set()
+	for row in rows:
+		row['basil_school'] = row.get('id') in ids
+
+
+def is_school(db: Database, entry_id) -> bool:
+	return db.scalar('SELECT 1 FROM basil_school_menus WHERE meal_plan_id = ?', [entry_id]) is not None
+
+
+def check_edit(db: Database, current: dict, body: dict):
+	"""Refuses to move a school meal to another day or meal (409): the school sets those."""
+	if not is_school(db, current['id']):
+		return
+	for key in FIXED:
+		if key in body and str(body[key] or '')[:10] != str(current.get(key) or '')[:10]:
+			raise GrocyError("A school meal stays on the school's day; hide it for the day instead", 409)
+
+
+def hide(db: Database, entry_id):
+	"""A school meal's entry is being deleted: it's hidden for that day, and not added back."""
+	db.execute('UPDATE basil_school_menus SET meal_plan_id = NULL, hidden = 1 WHERE meal_plan_id = ?', [entry_id])
+
+
+def hidden(db: Database, start: str | None = None, end: str | None = None) -> list[dict]:
+	"""The school meals hidden from start (default today) to end, but not days that became days off."""
+	start = start or _today().isoformat()
+	args = [start] + ([end] if end else [])
+	return db.query('SELECT day, section_id, note FROM basil_school_menus WHERE hidden = 1 AND note != \'\' AND day >= ?'
+		+ (' AND day <= ?' if end else '') + ' ORDER BY day, section_id', args)
+
+
+def show(db: Database, day: str, section_id: int) -> int:
+	"""Puts a hidden school meal back in the plan, beside whatever else is there. Returns its entry's id."""
+	row = db.one('SELECT * FROM basil_school_menus WHERE day = ? AND section_id = ? AND hidden = 1 AND note != \'\'',
+		[day, section_id])
+	if row is None:
+		raise NotFound('No school meal is hidden there')
+	entry_id = db.insert('meal_plan', {'day': day, 'type': 'note', 'note': row['note'], 'section_id': section_id})
+	db.execute('UPDATE basil_school_menus SET meal_plan_id = ?, hidden = 0 WHERE day = ? AND section_id = ?',
+		[entry_id, day, section_id])
+	return entry_id
 
 
 def sync(config, fetcher=None, today: dt.date | None = None) -> dict:

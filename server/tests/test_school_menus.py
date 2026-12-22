@@ -211,3 +211,47 @@ def test_only_an_admin_sets_the_school_menu(client, api):
 	kid.put('/admin/school-menu', {'school': 'ExampleElementary', 'meals': {'Lunch': 1}}, expect=403)
 	kid.post('/admin/school-menu/sync', expect=403)
 	kid.get('/admin/school-menu/types', expect=403)
+
+
+def test_school_meals_are_marked_fixed_and_hidden_per_day(api, admin, meals, mealviewer):
+	admin.put('/admin/school-menu', {'school': 'ExampleElementary', 'meals': {'Lunch': meals['Kids Lunch']}})
+	api.post('/objects/meal_plan', {'day': '2030-03-05', 'type': 'note', 'note': 'Leftovers', 'section_id': meals['Lunch']})
+	admin.post('/admin/school-menu/sync')
+	assert 'school_meals' in api.get('/system/info')['server']['features']
+	rows = {(m['day'][:10], m['section_id']): m for m in api.get('/objects/meal_plan')}
+	monday = rows[('2030-03-04', meals['Kids Lunch'])]
+	assert monday['basil_school'] is True
+	assert rows[('2030-03-05', meals['Lunch'])]['basil_school'] is False
+	assert api.get(f"/objects/meal_plan/{monday['id']}")['basil_school'] is True
+
+	# It stays on the school's day and in its meal; the same day and meal is fine
+	for change in ({'day': '2030-03-05'}, {'section_id': meals['Lunch']}):
+		r = api.put(f"/objects/meal_plan/{monday['id']}", change, expect=409)
+		assert 'hide it' in r['error_message']
+	api.put(f"/objects/meal_plan/{monday['id']}", {'day': '2030-03-04', 'section_id': meals['Kids Lunch'], 'basil_school': True})
+
+	# Hidden for Monday: gone from the plan, listed, and not added back
+	assert api.get('/basil/school-meals/hidden') == {'meals': []}
+	api.delete(f"/objects/meal_plan/{monday['id']}")
+	hidden = [{'day': '2030-03-04', 'section_id': meals['Kids Lunch'], 'note': 'Grilled Cheese'}]
+	assert api.get('/basil/school-meals/hidden') == {'meals': hidden}
+	assert api.get('/basil/school-meals/hidden?from=2030-03-05') == {'meals': []}
+	admin.post('/admin/school-menu/sync')
+	assert '2030-03-04' not in plan(api, meals['Kids Lunch'])
+
+	# The menu changes while it's hidden: shown again, it's what the school serves now
+	mealviewer.days['2030-03-04'] = {'Lunch': [item('Tacos', 'ENTREES')]}
+	admin.post('/admin/school-menu/sync')
+	assert api.get('/basil/school-meals/hidden')['meals'][0]['note'] == 'Tacos'
+	new_id = api.post('/basil/school-meals/show', {'day': '2030-03-04', 'section_id': meals['Kids Lunch']})['created_object_id']
+	assert api.get(f'/objects/meal_plan/{new_id}')['basil_school'] is True
+	assert plan(api, meals['Kids Lunch'])['2030-03-04'] == 'Tacos'
+	assert api.get('/basil/school-meals/hidden') == {'meals': []}
+	api.post('/basil/school-meals/show', {'day': '2030-03-04', 'section_id': meals['Kids Lunch']}, expect=404)
+	api.post('/basil/school-meals/show', {'day': 'Monday', 'section_id': meals['Kids Lunch']}, expect=400)
+
+	# A hidden day that becomes a day off isn't offered
+	api.delete(f'/objects/meal_plan/{new_id}')
+	mealviewer.days['2030-03-04'] = {'Lunch': [item('Snow Day', 'MISCELLANEOUS')]}
+	admin.post('/admin/school-menu/sync')
+	assert api.get('/basil/school-meals/hidden') == {'meals': []}

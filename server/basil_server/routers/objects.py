@@ -10,7 +10,7 @@ from ..db import quote_ident
 from ..deps import get_ctx, json_body
 from ..errors import GrocyError, NotFound
 from ..query import filtered, query_list
-from ..services import field_lookup, item_codes, module_access, userfields
+from ..services import field_lookup, item_codes, module_access, school_menus, userfields
 from ..services.stock import StockService
 
 router = APIRouter()
@@ -145,6 +145,8 @@ def get_objects(entity: str, request: Request, ctx: Ctx = Depends(get_ctx)):
 			row['basil_code'] = have.get(row.get('id'))
 		return rows
 
+	if entity == 'meal_plan':
+		school_menus.mark(ctx.db, rows)  # "basil_school": the school menu's own (migration 9020)
 	fields = userfields.get_fields(ctx.db, entity)
 	if fields:
 		values = userfields.get_all_values_by_object(ctx.db, entity)
@@ -170,6 +172,8 @@ def get_object(entity: str, object_id: str, ctx: Ctx = Depends(get_ctx)):
 		userfields.attach_to_userobjects(ctx.db, [row])
 		row['basil_code'] = item_codes.code_of(ctx.db, row['id'])
 		return row
+	if entity == 'meal_plan':
+		school_menus.mark(ctx.db, [row])
 	values = userfields.get_values(ctx.db, entity, row.get(_userfield_ref(entity)))
 	row['userfields'] = values or None
 	return row
@@ -213,6 +217,9 @@ def edit_object(entity: str, object_id: str, body: dict = Depends(json_body), ct
 			raise GrocyError('Object not found')
 		if entity == 'userentities':
 			item_codes.check_prefix_change(ctx.db, current, body)
+		if entity == 'meal_plan':
+			body.pop('basil_school', None)
+			school_menus.check_edit(ctx.db, current, body)  # a school meal stays on its day
 		ctx.db.update(entity, object_id, body)
 		_auto_add_missing(ctx, entity)
 	return Response(status_code=204)
@@ -231,6 +238,8 @@ def delete_object(entity: str, object_id: str, ctx: Ctx = Depends(get_ctx)):
 			raise GrocyError('Object not found')
 		if entity == 'api_keys' and row.get('user_id') != ctx.user_id:
 			ctx.require('ADMIN')
+		if entity == 'meal_plan':
+			school_menus.hide(ctx.db, row['id'])  # a deleted school meal is hidden for its day
 		ctx.db.execute(f'DELETE FROM {quote_ident(entity)} WHERE id = ?', [object_id])
 	return Response(status_code=204)
 

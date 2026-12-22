@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.6
+
+- **School meals stay on the school's day.** Each meal plan row now says `basil_school`: true for the school menu's own, so the apps can show it with a school icon. Moving one to another day or meal is refused (409), since the school sets the schedule.
+- **Hide a school meal for a day** instead of deleting it: delete it as usual and the server remembers it's hidden (migration 9021), so it isn't added back. `GET /api/basil/school-meals/hidden` lists the hidden ones, and `POST /api/basil/school-meals/show` puts one back, with whatever the school serves that day by then. A hidden day that becomes a day off isn't offered. Feature `school_meals`.
+- Editing a school meal's note still makes it yours, as before.
+
 ## 0.8.5
 
 - **School menu**: a new admin card puts each school day's lunch in the meal plan, from the school's menu on MealViewer (schools.mealviewer.com). Give the school's MealViewer page, e.g. `https://schools.mealviewer.com/school/ExampleElementary`, and choose the meal it goes in, such as Kids Lunch; breakfast can go in a meal too.
