@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.9
+
+- **Log fields** on custom lists, for things that add up over time, like minutes a kid read or how often a tool is used. A Log is a number field that keeps each entry with **who, when and how much**, and the field's value is the total, so grocy and other apps still see a number. Make one by giving a number field a `log` setting, `{"unit": "minutes", "step": 20}`: what an entry counts, and how much one tap logs (migration 9024).
+- A number field made into a Log keeps what each item held, as a first entry with no one's name on it.
+- `GET /api/basil/field-log/{entity}` lists a list's log fields, its people and their entries (of one item with `object_id`, or since a date with `since`), and who's asking (`me`). `POST /api/basil/field-log` logs an entry: the step for the caller unless `amount` and `user_id` say otherwise. `DELETE /api/basil/field-log/{entry}` deletes one logged by mistake. Each answers with the item's new total. Viewing needs View on the list, logging Edit. Feature `field_log`.
+- Deleting an item or a field deletes its entries.
+
 ## 0.8.8
 
 - **Store labels scan to their product.** A deli, meat or bakery counter prints a new barcode on each package, with its price or weight inside, so before this every package looked like a new product. Now scanning any package finds the product that has another package's barcode, by the item number they share; the price or weight inside isn't used. Two layouts are read, the US standards: UPC-A starting with 2 (the 2 and the 5-digit item number, as in **216382**322269), also when a scanner sends it with a leading 0, and EAN-13 starting with 20 to 29 (the first 7 digits, as in **2075124**005499). The check digit must be right; other barcodes still match exactly. The by-barcode actions (add, consume, open, transfer, inventory) find the product the same way.

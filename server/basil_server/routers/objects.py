@@ -10,7 +10,7 @@ from ..db import quote_ident
 from ..deps import get_ctx, json_body
 from ..errors import GrocyError, NotFound
 from ..query import filtered, query_list
-from ..services import field_lookup, item_codes, module_access, school_menus, userfields, variable_measure
+from ..services import field_log, field_lookup, item_codes, module_access, school_menus, userfields, variable_measure
 from ..services.stock import StockService
 
 router = APIRouter()
@@ -97,7 +97,7 @@ def _flag(v):
 
 
 def _clean_userfield(entity: str, body: dict):
-	"""Basil's settings on custom fields (migrations 9012 and 9015) and custom entities (9015 and 9018),
+	"""Basil's settings on custom fields (migrations 9012, 9015 and 9024) and custom entities (9015 and 9018),
 	checked: lookup is saved as its JSON text, a code prefix in capitals without its dash."""
 	if entity == 'userentities':
 		if 'code_prefix' in body:
@@ -110,6 +110,8 @@ def _clean_userfield(entity: str, body: dict):
 		return
 	if 'lookup' in body:
 		body['lookup'] = field_lookup.clean_setting(body['lookup'])
+	if 'log' in body:
+		body['log'] = field_log.clean_setting(body['log'])
 	for key in ('scan_barcode', 'on_label'):
 		if key in body:
 			body[key] = _flag(body[key])
@@ -204,6 +206,8 @@ def add_object(entity: str, body: dict = Depends(json_body), ctx: Ctx = Depends(
 	with ctx.db.transaction():
 		if entity == 'product_barcodes':
 			_check_store_label(ctx, body)
+		if entity == 'userfields':
+			field_log.check_type(body)
 		new_id = ctx.db.insert(entity, body)
 		_auto_add_missing(ctx, entity)
 		if entity == 'userobjects':
@@ -238,8 +242,12 @@ def edit_object(entity: str, object_id: str, body: dict = Depends(json_body), ct
 		if entity == 'meal_plan':
 			body.pop('basil_school', None)
 			school_menus.check_edit(ctx.db, current, body)  # a school meal stays on its day
+		if entity == 'userfields':
+			field_log.check_type(body, current)
 		ctx.db.update(entity, object_id, body)
 		_auto_add_missing(ctx, entity)
+		if entity == 'userfields' and body.get('log'):
+			field_log.seed(ctx.db, ctx.db.get('userfields', object_id))  # a number made a log keeps what it held
 	return Response(status_code=204)
 
 
@@ -258,6 +266,12 @@ def delete_object(entity: str, object_id: str, ctx: Ctx = Depends(get_ctx)):
 			ctx.require('ADMIN')
 		if entity == 'meal_plan':
 			school_menus.hide(ctx.db, row['id'])  # a deleted school meal is hidden for its day
+		if entity == 'userobjects':
+			e = ctx.db.get('userentities', row.get('userentity_id'))
+			if e:
+				field_log.forget_item(ctx.db, e['name'], row['id'])
+		if entity == 'userfields':
+			field_log.forget_field(ctx.db, row['id'])
 		ctx.db.execute(f'DELETE FROM {quote_ident(entity)} WHERE id = ?', [object_id])
 	return Response(status_code=204)
 

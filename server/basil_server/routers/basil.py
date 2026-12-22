@@ -65,6 +65,13 @@
 	PUT  /api/basil/school-meals/{entry_id}/kids                  {"kids": [<user id>]}: who's having a school meal, of
 	                                                              its school's users -> {"kids": [{"id", "name", "on"}]};
 	                                                              a meal_plan row lists them as "basil_school_kids"
+	GET  /api/basil/field-log/{entity_id}?object_id=&since=        a custom entity's log fields, its people, their
+	                                                              entries, newest first, and "me", the caller's user
+	                                                              id (feature "field_log")
+	POST /api/basil/field-log                                     {"field_id", "object_id", "user_id", "amount", "at",
+	                                                              "note"}: log an entry; amount defaults to the field's
+	                                                              step, user_id to the caller -> {"entry", "total"}
+	DELETE /api/basil/field-log/{entry_id}                        -> {"object_id", "total"} (see services/field_log.py)
 """
 
 from __future__ import annotations
@@ -76,14 +83,14 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 
-from ..apidoc import (BarcodeHit, ConfigVersion, DeviceConfig, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
+from ..apidoc import (BarcodeHit, ConfigVersion, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
 	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, SchoolMealKids,
 	SchoolMealKidsChange, SchoolMealShow, SchoolMealShown, Start, Views, doc, query)
 from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import (apikeys, catalogs, devices, field_lookup, gemini, item_codes, labels, module_access, preferences, school_menus,
+from ..services import (apikeys, catalogs, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, preferences, school_menus,
 	userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
@@ -393,3 +400,46 @@ def set_school_meal_kids(entry_id: int, body: dict = Depends(json_body), ctx: Ct
 		raise GrocyError('Give kids: a list of user ids')
 	with ctx.db.transaction():
 		return {'kids': school_menus.set_kids(ctx.db, ctx.config, entry_id, kids)}
+
+
+# ---------------------------------------------------------------- log fields
+
+def _log_entity(ctx: Ctx, entity_id, level: str) -> dict:
+	row = ctx.db.get('userentities', entity_id)
+	if row is None:
+		raise GrocyError('No such custom entity', 404)
+	ctx.require_module(module_access.entity_module(row['id']), level)
+	return row
+
+
+@router.get('/field-log/{entity_id}', **doc(FieldLog, tag='Log fields', summary="A custom entity's log fields and their entries",
+	errors=(401, 403, 404)))
+def get_field_log(entity_id: int, object_id: int | None = None, since: str | None = None, ctx: Ctx = Depends(get_ctx)):
+	"""Who logged how much, and when, on the entity's log fields: of one item, or of all for a report; since a
+	date if given. People are the server's users, to say who an entry was."""
+	return {**field_log.entries(ctx.db, _log_entity(ctx, entity_id, 'view'), object_id, since), 'me': ctx.user_id}
+
+
+@router.post('/field-log', **doc(FieldLogAdded, body=FieldLogAdd, tag='Log fields', summary='Log an entry on an item',
+	errors=(400, 401, 403, 404)))
+def add_field_log(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	"""The field's value becomes the total of its entries. Without amount, the field's step is logged; without
+	user_id, it's the caller's, and null logs it as no one's."""
+	f = field_log.field(ctx.db, body.get('field_id'))
+	_log_entity(ctx, field_log.entity_id(ctx.db, f), 'edit')
+	object_id = body.get('object_id')
+	if isinstance(object_id, bool) or not isinstance(object_id, int):
+		raise GrocyError('Give object_id: the item')
+	with ctx.db.transaction():
+		return field_log.add(ctx.db, f, object_id, body, ctx.user_id)
+
+
+@router.delete('/field-log/{entry_id}', **doc(FieldLogRemoved, tag='Log fields', summary='Delete an entry',
+	errors=(401, 403, 404)))
+def delete_field_log(entry_id: int, ctx: Ctx = Depends(get_ctx)):
+	r = ctx.db.get('basil_field_log', entry_id)
+	if r is None:
+		raise GrocyError('No such entry', 404)
+	_log_entity(ctx, field_log.entity_id(ctx.db, field_log.field(ctx.db, r['field_id'])), 'edit')
+	with ctx.db.transaction():
+		return field_log.remove(ctx.db, entry_id)[1]

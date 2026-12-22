@@ -499,6 +499,55 @@ class SchoolMealKidsChange(Model):
 	kids: list[int] = Field(description="Who's having it: user ids, of the school's users")
 
 
+class FieldLogField(Model):
+	id: int = Field(description='userfields.id')
+	name: str
+	caption: str
+	unit: str = Field(description='What an entry counts, e.g. minutes; may be empty')
+	step: float = Field(description='How much + logs')
+
+
+class FieldLogPerson(Model):
+	id: int = Field(description='users.id')
+	name: str = Field(description='Their first name, or username')
+
+
+class FieldLogEntry(Model):
+	id: int
+	field_id: int
+	object_id: str = Field(description='The item, userobjects.id')
+	user_id: int | None = Field(description='Who it was; null for the total a field held when it became a log')
+	amount: float
+	at: str = Field(description='When, YYYY-MM-DD HH:MM:SS, server time')
+	note: str | None = None
+
+
+class FieldLog(Model):
+	fields: list[FieldLogField] = Field(description="The entity's log fields")
+	people: list[FieldLogPerson]
+	entries: list[FieldLogEntry] = Field(description='Newest first')
+	me: int = Field(description="The caller's user id, who an app logs for unless another is picked")
+
+
+class FieldLogAdd(Model):
+	field_id: int
+	object_id: int
+	user_id: int | None = Field(None, description="Who it was; the caller's user when left out")
+	amount: float | None = Field(None, description="How much; the field's step when left out; below 0 takes some off")
+	at: str | None = Field(None, description='When; now when left out. A date alone is noon that day')
+	note: str | None = None
+
+
+class FieldLogAdded(Model):
+	entry: FieldLogEntry
+	total: float = Field(description="The item's new total, now the field's value")
+
+
+class FieldLogRemoved(Model):
+	object_id: str
+	total: float
+
+
 class SchoolMenuSynced(Model):
 	school: str = Field(description='The first school synced')
 	school_name: str
