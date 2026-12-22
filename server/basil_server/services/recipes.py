@@ -42,7 +42,7 @@ class RecipesService:
 					'SELECT * FROM cache__quantity_unit_conversions_resolved WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?',
 					[pos['product_id'], pos['qu_id'], product['qu_id_stock']])
 				if conversion is not None:
-					to_order = to_order * conversion['factor']
+					to_order = to_order * float(conversion['factor'])
 				else:
 					qu_id = pos['qu_id']
 					to_order = missing

@@ -238,7 +238,8 @@ def _new_product(ctx, name: str, unit: dict | None) -> int:
 def create_recipe(ctx, body: dict) -> dict:
 	"""A new recipe from a meal idea: its name, servings, steps and ingredients. Each ingredient goes in
 	as an ingredient row on the household's product of that name, in its unit where the product converts
-	to it; in another unit, the row only checks that some is in stock and shows the amount as written.
+	to it; in another unit, the row only checks that some is in stock (one of the product's own unit, should
+	it go on the shopping list) and shows the amount as written.
 	An ingredient no product matches becomes a new product (in the user's default location and unit),
 	so it shows as missing and can go on the shopping list; a pantry staple ("from": "staple") or water
 	that matches none is left out, as the household always has it. A user who may not add products gets
@@ -289,9 +290,10 @@ def create_recipe(ctx, body: dict) -> dict:
 		if factor:
 			row.update({'amount': amount / factor, 'qu_id': qu_id})
 		else:
-			# A unit this product doesn't convert to ("2 cloves", "a pinch"): only check some is in stock,
-			# and show the amount as the recipe gives it
-			row.update({'amount': amount or 1, 'qu_id': product['qu_id_stock'], 'only_check_single_unit_in_stock': 1,
+			# A unit this product doesn't convert to ("2 cloves", "a pinch"): only check some is in stock, one
+			# of its own unit (what goes on the shopping list when there's none), and show the amount as the
+			# recipe gives it
+			row.update({'amount': 1, 'qu_id': product['qu_id_stock'], 'only_check_single_unit_in_stock': 1,
 				'variable_amount': _amount_text(g['amount'], g['unit']) or None})
 		db.insert('recipes_pos', row)
 		out.append({'name': g['name'], 'product_id': product['id'], 'product_name': product['name'], 'created': created, 'skipped': False})

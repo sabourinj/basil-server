@@ -158,6 +158,7 @@ def test_recipe_from_an_idea(api, units, loc):
 	assert float(pos[spinach]['amount']) == 200 and pos[spinach]['qu_id'] == units['Gram']
 	# Cloves aren't a unit garlic converts to: shown as written, only checked to be in stock
 	assert pos[garlic]['only_check_single_unit_in_stock'] == 1 and pos[garlic]['variable_amount'] == '2 cloves' and pos[garlic]['note'] == 'minced'
+	assert float(pos[garlic]['amount']) == 1 and pos[garlic]['qu_id'] == units['Piece']
 	feta = api.get(f"/objects/products/{by_name['feta']['product_id']}")
 	assert feta['qu_id_stock'] == units['Cup'] and feta['location_id'] == loc
 	assert float(pos[feta['id']]['amount']) == 1 and pos[feta['id']]['qu_id'] == units['Cup']
@@ -165,6 +166,19 @@ def test_recipe_from_an_idea(api, units, loc):
 	# It shows as missing feta, so it can go on the shopping list
 	f = api.get(f'/recipes/{rid}/fulfillment')
 	assert f['need_fulfilled'] == 0 and int(f['missing_products_count']) >= 1
+
+
+def test_a_new_product_in_a_unit_it_lacks_goes_on_the_list_once(api, units, loc):
+	out = api.post('/basil/recipes', {'name': 'Salad', 'ingredients': [{'name': 'parsley', 'amount': 2, 'unit': 'bunches', 'from': 'buy'}]})
+	made = out['ingredients'][0]
+	assert made['created']
+	parsley = api.get(f"/objects/products/{made['product_id']}")
+	assert parsley['qu_id_stock'] == units['Piece']
+	pos = api.get(f"/objects/recipes_pos?query[]=recipe_id={out['created_object_id']}")[0]
+	assert pos['variable_amount'] == '2 bunches' and float(pos['amount']) == 1
+	api.post(f"/recipes/{out['created_object_id']}/add-not-fulfilled-products-to-shoppinglist", {}, expect=204)
+	listed = [i for i in api.get('/objects/shopping_list') if i['product_id'] == parsley['id']]
+	assert len(listed) == 1 and float(listed[0]['amount']) == 1
 
 
 def test_recipe_from_an_idea_uses_a_unit_conversion(api, units, loc):

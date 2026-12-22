@@ -3,8 +3,9 @@
 ## 0.8.10
 
 - **Recipes keep their instructions as steps** (migration 9023), for the apps' new cooking mode, which shows one step at a time. `GET /api/basil/recipes/{id}/steps` gives them as a list, and `PUT` with `{"steps": [...]}` saves them. They're written into the recipe's description too, as a numbered list, so grocy still shows the instructions. A recipe with no steps saved yet, or whose description was edited on grocy's own page since, has its steps read from the description, one per paragraph or line. Copying a recipe copies its steps.
-- **A meal idea becomes a real recipe.** `POST /api/basil/recipes` takes an idea's name, servings, steps and ingredients (with amounts and units) and makes the recipe, each ingredient on the household's product of that name, so Recipes shows what's in stock and what's missing. An ingredient in a unit its product doesn't convert to ("2 cloves") is shown as written and only checked to be in stock. One that matches no product becomes a new product, in your default location and unit, so it shows as missing and can go on the shopping list; pantry staples and water that match none are left out.
+- **A meal idea becomes a real recipe.** `POST /api/basil/recipes` takes an idea's name, servings, steps and ingredients (with amounts and units) and makes the recipe, each ingredient on the household's product of that name, so Recipes shows what's in stock and what's missing. An ingredient in a unit its product doesn't convert to ("2 cloves") is shown as written and only checked to be in stock; if it's missing, one of the product's own unit goes on the shopping list. One that matches no product becomes a new product, in your default location and unit, so it shows as missing and can go on the shopping list; pantry staples and water that match none are left out.
 - Servers that have this list `recipe_steps` in `/api/system/info`.
+- **Fixed:** adding a recipe's missing ingredients to the shopping list failed when one of them was set to only check that some is in stock.
 
 ## 0.8.9
 
