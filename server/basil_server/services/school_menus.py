@@ -1,0 +1,322 @@
+"""School menus from MealViewer, into the meal plan: each school day's lunch (or breakfast) as a note in the
+meal it's for, such as Kids Lunch.
+
+MealViewer (schools.mealviewer.com) publishes many US school districts' menus. Its site reads them from a
+JSON API that needs no key: api.mealviewer.com/api/v4/school/<school>/<from>/<to>/, dates as MM-DD-YYYY,
+where <school> is the name at the end of the school's page address
+(schools.mealviewer.com/school/ExampleElementary). It isn't documented, so this reads it defensively.
+
+The settings live in basil-settings.json under "school_menu": {"school": "ExampleElementary",
+"meals": {"Lunch": <meal_plan_sections.id>, "Breakfast": <id>}, "show_types": ["ENTREES", "COMMUNITY"]},
+set on the admin page; a MealViewer block (Lunch, Breakfast) with no meal isn't added. show_types are the
+item types whose items go in the note; without it, every type that isn't a side does. The last sync's
+outcome is kept under "school_menu_status".
+
+What a sync does, for today and the 13 days after:
+
+* A day's note is its main dishes only, not the sides schools list with them: "Chicken Fingers",
+  "Cheese Pizza / Pepperoni Pizza". MealViewer has no main-dish flag: each item has a type that the
+  district names itself (ENTREES, VEGETABLES, Community...). types() lists the ones a school uses, with
+  examples, and the admin picks which show; until then, a main is anything not typed as a side
+  (vegetables, fruit, milk and the like). A day with none of them gets its first item.
+* Days off aren't empty in MealViewer: they hold one item typed MISCELLANEOUS, such as "Winter Break",
+  "Martin Luther King Day" or "No Breakfast/Lunch". Those items are left out, so those days get nothing.
+* It adds a note only to a meal with nothing planned that day: a lunch packed from home stays as it is.
+* It remembers the entries it made (basil_school_menus, migration 9020). When the menu changes it
+  rewrites its own note; when a day becomes a day off it removes its note. An entry a person edited,
+  moved or deleted is theirs: it's left alone, and a deleted one isn't added back.
+
+The server syncs every 6 hours, and right after the settings change (start()).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import re
+import threading
+
+import httpx
+
+from ..config import VERSION
+from ..db import Database
+from ..errors import GrocyError
+from .common import now
+
+log = logging.getLogger('basil_server')
+
+API = 'https://api.mealviewer.com/api/v4/school/{school}/{start}/{end}/'
+DAYS = 14
+EVERY_SECONDS = 6 * 3600
+FIRST_AFTER_SECONDS = 30
+# Item types that are sides, not mains (MealViewer's, upper-cased, without a final S)
+SIDE_TYPES = {'VEGETABLE', 'FRUIT', 'MILK', 'BEVERAGE', 'DRINK', 'CONDIMENT', 'SIDE', 'SAUCE', 'DESSERT', 'SNACK'}
+SCHOOL_NAME = re.compile(r'^[A-Za-z0-9_-]{2,100}$')
+MAX_MAINS = 3
+
+_lock = threading.Lock()
+_wake = threading.Event()
+_thread: threading.Thread | None = None
+
+
+def _today() -> dt.date:
+	return dt.date.today()
+
+
+# ------------------------------------------------------------------ settings
+
+def settings(config) -> dict | None:
+	"""{"school", "meals": {block name: section id}}, or None when no school is set."""
+	raw = config.server_settings().get('school_menu')
+	if not isinstance(raw, dict) or not raw.get('school'):
+		return None
+	meals = raw.get('meals') if isinstance(raw.get('meals'), dict) else {}
+	show = raw.get('show_types')
+	return {'school': str(raw['school']), 'meals': {str(k): int(v) for k, v in meals.items() if v},
+		'show_types': [str(t).upper() for t in show] if isinstance(show, list) else None}
+
+
+def status(config) -> dict | None:
+	raw = config.server_settings().get('school_menu_status')
+	return raw if isinstance(raw, dict) else None
+
+
+def school_from(text: str) -> str:
+	"""The school's MealViewer name, from the name itself or its page's address."""
+	text = (text or '').strip().rstrip('/')
+	if '/' in text:
+		text = text.split('?', 1)[0].split('#', 1)[0].rstrip('/').rsplit('/', 1)[-1]
+	if not SCHOOL_NAME.match(text):
+		raise GrocyError('Give the school as MealViewer names it, e.g. ExampleElementary, or its page’s address, '
+			'e.g. https://schools.mealviewer.com/school/ExampleElementary')
+	return text
+
+
+def clean(db: Database, body: dict) -> dict | None:
+	"""New settings from the admin page, checked. An empty school clears them."""
+	if not str(body.get('school') or '').strip():
+		return None
+	school = school_from(str(body['school']))
+	meals = {}
+	for block, section in (body.get('meals') or {}).items():
+		if section in (None, '', 0):
+			continue
+		try:
+			section = int(section)
+		except (TypeError, ValueError):
+			raise GrocyError(f'{block}: not a meal')
+		if not db.scalar('SELECT 1 FROM meal_plan_sections WHERE id = ?', [section]):
+			raise GrocyError(f'{block}: that meal does not exist')
+		meals[str(block).strip().title()] = section
+	if not meals:
+		raise GrocyError('Choose the meal the school lunch goes in, e.g. Kids Lunch')
+	out = {'school': school, 'meals': meals}
+	show = body.get('show_types')
+	if show is not None:
+		if not isinstance(show, list) or len(show) > 100:
+			raise GrocyError('show_types: a list of item types')
+		out['show_types'] = sorted({str(t).strip().upper() for t in show if str(t).strip()})
+	return out
+
+
+# ------------------------------------------------------------------ MealViewer
+
+def fetch(school: str, start: dt.date, end: dt.date) -> dict:
+	"""MealViewer's answer for these days. Raises GrocyError saying what went wrong."""
+	url = API.format(school=school, start=start.strftime('%m-%d-%Y'), end=end.strftime('%m-%d-%Y'))
+	try:
+		res = httpx.get(url, timeout=20, headers={'User-Agent': f'basil-server/{VERSION}', 'Accept': 'application/json'})
+	except httpx.TimeoutException:
+		raise GrocyError('MealViewer took too long to answer', 502)
+	except httpx.HTTPError as ex:
+		raise GrocyError(f"Couldn't reach MealViewer: {ex}", 502)
+	if res.status_code == 404:
+		raise GrocyError(f'MealViewer has no school called {school}', 400)
+	if res.status_code >= 400:
+		raise GrocyError(f'MealViewer answered {res.status_code}', 502)
+	try:
+		data = res.json()
+	except ValueError:
+		raise GrocyError('MealViewer sent something that isn’t a menu', 502)
+	if not isinstance(data, dict) or not isinstance(data.get('physicalLocation'), dict):
+		raise GrocyError(f'MealViewer has no school called {school}', 400)
+	return data
+
+
+def parse(data: dict) -> tuple[str, dict]:
+	"""(the school's name, {"YYYY-MM-DD": {block name: [(item name, item type), ...]}})."""
+	name = str((data.get('physicalLocation') or {}).get('name') or '')
+	days: dict = {}
+	for day in data.get('menuSchedules') or []:
+		date = str(((day or {}).get('dateInformation') or {}).get('dateFull') or '')[:10]
+		if not re.match(r'^\d{4}-\d{2}-\d{2}$', date):
+			continue
+		blocks = days.setdefault(date, {})
+		for block in day.get('menuBlocks') or []:
+			items = blocks.setdefault(str(block.get('blockName') or '').strip().title(), [])
+			for line in ((block.get('cafeteriaLineList') or {}).get('data') or []):
+				for item in ((line or {}).get('foodItemList') or {}).get('data') or []:
+					item_name = str((item or {}).get('item_Name') or '').strip()
+					if item_name:
+						items.append((item_name, str(item.get('item_Type') or '').strip().upper()))
+	return name, days
+
+
+def _is_side(item_type: str) -> bool:
+	t = item_type.upper().strip()
+	return t in SIDE_TYPES or t.rstrip('S') in SIDE_TYPES
+
+
+def _shown(item_type: str, show: list[str] | None) -> bool:
+	return item_type in show if show is not None else not _is_side(item_type)
+
+
+def main_dishes(items: list[tuple[str, str]], show: list[str] | None = None) -> str | None:
+	"""A day's note: its items of the types shown (by default, the mains, without the sides). None for a
+	day off."""
+	real = [(n, t) for n, t in items if t != 'MISCELLANEOUS']
+	if not real:
+		return None
+	mains = [n for n, t in real if _shown(t, show)] or [real[0][0]]
+	seen, names = set(), []
+	for n in mains:
+		if n.lower() not in seen:
+			seen.add(n.lower())
+			names.append(n)
+	text = ' / '.join(names[:MAX_MAINS])
+	if len(names) > MAX_MAINS:
+		text += f' + {len(names) - MAX_MAINS} more'
+	return text
+
+
+def types(menu: dict, blocks: list[str] | None = None, show: list[str] | None = None) -> list[dict]:
+	"""The item types a menu uses ({day: {block: items}}, from parse()), in the blocks given (all of them
+	without), most used first: [{"type", "examples": [up to 3 item names], "items", "side", "shown"}].
+	Days off's MISCELLANEOUS isn't one: it's never shown."""
+	found: dict = {}
+	for day in menu.values():
+		for block, items in day.items():
+			if blocks is not None and block not in blocks:
+				continue
+			for name, t in items:
+				if t == 'MISCELLANEOUS':
+					continue
+				f = found.setdefault(t, {'type': t, 'examples': [], 'items': 0})
+				f['items'] += 1
+				if name not in f['examples'] and len(f['examples']) < 3:
+					f['examples'].append(name)
+	out = sorted(found.values(), key=lambda f: (-f['items'], f['type']))
+	for f in out:
+		f['side'] = _is_side(f['type'])
+		f['shown'] = _shown(f['type'], show)
+	return out
+
+
+def read_types(school: str, blocks: list[str] | None, show: list[str] | None, fetcher=None,
+		today: dt.date | None = None) -> dict:
+	"""What types() finds in a school's next four weeks, with the school's name."""
+	today = today or _today()
+	name, menu = parse((fetcher or fetch)(school, today, today + dt.timedelta(days=27)))
+	return {'school': school, 'school_name': name or school, 'types': types(menu, blocks, show)}
+
+
+# ------------------------------------------------------------------ the meal plan
+
+def apply(db: Database, menu: dict, meals: dict, today: dt.date, show: list[str] | None = None) -> dict:
+	"""Brings the meal plan in line with the menu ({day: {block: items}}, from parse()). Returns counts."""
+	out = {'added': 0, 'updated': 0, 'removed': 0, 'school_days': 0}
+	sections = {r['id'] for r in db.query('SELECT id FROM meal_plan_sections')}
+	school_days = set()
+	for day, blocks in sorted(menu.items()):
+		if day < today.isoformat():
+			continue
+		for block, section in meals.items():
+			if section not in sections or block not in blocks:
+				continue
+			note = main_dishes(blocks[block], show)
+			if note:
+				school_days.add(day)
+			mine = db.one('SELECT * FROM basil_school_menus WHERE day = ? AND section_id = ?', [day, section])
+			entry = db.get('meal_plan', mine['meal_plan_id']) if mine and mine['meal_plan_id'] else None
+			ours = entry is not None and str(entry['day'])[:10] == day and entry.get('section_id') == section \
+				and entry.get('type') == 'note' and (entry.get('note') or '') == mine['note']
+			if mine and mine['meal_plan_id'] and not ours:
+				# Edited, moved or deleted: theirs now, and not added back
+				db.execute('UPDATE basil_school_menus SET meal_plan_id = NULL WHERE day = ? AND section_id = ?', [day, section])
+				continue
+			if not note:
+				if ours:
+					db.delete('meal_plan', entry['id'])
+					db.execute('DELETE FROM basil_school_menus WHERE day = ? AND section_id = ?', [day, section])
+					out['removed'] += 1
+				continue
+			if ours:
+				if entry['note'] != note:
+					db.update('meal_plan', entry['id'], {'note': note})
+					db.execute('UPDATE basil_school_menus SET note = ? WHERE day = ? AND section_id = ?', [note, day, section])
+					out['updated'] += 1
+				continue
+			if mine:
+				continue  # a person took it over or deleted it
+			if db.scalar('SELECT 1 FROM meal_plan WHERE day = ? AND section_id = ?', [day, section]):
+				continue  # something's planned there already
+			entry_id = db.insert('meal_plan', {'day': day, 'type': 'note', 'note': note, 'section_id': section})
+			db.insert('basil_school_menus', {'day': day, 'section_id': section, 'meal_plan_id': entry_id, 'note': note})
+			out['added'] += 1
+	out['school_days'] = len(school_days)
+	return out
+
+
+def sync(config, fetcher=None, today: dt.date | None = None) -> dict:
+	"""One sync with the saved settings. Returns what changed, and keeps it as the status; raises
+	GrocyError (also kept) when MealViewer can't be read."""
+	s = settings(config)
+	if s is None:
+		raise GrocyError('No school is set')
+	today = today or _today()
+	with _lock:
+		try:
+			name, menu = parse((fetcher or fetch)(s['school'], today, today + dt.timedelta(days=DAYS - 1)))
+			db = Database(config.db_path)
+			try:
+				with db.transaction():
+					counts = apply(db, menu, s['meals'], today, s['show_types'])
+			finally:
+				db.close()
+		except GrocyError as ex:
+			config.save_server_settings({'school_menu_status': {'at': now(), 'ok': False, 'message': ex.message}})
+			raise
+		result = {'school': s['school'], 'school_name': name or s['school'], **counts}
+		config.save_server_settings({'school_menu_status': {'at': now(), 'ok': True, **result}})
+		return result
+
+
+# ------------------------------------------------------------------ in the background
+
+def _run(config):
+	if _wake.wait(FIRST_AFTER_SECONDS):
+		_wake.clear()
+	while True:
+		if settings(config):
+			try:
+				r = sync(config)
+				log.info('School menu: %d added, %d changed, %d removed', r['added'], r['updated'], r['removed'])
+			except GrocyError as ex:
+				log.warning('School menu: %s', ex.message)
+			except Exception:  # noqa: BLE001 - keep the thread going
+				log.exception('School menu sync failed')
+		_wake.wait(EVERY_SECONDS)
+		_wake.clear()
+
+
+def start(config):
+	"""Syncs every 6 hours, in a thread of its own. The server calls this once it's serving."""
+	global _thread
+	if _thread is None:
+		_thread = threading.Thread(target=_run, args=(config,), name='school-menu', daemon=True)
+		_thread.start()
+
+
+def wake():
+	"""Sync soon, e.g. after the settings change (only once start() has run)."""
+	_wake.set()

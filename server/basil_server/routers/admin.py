@@ -33,6 +33,14 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	PUT    /api/admin/mqtt                {"host", "port", "username", "password"?, "tls"}: set it; leave password
 	                                      out to keep it, an empty host clears everything (ADMIN)
 	POST   /api/admin/mqtt/test           connect to the broker with these settings (or the saved ones) (ADMIN)
+	GET    /api/admin/school-menu         the MealViewer school whose menu goes in the meal plan, the last sync,
+	                                      and the meals to choose from (ADMIN)
+	PUT    /api/admin/school-menu         {"school", "meals": {"Lunch": <section id>, "Breakfast": null}}: set it, and
+	                                      sync soon; an empty school clears it (ADMIN; services/school_menus.py)
+	GET    /api/admin/school-menu/types?school=...
+	                                      the item types the school's menu uses, with examples, and which show
+	                                      (ADMIN; without school, the saved one)
+	POST   /api/admin/school-menu/sync    sync the next 14 days now (ADMIN)
 	GET    /api/admin/devices             paired devices, with their status (ADMIN)
 	POST   /api/admin/devices/pairing-code  {"url": "http://192.168.1.10:9283"?} -> a code good for 10 minutes,
 	                                      and its QR code (`basilpair:<url>/<code>`) for a Capture to scan (ADMIN)
@@ -57,12 +65,13 @@ from fastapi import APIRouter, Depends, Request, Response
 from ..config import GROCY_API_VERSION, VERSION
 from ..apidoc import (AdminMe, Allowed, ApiKey, CreatedKey, DatabaseMetrics, Device, DeviceChange, GeminiStatus, GrocySource,
 	ImportCheck, ImportJob, KeyRename, KeySecret, LabelData, Login, MqttChange, MqttSettings, MqttTested, NewKey, PairingCode,
-	PairingCodeRequest, PasswordChange, Session, Settings, UserModules, UserModulesChange, doc)
+	PairingCodeRequest, PasswordChange, SchoolMenu, SchoolMenuChange, SchoolMenuSynced, SchoolMenuTypes, Session, Settings, UserModules,
+	UserModulesChange, doc, query)
 from ..context import Ctx
 from ..db import Database
 from ..deps import SESSION_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import apikeys, catalogs, devices, gemini, grocy_import, labels, module_access, mqtt, sessions
+from ..services import apikeys, catalogs, devices, gemini, grocy_import, labels, module_access, mqtt, school_menus, sessions
 from ..services.common import is_iso_datetime
 from ..services.users import find_by_username, verify_password
 
@@ -370,6 +379,49 @@ def revoke_key(key_id: int, ctx: Ctx = Depends(get_ctx)):
 	with ctx.db.transaction():
 		apikeys.revoke_key(ctx.db, key_id)
 	return Response(status_code=204)
+
+
+# ------------------------------------------------------------------ school menu
+
+def _school_menu(ctx: Ctx) -> dict:
+	meals = ctx.db.query("SELECT id, name FROM meal_plan_sections WHERE id > 0 AND TRIM(IFNULL(name, '')) != '' ORDER BY sort_number, id")
+	return {'settings': school_menus.settings(ctx.config), 'status': school_menus.status(ctx.config), 'meals': meals}
+
+
+@router.get('/school-menu', **doc(SchoolMenu, tag='School menu', summary='The MealViewer school whose menu goes in the meal plan (ADMIN)', errors=(401, 403)))
+def school_menu(ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	return _school_menu(ctx)
+
+
+@router.put('/school-menu', **doc(None, body=SchoolMenuChange, status=204, tag='School menu', summary='Set the school and which meals its menu goes in; an empty school clears it (ADMIN)'))
+def save_school_menu(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	s = school_menus.clean(ctx.db, body)
+	ctx.config.save_server_settings({'school_menu': s, **({} if s else {'school_menu_status': None})})
+	if s:
+		school_menus.wake()
+	return Response(status_code=204)
+
+
+@router.get('/school-menu/types', **doc(SchoolMenuTypes, tag='School menu', summary="The item types a school's menu uses, to choose which show (ADMIN)",
+	errors=(400, 401, 403, 502), params=[query('school', "A MealViewer name or page address; the saved school without")]))
+def school_menu_types(request: Request, ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	saved = school_menus.settings(ctx.config)
+	asked = request.query_params.get('school')
+	school = school_menus.school_from(asked) if asked else saved and saved['school']
+	if not school:
+		raise GrocyError('No school is set')
+	same = saved and saved['school'] == school
+	blocks = list(saved['meals']) if same else None
+	return school_menus.read_types(school, blocks, saved['show_types'] if same else None)
+
+
+@router.post('/school-menu/sync', **doc(SchoolMenuSynced, tag='School menu', summary='Put the next 14 days of the menu in the meal plan now (ADMIN)', errors=(400, 401, 403, 502)))
+def sync_school_menu(ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	return school_menus.sync(ctx.config)
 
 
 # ------------------------------------------------------------------ MQTT broker and devices

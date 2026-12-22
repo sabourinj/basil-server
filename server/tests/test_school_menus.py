@@ -1,0 +1,213 @@
+"""The school menu from MealViewer, into the meal plan (migration 9020, services/school_menus.py). MealViewer
+is faked with answers shaped like its real ones."""
+
+import datetime as dt
+
+import pytest
+
+from basil_server.errors import GrocyError
+from basil_server.services import school_menus
+from test_web import session_api
+
+TODAY = dt.date(2030, 3, 4)  # a Monday
+
+
+def item(name, kind):
+	return {'item_Name': name, 'item_Type': kind}
+
+
+def answer(days: dict, name='Example Elementary') -> dict:
+	"""MealViewer's answer: days are {"YYYY-MM-DD": {"Lunch": [items], "Breakfast": [items]}}."""
+	return {
+		'physicalLocation': {'name': name, 'physicalLocationLookup': 'ExampleElementary'},
+		'menuSchedules': [{
+			'dateInformation': {'dateFull': day + 'T00:00:00'},
+			'menuBlocks': [{'blockName': block, 'cafeteriaLineList': {'data': [{'name': '', 'foodItemList': {'data': items}}]}}
+				for block, items in blocks.items()],
+		} for day, blocks in days.items()],
+	}
+
+
+BREAKFAST = [item('Muffins', 'BREAKFAST'), item('Toast', 'BREAKFAST'), item('Yogurt Cup', 'Community'),
+	item('Banana', 'VEGETABLES')]
+WEEK = {
+	'2030-03-04': {'Breakfast': BREAKFAST, 'Lunch': [item('Grilled Cheese', 'ENTREES'), item('Tomato Soup', 'VEGETABLES')]},
+	'2030-03-05': {'Breakfast': BREAKFAST, 'Lunch': [item('Chicken Fingers', 'ENTREES'), item('Carrot Sticks', 'VEGETABLES')]},
+	'2030-03-06': {'Breakfast': BREAKFAST, 'Lunch': [item('Corn Dogs', 'Community'), item('Green Beans', 'VEGETABLES')]},
+	'2030-03-07': {'Breakfast': [item('Early Release', 'MISCELLANEOUS'), item('No Breakfast/Lunch', 'MISCELLANEOUS')],
+		'Lunch': [item('Early Release', 'MISCELLANEOUS'), item('No Breakfast/Lunch', 'MISCELLANEOUS')]},
+	'2030-03-08': {'Breakfast': BREAKFAST, 'Lunch': [item('Cheese Pizza', 'ENTREES'), item('Pepperoni Pizza', 'ENTREES'),
+		item('Side Salad', 'VEGETABLES'), item('Milk', 'MILK')]},
+	'2030-03-11': {'Breakfast': [item('Winter Break', 'MISCELLANEOUS')], 'Lunch': [item('Winter Break', 'MISCELLANEOUS')]},
+}
+
+
+class FakeMealViewer:
+	def __init__(self, days):
+		self.days = days
+		self.asked = []
+		self.error = None
+
+	def __call__(self, school, start, end):
+		self.asked.append((school, start, end))
+		if self.error:
+			raise self.error
+		return answer({d: b for d, b in self.days.items() if start.isoformat() <= d <= end.isoformat()})
+
+
+@pytest.fixture
+def mealviewer(monkeypatch):
+	fake = FakeMealViewer(dict(WEEK))
+	monkeypatch.setattr(school_menus, 'fetch', fake)
+	monkeypatch.setattr(school_menus, '_today', lambda: TODAY)
+	return fake
+
+
+@pytest.fixture
+def admin(client):
+	return session_api(client)
+
+
+@pytest.fixture
+def meals(api):
+	return {name: api.post('/objects/meal_plan_sections', {'name': name})['created_object_id']
+		for name in ('Breakfast', 'Lunch', 'Kids Lunch')}
+
+
+def plan(api, section):
+	return {m['day'][:10]: m['note'] for m in api.get('/objects/meal_plan') if m['section_id'] == section}
+
+
+def test_mains_only_and_no_days_off():
+	def note(items, show=None):
+		return school_menus.main_dishes([(i['item_Name'], i['item_Type'].upper()) for i in items], show)
+	assert note(WEEK['2030-03-05']['Lunch']) == 'Chicken Fingers'
+	# A main the district types "Community" still counts; two entrées are two choices
+	assert note(WEEK['2030-03-06']['Lunch']) == 'Corn Dogs'
+	assert note(WEEK['2030-03-08']['Lunch']) == 'Cheese Pizza / Pepperoni Pizza'
+	assert note(WEEK['2030-03-07']['Lunch']) is None
+	assert note(WEEK['2030-03-11']['Lunch']) is None
+	# Only sides: the first; more than three mains: the rest counted
+	assert note([item('Garden Salad', 'VEGETABLES'), item('Apple', 'FRUIT')]) == 'Garden Salad'
+	assert note([item(n, 'ENTREES') for n in 'ABCDE']) == 'A / B / C + 2 more'
+	# Chosen types instead of the guess
+	assert note(WEEK['2030-03-08']['Lunch'], ['VEGETABLES']) == 'Side Salad'
+
+
+def test_school_names_and_addresses():
+	assert school_menus.school_from('https://schools.mealviewer.com/school/ExampleElementary/') == 'ExampleElementary'
+	assert school_menus.school_from(' ExampleElementary ') == 'ExampleElementary'
+	with pytest.raises(GrocyError):
+		school_menus.school_from('Example Elementary School')
+
+
+def test_a_school_week_goes_in_kids_lunch(api, admin, meals, mealviewer):
+	assert admin.get('/admin/school-menu')['settings'] is None
+	admin.put('/admin/school-menu', {'school': 'https://schools.mealviewer.com/school/ExampleElementary',
+		'meals': {'Lunch': meals['Kids Lunch'], 'Breakfast': None}})
+	got = admin.get('/admin/school-menu')
+	assert got['settings'] == {'school': 'ExampleElementary', 'meals': {'Lunch': meals['Kids Lunch']}, 'show_types': None}
+	assert {m['name'] for m in got['meals']} >= {'Breakfast', 'Lunch', 'Kids Lunch'}
+
+	r = admin.post('/admin/school-menu/sync')
+	assert r == {'school': 'ExampleElementary', 'school_name': 'Example Elementary', 'added': 4, 'updated': 0,
+		'removed': 0, 'school_days': 4}
+	assert mealviewer.asked[-1] == ('ExampleElementary', TODAY, TODAY + dt.timedelta(days=13))
+	assert plan(api, meals['Kids Lunch']) == {
+		'2030-03-04': 'Grilled Cheese', '2030-03-05': 'Chicken Fingers', '2030-03-06': 'Corn Dogs',
+		'2030-03-08': 'Cheese Pizza / Pepperoni Pizza'}
+	assert plan(api, meals['Breakfast']) == {}
+	status = admin.get('/admin/school-menu')['status']
+	assert status['ok'] and status['added'] == 4
+
+	# Again: nothing changes
+	assert admin.post('/admin/school-menu/sync')['added'] == 0
+	assert len(plan(api, meals['Kids Lunch'])) == 4
+
+
+def test_menu_changes_and_peoples_changes(api, admin, meals, mealviewer):
+	admin.put('/admin/school-menu', {'school': 'ExampleElementary', 'meals': {'Lunch': meals['Kids Lunch']}})
+	# A lunch packed from home on Tuesday stays, and the school's isn't added beside it
+	api.post('/objects/meal_plan', {'day': '2030-03-05', 'type': 'note', 'note': 'Packed lunch', 'section_id': meals['Kids Lunch']})
+	admin.post('/admin/school-menu/sync')
+	lunches = plan(api, meals['Kids Lunch'])
+	assert lunches['2030-03-05'] == 'Packed lunch'
+
+	entries = {m['day'][:10]: m for m in api.get('/objects/meal_plan') if m['section_id'] == meals['Kids Lunch']}
+	# A person edits Monday's and deletes Wednesday's
+	api.put(f"/objects/meal_plan/{entries['2030-03-04']['id']}", {'note': 'Grilled cheese, no soup'})
+	api.delete(f"/objects/meal_plan/{entries['2030-03-06']['id']}")
+	# The school changes Friday's lunch, and makes Monday and Wednesday days off
+	mealviewer.days['2030-03-08'] = {'Lunch': [item('Pasta', 'ENTREES'), item('Breadstick', 'GRAINS')]}
+	mealviewer.days['2030-03-04'] = mealviewer.days['2030-03-06'] = {'Lunch': [item('Snow Day', 'MISCELLANEOUS')]}
+	r = admin.post('/admin/school-menu/sync')
+	assert (r['added'], r['updated'], r['removed']) == (0, 1, 0)
+	lunches = plan(api, meals['Kids Lunch'])
+	assert lunches['2030-03-04'] == 'Grilled cheese, no soup'  # theirs now
+	assert '2030-03-06' not in lunches  # deleted stays deleted
+	assert lunches['2030-03-08'] == 'Pasta / Breadstick'  # GRAINS isn't a side Basil knows
+
+	# Wednesday comes back as a school day: still not added back
+	mealviewer.days['2030-03-06'] = WEEK['2030-03-06']
+	admin.post('/admin/school-menu/sync')
+	assert '2030-03-06' not in plan(api, meals['Kids Lunch'])
+
+	# Friday becomes a day off: the school's own note goes
+	mealviewer.days['2030-03-08'] = {'Lunch': [item('Winter Break', 'MISCELLANEOUS')]}
+	assert admin.post('/admin/school-menu/sync')['removed'] == 1
+	assert '2030-03-08' not in plan(api, meals['Kids Lunch'])
+
+
+def test_choosing_the_types_to_show(api, admin, meals, mealviewer):
+	admin.put('/admin/school-menu', {'school': 'ExampleElementary', 'meals': {'Lunch': meals['Kids Lunch']}})
+	r = admin.get('/admin/school-menu/types')
+	kinds = {t['type']: t for t in r['types']}
+	# Only the lunches' types, as Breakfast isn't added; days off's MISCELLANEOUS isn't a type
+	assert set(kinds) == {'ENTREES', 'VEGETABLES', 'COMMUNITY', 'MILK'}
+	assert kinds['ENTREES']['examples'] == ['Grilled Cheese', 'Chicken Fingers', 'Cheese Pizza']
+	assert kinds['VEGETABLES']['side'] and not kinds['VEGETABLES']['shown']
+	assert kinds['COMMUNITY']['shown'] and not kinds['COMMUNITY']['side']
+	assert r['types'][0]['type'] == 'ENTREES'  # most used first
+
+	# Another school, before it's saved: all its blocks
+	other = admin.get('/admin/school-menu/types?school=OtherSchool')
+	assert other['school'] == 'OtherSchool' and 'BREAKFAST' in {t['type'] for t in other['types']}
+
+	admin.post('/admin/school-menu/sync')
+	# Entrées only: Wednesday's Community corn dogs give way to its first item
+	admin.put('/admin/school-menu', {'school': 'ExampleElementary', 'meals': {'Lunch': meals['Kids Lunch']}, 'show_types': ['entrees']})
+	assert admin.get('/admin/school-menu')['settings']['show_types'] == ['ENTREES']
+	assert {t['type']: t['shown'] for t in admin.get('/admin/school-menu/types')['types']}['COMMUNITY'] is False
+	assert admin.post('/admin/school-menu/sync')['updated'] == 0  # the corn dogs are its first item anyway
+	admin.put('/admin/school-menu', {'school': 'ExampleElementary', 'meals': {'Lunch': meals['Kids Lunch']},
+		'show_types': ['ENTREES', 'VEGETABLES']})
+	admin.post('/admin/school-menu/sync')
+	assert plan(api, meals['Kids Lunch'])['2030-03-05'] == 'Chicken Fingers / Carrot Sticks'
+
+
+def test_settings_are_checked_and_cleared(admin, meals, mealviewer):
+	admin.put('/admin/school-menu', {'school': 'Example Elementary School', 'meals': {'Lunch': meals['Kids Lunch']}}, expect=400)
+	admin.put('/admin/school-menu', {'school': 'ExampleElementary', 'meals': {'Lunch': 9999}}, expect=400)
+	admin.put('/admin/school-menu', {'school': 'ExampleElementary', 'meals': {}}, expect=400)
+	admin.post('/admin/school-menu/sync', expect=400)  # no school yet
+	admin.get('/admin/school-menu/types', expect=400)
+
+	admin.put('/admin/school-menu', {'school': 'ExampleElementary', 'meals': {'Lunch': meals['Kids Lunch']}})
+	mealviewer.error = GrocyError("Couldn't reach MealViewer: down", 502)
+	admin.post('/admin/school-menu/sync', expect=502)
+	status = admin.get('/admin/school-menu')['status']
+	assert status['ok'] is False and 'down' in status['message']
+
+	admin.put('/admin/school-menu', {'school': ''})
+	assert admin.get('/admin/school-menu') == {'settings': None, 'status': None, 'meals': admin.get('/admin/school-menu')['meals']}
+
+
+def test_only_an_admin_sets_the_school_menu(client, api):
+	api.post('/users', {'username': 'kid', 'password': 'kidkidkid'}, expect=204)
+	user_id = next(u['id'] for u in api.get('/users') if u['username'] == 'kid')
+	api.put(f'/users/{user_id}/permissions', {'permissions': []})
+	kid = session_api(client, 'kid', 'kidkidkid')
+	kid.get('/admin/school-menu', expect=403)
+	kid.put('/admin/school-menu', {'school': 'ExampleElementary', 'meals': {'Lunch': 1}}, expect=403)
+	kid.post('/admin/school-menu/sync', expect=403)
+	kid.get('/admin/school-menu/types', expect=403)

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.5
+
+- **School menu**: a new admin card puts each school day's lunch in the meal plan, from the school's menu on MealViewer (schools.mealviewer.com). Give the school's MealViewer page, e.g. `https://schools.mealviewer.com/school/ExampleElementary`, and choose the meal it goes in, such as Kids Lunch; breakfast can go in a meal too.
+- A day's note is just the meal itself, such as "Chicken Fingers" or "Cheese Pizza / Pepperoni Pizza", not every side. MealViewer has no main-dish flag and each district names its own kinds of item, so the card lists the kinds the school's next four weeks use, each with a few of its dishes, to tick the ones to show. Until you choose, everything that isn't a side (vegetables, fruit, milk and the like) shows.
+- Days off are skipped: MealViewer lists them as a placeholder such as "Winter Break" or "No Breakfast/Lunch".
+- The server looks two weeks ahead every 6 hours, and when you save; **Sync now** does it at once, and the card says how the last one went. A lunch goes only in a meal with nothing else planned that day, so a lunch packed from home stays. When the menu changes, the server's own notes change with it, and a day that becomes a day off loses its note. A lunch you edit, move or delete is yours: it's left alone, and a deleted one isn't added back (migration 9020 remembers which are the server's).
+- New admin routes: `GET`/`PUT /api/admin/school-menu`, `GET /api/admin/school-menu/types` and `POST /api/admin/school-menu/sync`.
+
 ## 0.8.4
 
 - The admin page's Unknown barcodes card is now called **Product lookup**. The message an app shows when lookup is off, and a custom field's Products lookup, point to it by its new name.

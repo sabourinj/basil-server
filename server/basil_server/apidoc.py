@@ -390,6 +390,66 @@ class KeyRename(Model):
 	description: str | None
 
 
+# ---------------------------------------------------------------- /api/admin: school menu
+
+class SchoolMenuSettings(Model):
+	school: str = Field(description="The school's MealViewer name, e.g. ExampleElementary")
+	meals: dict[str, int] = Field(description='MealViewer block (Lunch, Breakfast) -> the meal it goes in (meal_plan_sections.id)')
+	show_types: list[str] | None = Field(description="The item types that go in the note; null: every type that isn't a side")
+
+
+class SchoolMenuStatus(Model):
+	at: str
+	ok: bool
+	message: str | None = None
+	school: str | None = None
+	school_name: str | None = None
+	added: int | None = None
+	updated: int | None = None
+	removed: int | None = None
+	school_days: int | None = None
+
+
+class SchoolMenuMeal(Model):
+	id: int
+	name: str
+
+
+class SchoolMenu(Model):
+	settings: SchoolMenuSettings | None
+	status: SchoolMenuStatus | None
+	meals: list[SchoolMenuMeal] = Field(description="The meal plan's meals, to choose from")
+
+
+class SchoolMenuChange(Model):
+	school: str | None = Field(None, description="MealViewer name or page address; empty clears everything")
+	meals: dict[str, int | None] | None = Field(None, description='{"Lunch": 5, "Breakfast": null}')
+	show_types: list[str] | None = Field(None, description='The item types that go in the note, e.g. ["ENTREES"]; left out: the mains')
+
+
+class SchoolMenuType(Model):
+	type: str = Field(description='As the district names it, upper-cased: ENTREES, VEGETABLES, COMMUNITY...')
+	examples: list[str]
+	items: int = Field(description='How many items of this type the next four weeks have')
+	side: bool = Field(description='Whether Basil takes it for a side')
+	shown: bool = Field(description='Whether its items go in the note, as saved (or by default)')
+
+
+class SchoolMenuTypes(Model):
+	school: str
+	school_name: str
+	types: list[SchoolMenuType]
+
+
+class SchoolMenuSynced(Model):
+	school: str
+	school_name: str
+	added: int
+	updated: int
+	removed: int
+	school_days: int = Field(description='School days found in the next 14')
+
+
 # ---------------------------------------------------------------- /api/admin: MQTT and devices
 
 class MqttBroker(Model):

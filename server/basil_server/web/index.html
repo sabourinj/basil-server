@@ -48,6 +48,11 @@ button:disabled { opacity:.6; cursor:default; }
 select { flex:1 1 10rem; min-width:0; background:#5D3A50; color:#fff; }
 input { padding:.6rem; border-radius:8px; border:0; flex:1 1 10rem; min-width:0; }
 .check { display:flex; align-items:center; gap:.5rem; cursor:pointer; }
+.types { flex-basis:100%; margin:.25rem 0 0; padding:.5rem .75rem .75rem; border:1px solid var(--line, #ddd); border-radius:.6rem; }
+.types legend { padding:0 .3rem; font-weight:600; }
+.types .hint { margin:.1rem 0 .5rem; }
+.types .check { align-items:baseline; padding:.15rem 0; }
+.types .check small { opacity:.7; }
 .check input { flex:none; width:1.1rem; height:1.1rem; margin:0; padding:0; accent-color:#A5D6A7; }
 .item .check { margin-top:.4rem; }
 form, .row { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
@@ -417,6 +422,28 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     <p class="hint" id="printer-status"></p>
   </details>
 
+  <details class="card fold" id="school-card" data-fold="school" hidden>
+    <summary><h2>School menu</h2><span class="sum" id="school-sum"></span></summary>
+    <p class="hint" style="margin-top:0">Each school day's lunch goes in the meal plan, from the school's menu on
+      <a href="https://schools.mealviewer.com" target="_blank" rel="noopener">MealViewer</a>: just the main dish, such as
+      “Chicken Fingers”, in a meal with nothing else planned. Days off are skipped. Give the school's MealViewer page,
+      e.g. <code>https://schools.mealviewer.com/school/ExampleElementary</code>. The server looks two weeks ahead
+      every 6 hours, and leaves alone a lunch you change or delete.</p>
+    <form id="school-form" autocomplete="off">
+      <input id="school-name" placeholder="School's MealViewer page or name" spellcheck="false" aria-label="School">
+      <label class="check" style="white-space:nowrap">Lunch goes in <select id="school-lunch" aria-label="Meal for lunch"></select></label>
+      <label class="check" style="white-space:nowrap">Breakfast goes in <select id="school-breakfast" aria-label="Meal for breakfast"></select></label>
+      <fieldset id="school-types" class="types" hidden><legend>Show in the plan</legend>
+        <p class="hint">MealViewer lists everything served, sides and all, and each district names its own kinds of
+          item. Tick the kinds that are the meal itself; the rest stay out of the plan.</p>
+        <div id="school-type-list"></div></fieldset>
+      <div class="form-actions"><button class="secondary">Save</button>
+        <button type="button" class="secondary" id="school-sync" hidden>Sync now</button>
+        <button type="button" class="secondary" id="school-clear" hidden>Remove</button></div>
+    </form>
+    <p class="hint" id="school-status"></p>
+  </details>
+
   <details class="card fold" id="mqtt-card" data-fold="mqtt" hidden>
     <summary><h2>MQTT broker</h2><span class="sum" id="mqtt-sum"></span></summary>
     <p class="hint" style="margin-top:0">Basil Capture's scanners and their screens talk over MQTT, through a broker you
@@ -737,10 +764,12 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     $('printer-card').hidden = !me.is_admin;
     showPrinter(me.label_printer);
     $('mqtt-card').hidden = !me.is_admin;
+    $('school-card').hidden = !me.is_admin;
     $('devices-card').hidden = !me.is_admin;
     if (me.is_admin) await loadGemini();
     await Promise.all([me.is_admin ? loadUsers() : null, me.is_admin ? loadGrocyImport() : null,
-      me.is_admin ? loadDatabase() : null, me.is_admin ? loadMqtt() : null, me.is_admin ? loadDevices() : null]);
+      me.is_admin ? loadDatabase() : null, me.is_admin ? loadMqtt() : null, me.is_admin ? loadDevices() : null,
+      me.is_admin ? loadSchool() : null]);
   }
 
   // Where a phone reaches this server. The page's own address is wrong for that when it was opened
@@ -1063,6 +1092,112 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   $('printer-test').addEventListener('click', action(async function () {
     await api('POST', 'admin/label-printer/test', {});
     flash('Test label sent to the printer.');
+  }));
+
+  // ------------------------------------------------------------ School menu
+
+  var school = null;
+  var schoolTypesFor = null; // the school the ticks are for
+
+  function schoolStatus(st) {
+    if (!st) return '';
+    var when = new Date(st.at.replace(' ', 'T')).toLocaleString();
+    if (!st.ok) return 'Last sync, ' + when + ': ' + st.message;
+    var changes = [st.added && st.added + ' added', st.updated && st.updated + ' changed', st.removed && st.removed + ' removed'].filter(Boolean);
+    return 'Last sync, ' + when + ': ' + (st.school_name || st.school) + ', ' + plural(st.school_days || 0, 'school day') +
+      ' in the next two weeks' + (changes.length ? ' (' + changes.join(', ') + ')' : '') + '.';
+  }
+
+  function mealOptions(sel, meals, chosen, none) {
+    sel.innerHTML = '';
+    sel.append(new Option(none, ''));
+    meals.forEach(function (m) { sel.append(new Option(m.name, m.id, false, m.id === chosen)); });
+  }
+
+  async function loadSchool() {
+    var r = await api('GET', 'admin/school-menu');
+    school = r.settings;
+    var meals = school ? school.meals : {};
+    summarize('school', school ? (r.status && r.status.school_name || school.school) : 'None');
+    $('school-name').value = school ? school.school : '';
+    // A new school's lunch goes in Kids Lunch, if there is one
+    var kids = r.meals.find(function (m) { return /kid/i.test(m.name) && /lunch/i.test(m.name); });
+    mealOptions($('school-lunch'), r.meals, school ? meals.Lunch : kids && kids.id, 'Don’t add');
+    mealOptions($('school-breakfast'), r.meals, meals.Breakfast, 'Don’t add');
+    $('school-sync').hidden = $('school-clear').hidden = !school;
+    $('school-status').textContent = school ? schoolStatus(r.status) : '';
+    if (school) await loadSchoolTypes(); else { schoolTypesFor = null; $('school-types').hidden = true; }
+  }
+
+  // The kinds of item the school's menu has, each a tick box with a few of its dishes
+  async function loadSchoolTypes(name) {
+    var list = $('school-type-list');
+    $('school-types').hidden = false;
+    list.textContent = 'Reading the menu…';
+    try {
+      var r = await api('GET', 'admin/school-menu/types' + (name ? '?school=' + encodeURIComponent(name) : ''));
+    } catch (e) {
+      schoolTypesFor = null;
+      list.textContent = e.message;
+      return;
+    }
+    schoolTypesFor = r.school;
+    list.innerHTML = '';
+    if (!r.types.length) list.textContent = 'Nothing on ' + r.school_name + '’s menu in the next four weeks yet.';
+    r.types.forEach(function (t) {
+      var label = document.createElement('label');
+      label.className = 'check';
+      var box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = t.type;
+      box.checked = t.shown;
+      var name = document.createElement('span');
+      name.textContent = t.type.charAt(0) + t.type.slice(1).toLowerCase();
+      var eg = document.createElement('small');
+      eg.textContent = 'e.g. ' + t.examples.join(', ');
+      label.append(box, name, eg);
+      list.append(label);
+    });
+  }
+
+  function schoolForm() {
+    var id = function (sel) { return $(sel).value ? parseInt($(sel).value, 10) : null; };
+    var body = { school: $('school-name').value.trim(), meals: { Lunch: id('school-lunch'), Breakfast: id('school-breakfast') } };
+    // The ticks, when they're for this school
+    var boxes = $('school-type-list').querySelectorAll('input[type=checkbox]');
+    var typed = body.school.replace(/[?#].*$/, '').replace(/\/+$/, '').split('/').pop();
+    if (boxes.length && schoolTypesFor && typed.toLowerCase() === schoolTypesFor.toLowerCase())
+      body.show_types = Array.prototype.filter.call(boxes, function (b) { return b.checked; }).map(function (b) { return b.value; });
+    return body;
+  }
+
+  async function syncSchool() {
+    $('school-status').textContent = 'Reading the menu…';
+    try { await api('POST', 'admin/school-menu/sync'); } catch (e) { /* the status says why */ }
+    await loadSchool();
+  }
+
+  $('school-form').addEventListener('submit', action(async function () {
+    var body = schoolForm();
+    if (!body.school) throw new Error('Give the school’s MealViewer page, or Remove to stop.');
+    await api('PUT', 'admin/school-menu', body);
+    await syncSchool();
+    flash('School menu saved.');
+  }));
+
+  $('school-sync').addEventListener('click', action(syncSchool));
+
+  // A new school: read its kinds of item to tick
+  $('school-name').addEventListener('change', function () {
+    var v = $('school-name').value.trim();
+    if (v) loadSchoolTypes(v);
+  });
+
+  $('school-clear').addEventListener('click', action(async function () {
+    if (!confirm('Stop adding the school menu? Lunches already in the meal plan stay.')) return;
+    await api('PUT', 'admin/school-menu', { school: '' });
+    await loadSchool();
+    flash('School menu removed.');
   }));
 
   // ------------------------------------------------------------ MQTT broker
