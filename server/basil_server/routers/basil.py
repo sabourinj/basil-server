@@ -72,6 +72,14 @@
 	                                                              "note"}: log an entry; amount defaults to the field's
 	                                                              step, user_id to the caller -> {"entry", "total"}
 	DELETE /api/basil/field-log/{entry_id}                        -> {"object_id", "total"} (see services/field_log.py)
+	GET  /api/basil/recipes/{id}/steps                            {"steps": ["..."], "saved"}: a recipe's instructions as
+	                                                              steps, for cooking mode (feature "recipe_steps")
+	PUT  /api/basil/recipes/{id}/steps                            {"steps": ["..."]}: saves them, and the recipe's
+	                                                              description as a numbered list (see services/recipe_steps.py)
+	POST /api/basil/recipes                                       {"name", "servings", "steps", "ingredients": [{"name",
+	                                                              "amount", "unit", "stock_item", "from", "note"}]}: a new
+	                                                              recipe from a meal idea, its ingredients matched to
+	                                                              products -> {"created_object_id", "ingredients"}
 """
 
 from __future__ import annotations
@@ -84,14 +92,15 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 
 from ..apidoc import (BarcodeHit, ConfigVersion, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
-	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, SchoolMealKids,
+	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, RecipeFromIdea,
+	RecipeMade, RecipeSteps, RecipeStepsChange, SchoolMealKids,
 	SchoolMealKidsChange, SchoolMealShow, SchoolMealShown, Start, Views, doc, query)
 from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import (apikeys, catalogs, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, preferences, school_menus,
-	userfields, variable_measure)
+from ..services import (apikeys, catalogs, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, preferences, recipe_steps,
+	school_menus, userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
 
@@ -443,3 +452,39 @@ def delete_field_log(entry_id: int, ctx: Ctx = Depends(get_ctx)):
 	_log_entity(ctx, field_log.entity_id(ctx.db, field_log.field(ctx.db, r['field_id'])), 'edit')
 	with ctx.db.transaction():
 		return field_log.remove(ctx.db, entry_id)[1]
+
+
+# ------------------------------------------------------------------ recipe steps
+
+@router.get('/recipes/{recipe_id}/steps', **doc(RecipeSteps, tag='Recipes', summary="A recipe's instructions as steps", errors=(401, 403, 404)))
+def recipe_steps_get(recipe_id: int, ctx: Ctx = Depends(get_ctx)):
+	"""The steps saved for cooking mode, or, for a recipe without them or whose description was edited
+	elsewhere since (grocy's own page), the description's paragraphs, lines or list items."""
+	if not module_access.at_least(ctx.users.module_level('recipes'), 'view'):
+		ctx.require_module('meal_plan', 'view')  # the meal plan can open its recipes
+	return recipe_steps.read(ctx.db, recipe_id)
+
+
+@router.put('/recipes/{recipe_id}/steps', **doc(RecipeSteps, body=RecipeStepsChange, tag='Recipes', summary='Save them, and the description to match',
+	errors=(400, 401, 403, 404)))
+def recipe_steps_put(recipe_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	"""Saves the steps in order, blank ones dropped, and writes them into the recipe's description as a
+	numbered list, so grocy still shows them. [] clears both."""
+	ctx.require_module('recipes', 'edit')
+	steps = recipe_steps.clean(body.get('steps'))
+	with ctx.db.transaction():
+		return recipe_steps.write(ctx.db, recipe_id, steps)
+
+
+@router.post('/recipes', **doc(RecipeMade, body=RecipeFromIdea, tag='Recipes', summary='A new recipe from a meal idea, its ingredients matched to products',
+	errors=(400, 401, 403)))
+def recipe_from_idea(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	"""For a meal idea a person picks (Gemini's, in the apps): the recipe, its steps, and an ingredient row
+	for each ingredient, on the product of that name or the stock item the idea named. One no product
+	matches becomes a new product, so it shows as missing and can go on the shopping list; a pantry staple
+	or water that matches none is left out ("skipped"), and so is any new one for a user who can't add
+	products. Amounts are in the ingredient's unit where the product converts to it; otherwise the row
+	shows the amount as written and only checks that some is in stock."""
+	ctx.require_module('recipes', 'edit')
+	with ctx.db.transaction():
+		return recipe_steps.create_recipe(ctx, body)

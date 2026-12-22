@@ -1,0 +1,298 @@
+"""A recipe's instructions as ordered steps (migration 9023), for the apps' cooking mode, and a recipe made
+from a meal idea (Gemini's, in the apps) with its ingredients matched to the household's products.
+
+grocy keeps a recipe's instructions in recipes.description, as HTML. The steps are kept in basil_recipe_steps
+and written into the description too, as a numbered list, so grocy and its other clients still show them.
+A description that no longer matches the saved steps was edited elsewhere (grocy's own page, an older Basil):
+then it wins, and the steps are read from it, one per paragraph, line or list item. A recipe with no saved
+steps yet is read the same way.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+
+from ..errors import GrocyError
+
+MAX_STEPS = 100
+MAX_STEP = 4000
+
+# ------------------------------------------------------------------ description <-> steps
+
+
+def render(steps: list[str]) -> str:
+	"""The description for these steps: grocy's HTML, a numbered list; '' for none."""
+	if not steps:
+		return ''
+	items = ''.join('<li>' + html.escape(s, quote=False).replace('\n', '<br>') + '</li>' for s in steps)
+	return f'<ol>{items}</ol>'
+
+
+# A step's own number or bullet, which the list numbers anyway: "1.", "2)", "Step 3:", "•", "-"
+LEAD = re.compile(r'^\s*(?:(?:step\s*)?\d{1,3}\s*[.):\-]\s+|step\s*\d{1,3}\s*$|[•\-*–]\s+)', re.IGNORECASE)
+
+
+def split(description: str | None) -> list[str]:
+	"""The steps in a description, HTML or plain text: one per list item, paragraph or line."""
+	text = str(description or '')
+	if '<' in text:
+		text = re.sub(r'<br\s*/?>\s*</(p|li|div)>', r'</\1>', text, flags=re.IGNORECASE)
+		text = re.sub(r'<br\s*/?>', '\n', text, flags=re.IGNORECASE)
+		text = re.sub(r'</(p|div|li|h[1-6]|tr)\s*>', '\n', text, flags=re.IGNORECASE)
+		text = re.sub(r'<[^>]*>', '', text)
+		text = html.unescape(text).replace('\xa0', ' ')
+	steps = []
+	for line in text.replace('\r', '').split('\n'):
+		line = LEAD.sub('', line.strip()).strip()
+		if line:
+			steps.append(line)
+	return steps
+
+
+def clean(steps) -> list[str]:
+	"""Steps as a client sent them: a list of strings, blank ones dropped."""
+	if not isinstance(steps, list) or any(not isinstance(s, str) for s in steps):
+		raise GrocyError('Give steps: a list of strings')
+	out = [s.replace('\r', '').strip() for s in steps]
+	out = [s for s in out if s]
+	if len(out) > MAX_STEPS:
+		raise GrocyError(f'A recipe can have at most {MAX_STEPS} steps')
+	if any(len(s) > MAX_STEP for s in out):
+		raise GrocyError(f'A step can be at most {MAX_STEP} characters')
+	return out
+
+
+def _recipe(db, recipe_id) -> dict:
+	recipe = db.get('recipes', recipe_id)
+	if recipe is None:
+		raise GrocyError('Recipe does not exist', 404)
+	return recipe
+
+
+def read(db, recipe_id) -> dict:
+	"""{"steps": [...], "saved": whether they're Basil's saved steps rather than read from the description}."""
+	recipe = _recipe(db, recipe_id)
+	saved = [r['text'] for r in db.query('SELECT text FROM basil_recipe_steps WHERE recipe_id = ? ORDER BY position, id', [recipe_id])]
+	description = recipe.get('description') or ''
+	if saved and render(saved) == description:
+		return {'steps': saved, 'saved': True}
+	return {'steps': split(description), 'saved': False}
+
+
+def write(db, recipe_id, steps: list[str]) -> dict:
+	"""Saves the steps, and the description to match."""
+	_recipe(db, recipe_id)
+	db.execute('DELETE FROM basil_recipe_steps WHERE recipe_id = ?', [recipe_id])
+	for n, text in enumerate(steps, 1):
+		db.insert('basil_recipe_steps', {'recipe_id': recipe_id, 'position': n, 'text': text})
+	db.update('recipes', recipe_id, {'description': render(steps)})
+	return {'steps': steps, 'saved': bool(steps)}
+
+
+def copy(db, from_id, to_id):
+	db.execute('''INSERT INTO basil_recipe_steps (recipe_id, position, text)
+		SELECT ?, position, text FROM basil_recipe_steps WHERE recipe_id = ? ORDER BY position, id''', [to_id, from_id])
+
+
+# ------------------------------------------------------------------ a recipe from a meal idea
+
+# Everyday ways of writing a unit, for finding it among the household's quantity units
+UNIT_WORDS = {
+	'g': ('g', 'gram', 'grams', 'gramme', 'grammes', 'gr'),
+	'kg': ('kg', 'kilogram', 'kilograms', 'kilo', 'kilos'),
+	'mg': ('mg', 'milligram', 'milligrams'),
+	'ml': ('ml', 'millilitre', 'millilitres', 'milliliter', 'milliliters'),
+	'l': ('l', 'litre', 'litres', 'liter', 'liters'),
+	'tbsp': ('tbsp', 'tbs', 'tablespoon', 'tablespoons', 'tbl'),
+	'tsp': ('tsp', 'teaspoon', 'teaspoons'),
+	'cup': ('cup', 'cups', 'c'),
+	'oz': ('oz', 'ounce', 'ounces'),
+	'lb': ('lb', 'lbs', 'pound', 'pounds'),
+	'piece': ('piece', 'pieces', 'pc', 'pcs', 'whole', 'item', 'items', 'each'),
+}
+ALIAS = {w: key for key, words in UNIT_WORDS.items() for w in words}
+# Never an ingredient to stock or buy
+NEVER = {'water', 'tap water', 'cold water', 'hot water', 'warm water', 'boiling water', 'ice', 'ice cubes'}
+
+
+def _norm(s) -> str:
+	return re.sub(r'\s+', ' ', str(s or '').strip().lower())
+
+
+def _unit_key(s) -> str:
+	s = _norm(s).rstrip('.')
+	return ALIAS.get(s, s)
+
+
+def _forms(name: str) -> set[str]:
+	"""A name and its plain singular and plural: tomatoes, tomato; berries, berry."""
+	n = _norm(name)
+	out = {n}
+	if n.endswith('ies') and len(n) > 4:
+		out.add(n[:-3] + 'y')
+	elif n.endswith('es') and len(n) > 3:
+		out |= {n[:-2], n[:-1]}
+	elif n.endswith('s') and len(n) > 2:
+		out.add(n[:-1])
+	if n.endswith('y') and len(n) > 2:
+		out.add(n[:-1] + 'ies')
+	out |= {n + 's', n + 'es'}
+	return out
+
+
+def find_product(products: list[dict], name: str, stock_item: str = '') -> dict | None:
+	"""The household's product for an ingredient: the stock item the model named, else one with the
+	ingredient's name (singular or plural), else the one product whose name ends with it ("spinach" in
+	"Baby spinach"), an active one first."""
+	def pick(hits):
+		hits = sorted(hits, key=lambda p: (p.get('active') == 0, p['id']))
+		return hits[0] if hits else None
+
+	by_name: dict[str, list[dict]] = {}
+	for p in products:
+		by_name.setdefault(_norm(p['name']), []).append(p)
+	for want in (stock_item, name):
+		if want and _norm(want) in by_name:
+			return pick(by_name[_norm(want)])
+	for want in (stock_item, name):
+		if not want:
+			continue
+		for form in _forms(want):
+			if form in by_name:
+				return pick(by_name[form])
+	forms = _forms(name) if name else set()
+	ends = [p for p in products if p.get('active') != 0 and any(_norm(p['name']).endswith(' ' + f) for f in forms)]
+	return ends[0] if len(ends) == 1 else None
+
+
+def find_unit(units: list[dict], unit: str) -> dict | None:
+	key = _unit_key(unit)
+	if not key:
+		return None
+	for u in units:
+		if _unit_key(u['name']) == key or (u.get('name_plural') and _unit_key(u['name_plural']) == key):
+			return u
+	return None
+
+
+def _number(value) -> float | None:
+	"""6, "6", "1.5", "1/2", "1 1/2", "½"; None for "a pinch"."""
+	if isinstance(value, bool):
+		return None
+	if isinstance(value, (int, float)):
+		return float(value) if value > 0 else None
+	s = _norm(value).replace(',', '.')
+	s = s.replace('½', ' 1/2').replace('¼', ' 1/4').replace('¾', ' 3/4').replace('⅓', ' 1/3').replace('⅔', ' 2/3').strip()
+	m = re.fullmatch(r'(\d+(?:\.\d+)?)?\s*(?:(\d+)\s*/\s*(\d+))?', s)
+	if not s or not m or not (m[1] or m[2]):
+		return None
+	n = float(m[1] or 0)
+	if m[2] and int(m[3]):
+		n += int(m[2]) / int(m[3])
+	return n if n > 0 else None
+
+
+def _amount_text(amount, unit) -> str:
+	a = amount if isinstance(amount, str) else ('' if amount is None else ('%g' % amount))
+	return ' '.join(x for x in (str(a).strip(), str(unit or '').strip()) if x)
+
+
+def _ingredients(body) -> list[dict]:
+	items = body.get('ingredients', [])
+	if not isinstance(items, list) or any(not isinstance(g, dict) for g in items):
+		raise GrocyError('Give ingredients: a list of {"name", "amount", "unit", "stock_item", "from", "note"}')
+	out = []
+	for g in items:
+		name = str(g.get('name') or '').strip()
+		if not name:
+			continue
+		out.append({'name': name[:120], 'amount': g.get('amount'), 'unit': str(g.get('unit') or '').strip()[:40],
+			'stock_item': str(g.get('stock_item') or '').strip(), 'from': g.get('from') if g.get('from') in ('stock', 'staple', 'buy') else 'stock',
+			'note': str(g.get('note') or '').strip()[:200]})
+	return out
+
+
+def _new_product(ctx, name: str, unit: dict | None) -> int:
+	db = ctx.db
+	settings = ctx.users.get_settings()
+
+	def preset(key, table):
+		v = settings.get(key)
+		if v not in (None, '', '-1', -1) and db.get(table, v):
+			return int(v)
+		return None
+
+	location = preset('product_presets_location_id', 'locations') or db.scalar('SELECT id FROM locations WHERE active = 1 ORDER BY id LIMIT 1')
+	if location is None:
+		raise GrocyError('Add a location first')
+	qu = (unit or {}).get('id') or preset('product_presets_qu_id', 'quantity_units') \
+		or db.scalar("SELECT id FROM quantity_units WHERE active = 1 AND lower(name) IN ('piece', 'item') ORDER BY id LIMIT 1") \
+		or db.scalar('SELECT id FROM quantity_units WHERE active = 1 ORDER BY id LIMIT 1')
+	if qu is None:
+		raise GrocyError('Add a quantity unit first')
+	return db.insert('products', {'name': name[:1].upper() + name[1:], 'location_id': location, 'qu_id_purchase': qu,
+		'qu_id_stock': qu, 'qu_id_consume': qu, 'qu_id_price': qu})
+
+
+def create_recipe(ctx, body: dict) -> dict:
+	"""A new recipe from a meal idea: its name, servings, steps and ingredients. Each ingredient goes in
+	as an ingredient row on the household's product of that name, in its unit where the product converts
+	to it; in another unit, the row only checks that some is in stock and shows the amount as written.
+	An ingredient no product matches becomes a new product (in the user's default location and unit),
+	so it shows as missing and can go on the shopping list; a pantry staple ("from": "staple") or water
+	that matches none is left out, as the household always has it. A user who may not add products gets
+	those left out too. -> {"created_object_id", "ingredients": [{"name", "product_id", "product_name",
+	"created", "skipped"}]}"""
+	db = ctx.db
+	name = str(body.get('name') or '').strip()
+	if not name:
+		raise GrocyError('Give the recipe a name')
+	servings = body.get('servings', 1)
+	if isinstance(servings, bool) or not isinstance(servings, (int, float)) or not 0 < servings <= 1000:
+		raise GrocyError('servings must be a number above 0')
+	steps = clean(body.get('steps', []))
+	ingredients = _ingredients(body)
+	may_add_products = ctx.users.module_level('stock') in ('edit', 'manage')
+
+	products = db.query('SELECT id, name, active, qu_id_stock FROM products')
+	units = db.query('SELECT id, name, name_plural FROM quantity_units WHERE active = 1')
+	recipe_id = db.insert('recipes', {'name': name[:200], 'base_servings': servings, 'desired_servings': servings, 'type': 'normal'})
+	db.update('recipes', recipe_id, {'desired_servings': servings})  # grocy's trigger copies base_servings, as an int
+	write(db, recipe_id, steps)
+
+	out = []
+	for g in ingredients:
+		product = find_product(products, g['name'], g['stock_item'])
+		unit = find_unit(units, g['unit'])
+		created = False
+		if product is None:
+			if g['from'] == 'staple' or _norm(g['name']) in NEVER or not may_add_products:
+				out.append({'name': g['name'], 'product_id': None, 'product_name': None, 'created': False, 'skipped': True})
+				continue
+			product_id = _new_product(ctx, g['name'], unit)
+			product = db.one('SELECT id, name, active, qu_id_stock FROM products WHERE id = ?', [product_id])
+			products.append(product)
+			created = True
+
+		amount = _number(g['amount'])
+		row = {'recipe_id': recipe_id, 'product_id': product['id'], 'note': g['note'] or None}
+		factor = qu_id = None
+		if amount is not None:
+			qu_id = unit['id'] if unit else (product['qu_id_stock'] if not g['unit'] else None)
+			if qu_id == product['qu_id_stock']:
+				factor = 1.0
+			elif qu_id is not None:
+				conv = db.one('SELECT factor FROM cache__quantity_unit_conversions_resolved WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?',
+					[product['id'], product['qu_id_stock'], qu_id])
+				factor = float(conv['factor']) if conv and conv['factor'] else None
+		if factor:
+			row.update({'amount': amount / factor, 'qu_id': qu_id})
+		else:
+			# A unit this product doesn't convert to ("2 cloves", "a pinch"): only check some is in stock,
+			# and show the amount as the recipe gives it
+			row.update({'amount': amount or 1, 'qu_id': product['qu_id_stock'], 'only_check_single_unit_in_stock': 1,
+				'variable_amount': _amount_text(g['amount'], g['unit']) or None})
+		db.insert('recipes_pos', row)
+		out.append({'name': g['name'], 'product_id': product['id'], 'product_name': product['name'], 'created': created, 'skipped': False})
+	return {'created_object_id': recipe_id, 'ingredients': out}

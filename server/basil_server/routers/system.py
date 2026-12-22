@@ -64,6 +64,8 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('device_pairing', True),  # /api/basil/devices (migration 9004)
 				# meal_plan rows' basil_school, /api/basil/school-meals (migrations 9020, 9021)
 				('school_meals', True),
+				# /api/basil/recipes/{id}/steps and POST /api/basil/recipes (migration 9023)
+				('recipe_steps', True),
 				('act_as', True),  # admins' BASIL-ACT-AS header; /api/admin/me says acting_by
 				('module_access', True),  # /api/basil/me/modules; levels set on the admin page's Users card
 				('user_options', True),  # /api/basil/me: scan_only and ai_allowed (migrations 9008 and 9002)

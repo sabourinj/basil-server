@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..db import uniqid
 from ..errors import GrocyError
+from . import recipe_steps
 from .common import today
 from .stock import TRANSACTION_TYPE_CONSUME, TRANSACTION_TYPE_SELF_PRODUCTION, StockService
 
@@ -100,6 +101,7 @@ class RecipesService:
 			FROM recipes_pos WHERE recipe_id = :old''', p)
 		db.execute('''INSERT INTO recipes_nestings (recipe_id, includes_recipe_id, servings)
 			SELECT :new, includes_recipe_id, servings FROM recipes_nestings WHERE recipe_id = :old''', p)
+		recipe_steps.copy(db, recipe_id, new_id)
 		db.execute('''INSERT INTO userfield_values (field_id, object_id, value)
 			SELECT id, :new, value FROM userfield_values_resolved WHERE entity = 'recipes' AND object_id = :old''', p)
 		return new_id

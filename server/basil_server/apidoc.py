@@ -548,6 +548,44 @@ class FieldLogRemoved(Model):
 	total: float
 
 
+class RecipeSteps(Model):
+	steps: list[str] = Field(description='In order, plain text')
+	saved: bool = Field(description="Basil's saved steps; false: read from the recipe's description (none saved yet, or it was edited elsewhere)")
+
+
+class RecipeStepsChange(Model):
+	steps: list[str] = Field(description='In order; blank ones are dropped, [] clears them')
+
+
+class IdeaIngredient(Model):
+	name: str = Field(description='The ingredient, e.g. "spinach"')
+	amount: float | str | None = Field(None, description='How much, e.g. 200, "1 1/2"; text like "a pinch" is shown as written')
+	unit: str | None = Field(None, description='e.g. "g", "tbsp", "cups"; empty: the product\'s own unit')
+	stock_item: str | None = Field(None, description='The product it is, by name, when the idea was made from the stock list')
+	from_: Literal['stock', 'staple', 'buy'] | None = Field(None, alias='from', description='staple: a pantry staple, left out if no product matches')
+	note: str | None = None
+
+
+class RecipeFromIdea(Model):
+	name: str
+	servings: float = Field(1, description='How many the amounts are for')
+	steps: list[str] = Field(default_factory=list)
+	ingredients: list[IdeaIngredient] = Field(default_factory=list)
+
+
+class MadeIngredient(Model):
+	name: str
+	product_id: int | None = Field(description='Its product; null when skipped')
+	product_name: str | None
+	created: bool = Field(description='A new product was made for it')
+	skipped: bool = Field(description='Left out: a staple or water no product matches, or a new one the user may not add')
+
+
+class RecipeMade(Model):
+	created_object_id: int = Field(description='The new recipe (recipes.id)')
+	ingredients: list[MadeIngredient]
+
+
 class SchoolMenuSynced(Model):
 	school: str = Field(description='The first school synced')
 	school_name: str
