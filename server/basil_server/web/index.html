@@ -170,11 +170,15 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
 .who { flex:1; min-width:0; display:block; }
 .who strong { display:block; font-weight:600; }
 .who .meta { display:block; color:#D3D3D3; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.chips { display:flex; gap:.35rem; flex:none; flex-wrap:wrap; justify-content:flex-end; }
+.chips { display:flex; gap:.35rem; flex:none; flex-wrap:wrap; justify-content:flex-end; align-items:center; }
 .chip { font-size:12px; border-radius:999px; padding:.1rem .55rem; background:#5D3A50; color:#D3D3D3;
   display:inline-flex; align-items:center; gap:.25rem; }
 .chip.admin { background:#2E4A31; color:#A5D6A7; }
 .chip.scan { background:#4A3A22; color:#FFD59A; }
+/* How many API keys a user has; none, as an outline */
+.chip.key-count { background:#2B3F55; color:#B3D4F5; font-weight:600; }
+.chip.key-count.none { background:none; color:#D3D3D3; box-shadow:inset 0 0 0 1px #5D3A50; font-weight:400; }
+.chip[hidden] { display:none; }
 .chip svg { width:13px; height:13px; fill:currentColor; }
 .chev { flex:none; display:grid; }
 .chev svg { width:20px; height:20px; fill:#D3D3D3; transition:transform .2s; }
@@ -1671,15 +1675,15 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     users.forEach(function (u) {
       var self = u.id === me.user.id;
       var person = h('div', { class: 'person' + (openUser === u.id ? ' open' : '') });
-      var keysMeta = h('span', { text: '' });
+      var keysChip = h('span', { class: 'chip key-count', hidden: true });
       var chips = h('span', { class: 'chips' }, self ? h('span', { class: 'chip', text: 'you' }) : null);
       var chev = h('span', { class: 'chev' });
       chev.innerHTML = CHEVRON;
       var row = h('button', { type: 'button', class: 'person-row', 'aria-expanded': String(openUser === u.id) },
         avatar(u),
         h('span', { class: 'who' }, h('strong', { text: fullName(u) }),
-          h('span', { class: 'meta' }, u.username, keysMeta)),
-        chips, chev);
+          h('span', { class: 'meta' }, u.username)),
+        h('span', { class: 'chips' }, keysChip, chips), chev);
       row.addEventListener('click', function () {
         var opening = !person.classList.contains('open');
         list.querySelectorAll('.person.open').forEach(function (p) {
@@ -1705,7 +1709,11 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
       }));
       keyFolds[String(u.id)] = {
         list: keyList, name: callName(u),
-        setCount: function (n) { keysMeta.textContent = ' \u00b7 ' + (n ? plural(n, 'key') : 'no keys'); },
+        setCount: function (n) {
+          keysChip.textContent = n ? plural(n, 'key') : 'No keys';
+          keysChip.classList.toggle('none', !n);
+          keysChip.hidden = false;
+        },
         open: function () { if (!person.classList.contains('open')) row.click(); },
       };
 

@@ -6,6 +6,7 @@
 - These labels aren't sent to the public catalogs (`/api/basil/barcode-lookup` says it's a store's own label, grocy's external lookup finds nothing, and a custom field's Products lookup isn't asked), since only the store knows them.
 - A product can't take a barcode whose item already belongs to another product, so every package of an item scans to one product.
 - Servers that have this list `variable_measure` in `/api/system/info`.
+- On the admin page, each user's **number of API keys is a chip** beside their other chips (blue, or an outline for No keys), instead of grey text under their name.
 
 ## 0.8.7
 
