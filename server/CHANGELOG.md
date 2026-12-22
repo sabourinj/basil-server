@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.7
+
+- **More school menu services.** The School menu card now asks which service the school's menu is on: MealViewer as before, **Nutrislice** (give the school's menu page, e.g. `https://example.nutrislice.com/menu/example-elementary/lunch`), **SchoolCafé** (the district's page or short name, e.g. `EXAMPLEISD`, and the school's name as SchoolCafé lists it), **Health-e Pro** (the menu's page on menus.healthepro.com), or **a calendar link (.ics)** that many districts publish, often a Google Calendar. The school's breakfast and lunch menus are both found from one address. The server looks up the school once, when you save.
+- Each service's own kinds of item (Entree, Veggies, Lunch Entree) are listed to tick, as with MealViewer. A calendar has none, so its dishes all show, less sides recognized by name ("Chocolate Milk", "Glazed Carrots"); headers such as "Choice of Entrée" or "On the side", "or", emoji and long notes are dropped, a dish wrapped onto a second line is joined, and "No School" is a day off.
+- SchoolCafé doesn't tell a holiday from a week it hasn't published yet, so a day it sends empty is left alone rather than taken for a day off.
+- LINQ Connect isn't offered: its menu service turns away anything that isn't a web browser.
+- More kinds of item are taken for sides by default: any with a word such as Veggies, Juice, Fruits, Condiments or Dessert in it, e.g. "Variety of 100% Fruit Juice".
+- On the card, **Lunch goes in** and **Breakfast goes in** have their own row under the school.
+- `GET /api/admin/school-menu` also lists the services; `PUT` takes `service` and `building`, and `GET /api/admin/school-menu/types` takes `service`, `school` and `building`. Sync results say the `service`.
+
 ## 0.8.6
 
 - **School meals stay on the school's day.** Each meal plan row now says `basil_school`: true for the school menu's own, so the apps can show it with a school icon. Moving one to another day or meal is refused (409), since the school sets the schedule.

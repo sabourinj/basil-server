@@ -1,4 +1,4 @@
-"""The school menu from MealViewer, into the meal plan (migration 9020, services/school_menus.py). MealViewer
+"""The school menu from MealViewer (the other services are in test_menu_sources.py), into the meal plan (migration 9020, services/school_menus.py). MealViewer
 is faked with answers shaped like its real ones."""
 
 import datetime as dt
@@ -106,11 +106,12 @@ def test_a_school_week_goes_in_kids_lunch(api, admin, meals, mealviewer):
 	admin.put('/admin/school-menu', {'school': 'https://schools.mealviewer.com/school/ExampleElementary',
 		'meals': {'Lunch': meals['Kids Lunch'], 'Breakfast': None}})
 	got = admin.get('/admin/school-menu')
-	assert got['settings'] == {'school': 'ExampleElementary', 'meals': {'Lunch': meals['Kids Lunch']}, 'show_types': None}
+	assert got['settings'] == {'service': 'mealviewer', 'school': 'ExampleElementary', 'building': None,
+		'meals': {'Lunch': meals['Kids Lunch']}, 'show_types': None, 'source': None}
 	assert {m['name'] for m in got['meals']} >= {'Breakfast', 'Lunch', 'Kids Lunch'}
 
 	r = admin.post('/admin/school-menu/sync')
-	assert r == {'school': 'ExampleElementary', 'school_name': 'Example Elementary', 'added': 4, 'updated': 0,
+	assert r == {'service': 'mealviewer', 'school': 'ExampleElementary', 'school_name': 'Example Elementary', 'added': 4, 'updated': 0,
 		'removed': 0, 'school_days': 4}
 	assert mealviewer.asked[-1] == ('ExampleElementary', TODAY, TODAY + dt.timedelta(days=13))
 	assert plan(api, meals['Kids Lunch']) == {
@@ -199,7 +200,8 @@ def test_settings_are_checked_and_cleared(admin, meals, mealviewer):
 	assert status['ok'] is False and 'down' in status['message']
 
 	admin.put('/admin/school-menu', {'school': ''})
-	assert admin.get('/admin/school-menu') == {'settings': None, 'status': None, 'meals': admin.get('/admin/school-menu')['meals']}
+	got = admin.get('/admin/school-menu')
+	assert (got['settings'], got['status']) == (None, None)
 
 
 def test_only_an_admin_sets_the_school_menu(client, api):

@@ -393,15 +393,27 @@ class KeyRename(Model):
 # ---------------------------------------------------------------- /api/admin: school menu
 
 class SchoolMenuSettings(Model):
-	school: str = Field(description="The school's MealViewer name, e.g. ExampleElementary")
-	meals: dict[str, int] = Field(description='MealViewer block (Lunch, Breakfast) -> the meal it goes in (meal_plan_sections.id)')
+	service: str = Field(description='mealviewer, nutrislice, schoolcafe, healthepro or ical')
+	school: str = Field(description="The school as the service knows it: MealViewer's name, e.g. ExampleElementary, a menu page's address, "
+		"SchoolCafé's district, or a calendar link")
+	building: str | None = Field(None, description="The school's name within its district (SchoolCafé)")
+	meals: dict[str, int] = Field(description='Menu (Lunch, Breakfast) -> the meal it goes in (meal_plan_sections.id)')
 	show_types: list[str] | None = Field(description="The item types that go in the note; null: every type that isn't a side")
+	source: dict[str, Any] | None = Field(None, description='The ids the service needs, found when the settings were saved')
+
+
+class SchoolMenuService(Model):
+	id: str
+	label: str
+	typed: bool = Field(description='Whether its menus have item types to choose from (a calendar has none)')
+	building: bool = Field(description="Whether it also needs the school's name (SchoolCafé)")
 
 
 class SchoolMenuStatus(Model):
 	at: str
 	ok: bool
 	message: str | None = None
+	service: str | None = None
 	school: str | None = None
 	school_name: str | None = None
 	added: int | None = None
@@ -419,10 +431,14 @@ class SchoolMenu(Model):
 	settings: SchoolMenuSettings | None
 	status: SchoolMenuStatus | None
 	meals: list[SchoolMenuMeal] = Field(description="The meal plan's meals, to choose from")
+	services: list[SchoolMenuService] = Field(description='The menu services a school can use')
 
 
 class SchoolMenuChange(Model):
-	school: str | None = Field(None, description="MealViewer name or page address; empty clears everything")
+	service: str | None = Field(None, description='mealviewer (the default), nutrislice, schoolcafe, healthepro or ical')
+	school: str | None = Field(None, description="MealViewer name or page address, the menu page's address, SchoolCafé's district, "
+		"or a calendar link; empty clears everything")
+	building: str | None = Field(None, description="The school's name, for SchoolCafé")
 	meals: dict[str, int | None] | None = Field(None, description='{"Lunch": 5, "Breakfast": null}')
 	show_types: list[str] | None = Field(None, description='The item types that go in the note, e.g. ["ENTREES"]; left out: the mains')
 
@@ -436,8 +452,10 @@ class SchoolMenuType(Model):
 
 
 class SchoolMenuTypes(Model):
+	service: str
 	school: str
 	school_name: str
+	typed: bool = Field(description='False for a source without item types: then types is empty and every item shows')
 	types: list[SchoolMenuType]
 
 

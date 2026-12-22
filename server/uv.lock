@@ -108,7 +108,7 @@ wheels = [
 
 [[package]]
 name = "basil-server"
-version = "0.8.6"
+version = "0.8.7"
 source = { editable = "." }
 dependencies = [
     { name = "argon2-cffi" },

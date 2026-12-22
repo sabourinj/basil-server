@@ -1,5 +1,6 @@
-"""School menus from MealViewer, into the meal plan: each school day's lunch (or breakfast) as a note in the
-meal it's for, such as Kids Lunch.
+"""School menus into the meal plan: each school day's lunch (or breakfast) as a note in the meal it's for,
+such as Kids Lunch. From MealViewer (here), or Nutrislice, SchoolCafé, Health-e Pro or a calendar link
+(services/menu_sources.py); "service" in the settings says which, MealViewer when it's missing.
 
 MealViewer (schools.mealviewer.com) publishes many US school districts' menus. Its site reads them from a
 JSON API that needs no key: api.mealviewer.com/api/v4/school/<school>/<from>/<to>/, dates as MM-DD-YYYY,
@@ -8,7 +9,8 @@ where <school> is the name at the end of the school's page address
 
 The settings live in basil-settings.json under "school_menu": {"school": "ExampleElementary",
 "meals": {"Lunch": <meal_plan_sections.id>, "Breakfast": <id>}, "show_types": ["ENTREES", "COMMUNITY"]},
-set on the admin page; a MealViewer block (Lunch, Breakfast) with no meal isn't added. show_types are the
+set on the admin page (with "service", and for the other sources "source": the ids resolve() found, and
+"building", the school's name within its district, for SchoolCafé); a MealViewer block (Lunch, Breakfast) with no meal isn't added. show_types are the
 item types whose items go in the note; without it, every type that isn't a side does. The last sync's
 outcome is kept under "school_menu_status".
 
@@ -46,6 +48,7 @@ from ..config import VERSION
 from ..db import Database
 from ..errors import GrocyError, NotFound
 from .common import now
+from .menu_sources import SOURCES
 
 log = logging.getLogger('basil_server')
 
@@ -53,10 +56,13 @@ API = 'https://api.mealviewer.com/api/v4/school/{school}/{start}/{end}/'
 DAYS = 14
 EVERY_SECONDS = 6 * 3600
 FIRST_AFTER_SECONDS = 30
-# Item types that are sides, not mains (MealViewer's, upper-cased, without a final S)
-SIDE_TYPES = {'VEGETABLE', 'FRUIT', 'MILK', 'BEVERAGE', 'DRINK', 'CONDIMENT', 'SIDE', 'SAUCE', 'DESSERT', 'SNACK'}
+# Item types that are sides, not mains (upper-cased, without a final S): a type is a side when any of its
+# words is one, e.g. VEGGIES, VARIETY OF MILK, MAIN ENTREE SIDE, FRUIT JUICE
+SIDE_TYPES = {'VEGETABLE', 'VEG', 'VEGGIE', 'VEGGY', 'FRUIT', 'JUICE', 'MILK', 'BEVERAGE', 'DRINK', 'CONDIMENT', 'SIDE',
+	'SAUCE', 'DESSERT', 'SNACK', 'TREAT', 'OTHER', 'EXTRA'}
 SCHOOL_NAME = re.compile(r'^[A-Za-z0-9_-]{2,100}$')
 MAX_MAINS = 3
+SERVICES = {'mealviewer': {'label': 'MealViewer', 'typed': True}, **SOURCES}
 
 _lock = threading.Lock()
 _wake = threading.Event()
@@ -70,14 +76,42 @@ def _today() -> dt.date:
 # ------------------------------------------------------------------ settings
 
 def settings(config) -> dict | None:
-	"""{"school", "meals": {block name: section id}}, or None when no school is set."""
+	"""{"service", "school", "building", "meals": {block name: section id}, "show_types", "source"}, or None
+	when no school is set."""
 	raw = config.server_settings().get('school_menu')
 	if not isinstance(raw, dict) or not raw.get('school'):
 		return None
 	meals = raw.get('meals') if isinstance(raw.get('meals'), dict) else {}
 	show = raw.get('show_types')
-	return {'school': str(raw['school']), 'meals': {str(k): int(v) for k, v in meals.items() if v},
-		'show_types': [str(t).upper() for t in show] if isinstance(show, list) else None}
+	service = raw.get('service') if raw.get('service') in SERVICES else 'mealviewer'
+	return {'service': service, 'school': str(raw['school']), 'building': raw.get('building') or None,
+		'meals': {str(k): int(v) for k, v in meals.items() if v},
+		'show_types': [str(t).upper() for t in show] if isinstance(show, list) else None,
+		'source': raw.get('source') if isinstance(raw.get('source'), dict) else None}
+
+
+def services() -> list[dict]:
+	"""The menu services there are, for the admin page: [{"id", "label", "typed", "building"}]."""
+	return [{'id': k, 'label': v['label'], 'typed': v['typed'], 'building': k == 'schoolcafe'} for k, v in SERVICES.items()]
+
+
+def resolve(service: str, school: str, building: str | None = None) -> dict:
+	"""What a source needs to read a school's menu, from what the admin gave: {"school", "name", ...ids}.
+	MealViewer needs nothing but the name."""
+	if service not in SERVICES:
+		raise GrocyError('Choose the menu service the school uses')
+	if service == 'mealviewer':
+		name = school_from(school)
+		return {'school': name, 'name': name}
+	return SERVICES[service]['resolve'](school, building)
+
+
+def read(s: dict, start: dt.date, end: dt.date, fetcher=None, blocks=None) -> tuple[str, dict]:
+	"""(the school's name, its menu from start to end) with these settings ({"service", "school", "source"})."""
+	if s.get('service', 'mealviewer') == 'mealviewer':
+		return parse((fetcher or fetch)(s['school'], start, end))
+	src = s.get('source') or resolve(s['service'], s['school'], s.get('building'))
+	return SERVICES[s['service']]['read'](src, start, end, blocks)
 
 
 def status(config) -> dict | None:
@@ -97,10 +131,13 @@ def school_from(text: str) -> str:
 
 
 def clean(db: Database, body: dict) -> dict | None:
-	"""New settings from the admin page, checked. An empty school clears them."""
+	"""New settings from the admin page, checked, with the source's ids looked up. An empty school clears them."""
 	if not str(body.get('school') or '').strip():
 		return None
-	school = school_from(str(body['school']))
+	service = str(body.get('service') or 'mealviewer')
+	if service not in SERVICES:
+		raise GrocyError('Choose the menu service the school uses')
+	building = str(body.get('building') or '').strip() or None
 	meals = {}
 	for block, section in (body.get('meals') or {}).items():
 		if section in (None, '', 0):
@@ -114,7 +151,12 @@ def clean(db: Database, body: dict) -> dict | None:
 		meals[str(block).strip().title()] = section
 	if not meals:
 		raise GrocyError('Choose the meal the school lunch goes in, e.g. Kids Lunch')
-	out = {'school': school, 'meals': meals}
+	src = resolve(service, str(body['school']), building)
+	out = {'service': service, 'school': src['school'], 'meals': meals}
+	if service != 'mealviewer':
+		out['source'] = src
+		if src.get('building'):
+			out['building'] = src['building']
 	show = body.get('show_types')
 	if show is not None:
 		if not isinstance(show, list) or len(show) > 100:
@@ -167,8 +209,25 @@ def parse(data: dict) -> tuple[str, dict]:
 
 
 def _is_side(item_type: str) -> bool:
-	t = item_type.upper().strip()
-	return t in SIDE_TYPES or t.rstrip('S') in SIDE_TYPES
+	words = re.findall(r'[A-Z]+', item_type.upper())
+	return any(w in SIDE_TYPES or w.rstrip('S') in SIDE_TYPES or w[:-3] + 'Y' in SIDE_TYPES and w.endswith('IES') for w in words)
+
+
+# Sides by name, for a menu without item types: the last word, singular
+SIDE_NAMES = {'CARROT', 'BEAN', 'BROCCOLI', 'CORN', 'PEA', 'POTATO', 'TOMATO', 'SQUASH', 'SPINACH', 'CUCUMBER', 'CELERY',
+	'APPLE', 'APPLESAUCE', 'PEAR', 'PEACH', 'ORANGE', 'BANANA', 'GRAPE', 'BERRY', 'MELON', 'PINEAPPLE', 'RAISIN', 'FRY',
+	'TOT', 'CHIP', 'DIP', 'SALSA', 'KETCHUP', 'DRESSING', 'WATER', 'CUP'}
+
+
+def _side_by_name(name: str) -> bool:
+	"""For a menu without item types (a calendar): a side by its last word, e.g. "Chocolate Milk", "Glazed
+	Carrots", "Mixed Veggies" (not "Veggie Burger")."""
+	words = re.findall(r'[A-Za-z]+', name)
+	if not words:
+		return False
+	w = words[-1].upper()
+	one = w[:-3] + 'Y' if w.endswith('IES') else w[:-2] if w.endswith(('OES', 'HES')) else w.rstrip('S')
+	return _is_side(w) or w in SIDE_NAMES or one in SIDE_NAMES
 
 
 def _shown(item_type: str, show: list[str] | None) -> bool:
@@ -181,7 +240,7 @@ def main_dishes(items: list[tuple[str, str]], show: list[str] | None = None) -> 
 	real = [(n, t) for n, t in items if t != 'MISCELLANEOUS']
 	if not real:
 		return None
-	mains = [n for n, t in real if _shown(t, show)] or [real[0][0]]
+	mains = [n for n, t in real if (_shown(t, show) if t else not _side_by_name(n))] or [real[0][0]]
 	seen, names = set(), []
 	for n in mains:
 		if n.lower() not in seen:
@@ -216,12 +275,16 @@ def types(menu: dict, blocks: list[str] | None = None, show: list[str] | None = 
 	return out
 
 
-def read_types(school: str, blocks: list[str] | None, show: list[str] | None, fetcher=None,
+def read_types(s: dict, blocks: list[str] | None, show: list[str] | None, fetcher=None,
 		today: dt.date | None = None) -> dict:
-	"""What types() finds in a school's next four weeks, with the school's name."""
+	"""What types() finds in a school's next four weeks ({"service", "school", "source"} as in settings()),
+	with the school's name. A source without item types (a calendar) has none to choose."""
 	today = today or _today()
-	name, menu = parse((fetcher or fetch)(school, today, today + dt.timedelta(days=27)))
-	return {'school': school, 'school_name': name or school, 'types': types(menu, blocks, show)}
+	service = s.get('service', 'mealviewer')
+	name, menu = read(s, today, today + dt.timedelta(days=27), fetcher, blocks)
+	typed = service == 'mealviewer' or SERVICES[service]['typed']
+	return {'service': service, 'school': s['school'], 'school_name': name or s['school'], 'typed': typed,
+		'types': types(menu, blocks, show) if typed else []}
 
 
 # ------------------------------------------------------------------ the meal plan
@@ -339,7 +402,7 @@ def sync(config, fetcher=None, today: dt.date | None = None) -> dict:
 	today = today or _today()
 	with _lock:
 		try:
-			name, menu = parse((fetcher or fetch)(s['school'], today, today + dt.timedelta(days=DAYS - 1)))
+			name, menu = read(s, today, today + dt.timedelta(days=DAYS - 1), fetcher, list(s['meals']))
 			db = Database(config.db_path)
 			try:
 				with db.transaction():
@@ -349,7 +412,7 @@ def sync(config, fetcher=None, today: dt.date | None = None) -> dict:
 		except GrocyError as ex:
 			config.save_server_settings({'school_menu_status': {'at': now(), 'ok': False, 'message': ex.message}})
 			raise
-		result = {'school': s['school'], 'school_name': name or s['school'], **counts}
+		result = {'service': s['service'], 'school': s['school'], 'school_name': name or s['school'], **counts}
 		config.save_server_settings({'school_menu_status': {'at': now(), 'ok': True, **result}})
 		return result
 

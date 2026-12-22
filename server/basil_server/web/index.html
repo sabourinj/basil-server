@@ -48,6 +48,8 @@ button:disabled { opacity:.6; cursor:default; }
 select { flex:1 1 10rem; min-width:0; background:#5D3A50; color:#fff; }
 input { padding:.6rem; border-radius:8px; border:0; flex:1 1 10rem; min-width:0; }
 .check { display:flex; align-items:center; gap:.5rem; cursor:pointer; }
+.school-line { display:flex; gap:.5rem 1rem; flex-wrap:wrap; align-items:center; flex-basis:100%; }
+.school-line input { flex:1 1 16rem; min-width:0; }
 .types { flex-basis:100%; margin:.25rem 0 0; padding:.5rem .75rem .75rem; border:1px solid var(--line, #ddd); border-radius:.6rem; }
 .types legend { padding:0 .3rem; font-weight:600; }
 .types .hint { margin:.1rem 0 .5rem; }
@@ -424,17 +426,23 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   <details class="card fold" id="school-card" data-fold="school" hidden>
     <summary><h2>School menu</h2><span class="sum" id="school-sum"></span></summary>
-    <p class="hint" style="margin-top:0">Each school day's lunch goes in the meal plan, from the school's menu on
-      <a href="https://schools.mealviewer.com" target="_blank" rel="noopener">MealViewer</a>: just the main dish, such as
-      “Chicken Fingers”, in a meal with nothing else planned. Days off are skipped. Give the school's MealViewer page,
-      e.g. <code>https://schools.mealviewer.com/school/ExampleElementary</code>. The server looks two weeks ahead
-      every 6 hours, and leaves alone a lunch you change or delete.</p>
+    <p class="hint" style="margin-top:0">Each school day's lunch goes in the meal plan, from the school's online menu:
+      just the main dish, such as “Chicken Fingers”, in a meal with nothing else planned. Days off are skipped. The
+      server looks two weeks ahead every 6 hours. School meals stay on the school's day; hide one in Basil on a day
+      it isn't wanted.</p>
     <form id="school-form" autocomplete="off">
-      <input id="school-name" placeholder="School's MealViewer page or name" spellcheck="false" aria-label="School">
-      <label class="check" style="white-space:nowrap">Lunch goes in <select id="school-lunch" aria-label="Meal for lunch"></select></label>
-      <label class="check" style="white-space:nowrap">Breakfast goes in <select id="school-breakfast" aria-label="Meal for breakfast"></select></label>
+      <div class="school-line">
+        <label class="check" style="white-space:nowrap">Menu from <select id="school-service" aria-label="Menu service"></select></label>
+        <input id="school-name" spellcheck="false" aria-label="School">
+        <input id="school-building" spellcheck="false" aria-label="School's name" placeholder="School's name, as SchoolCafé lists it" hidden>
+      </div>
+      <p class="hint" id="school-how" style="flex-basis:100%;margin:0"></p>
+      <div class="school-line">
+        <label class="check" style="white-space:nowrap">Lunch goes in <select id="school-lunch" aria-label="Meal for lunch"></select></label>
+        <label class="check" style="white-space:nowrap">Breakfast goes in <select id="school-breakfast" aria-label="Meal for breakfast"></select></label>
+      </div>
       <fieldset id="school-types" class="types" hidden><legend>Show in the plan</legend>
-        <p class="hint">MealViewer lists everything served, sides and all, and each district names its own kinds of
+        <p class="hint">Menus list everything served, sides and all, and each district names its own kinds of
           item. Tick the kinds that are the meal itself; the rest stay out of the plan.</p>
         <div id="school-type-list"></div></fieldset>
       <div class="form-actions"><button class="secondary">Save</button>
@@ -1097,7 +1105,27 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   // ------------------------------------------------------------ School menu
 
   var school = null;
-  var schoolTypesFor = null; // the school the ticks are for
+  var schoolTypesFor = null; // the school the ticks are for: "service|school|building"
+  var schoolServices = [];
+  // What each service wants: the field's placeholder and how to find it
+  var SCHOOL_HOW = {
+    mealviewer: ['School’s MealViewer page or name', 'The school’s page on schools.mealviewer.com, e.g. https://schools.mealviewer.com/school/ExampleElementary.'],
+    nutrislice: ['School’s Nutrislice menu page', 'The school’s menu page on its district’s Nutrislice site, e.g. https://example.nutrislice.com/menu/example-elementary/lunch. Its breakfast menu is found too.'],
+    schoolcafe: ['District’s SchoolCafé page or short name', 'The district’s page on schoolcafe.com, e.g. https://www.schoolcafe.com/EXAMPLEISD, and the school’s name as SchoolCafé lists it.'],
+    healthepro: ['School’s Health-e Pro menu page', 'The menu’s page on menus.healthepro.com, e.g. https://menus.healthepro.com/organizations/123/sites/456/menus/789. Its breakfast or lunch menu is found too.'],
+    ical: ['Menu calendar link (.ics)', 'A calendar link the district publishes for its menu, often a Google Calendar’s “public address in iCal format”. Everything on it shows: calendars have no kinds of item.']
+  };
+
+  function schoolService() { return $('school-service').value || 'mealviewer'; }
+  function schoolKey() { return [schoolService(), $('school-name').value.trim(), $('school-building').value.trim()].join('|'); }
+
+  function showSchoolService() {
+    var how = SCHOOL_HOW[schoolService()] || ['School', ''];
+    var svc = schoolServices.find(function (x) { return x.id === schoolService(); }) || {};
+    $('school-name').placeholder = how[0];
+    $('school-how').textContent = how[1];
+    $('school-building').hidden = !svc.building;
+  }
 
   function schoolStatus(st) {
     if (!st) return '';
@@ -1117,9 +1145,15 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   async function loadSchool() {
     var r = await api('GET', 'admin/school-menu');
     school = r.settings;
+    schoolServices = r.services || [];
     var meals = school ? school.meals : {};
     summarize('school', school ? (r.status && r.status.school_name || school.school) : 'None');
+    var sel = $('school-service');
+    sel.innerHTML = '';
+    schoolServices.forEach(function (x) { sel.append(new Option(x.label, x.id, false, school ? x.id === school.service : x.id === 'mealviewer')); });
     $('school-name').value = school ? school.school : '';
+    $('school-building').value = school && school.building || '';
+    showSchoolService();
     // A new school's lunch goes in Kids Lunch, if there is one
     var kids = r.meals.find(function (m) { return /kid/i.test(m.name) && /lunch/i.test(m.name); });
     mealOptions($('school-lunch'), r.meals, school ? meals.Lunch : kids && kids.id, 'Don’t add');
@@ -1130,18 +1164,23 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   }
 
   // The kinds of item the school's menu has, each a tick box with a few of its dishes
-  async function loadSchoolTypes(name) {
+  async function loadSchoolTypes(asked) {
     var list = $('school-type-list');
+    var key = schoolKey();
     $('school-types').hidden = false;
     list.textContent = 'Reading the menu…';
     try {
-      var r = await api('GET', 'admin/school-menu/types' + (name ? '?school=' + encodeURIComponent(name) : ''));
+      var q = asked ? '?service=' + encodeURIComponent(schoolService()) + '&school=' + encodeURIComponent($('school-name').value.trim()) +
+        '&building=' + encodeURIComponent($('school-building').value.trim()) : '';
+      var r = await api('GET', 'admin/school-menu/types' + q);
     } catch (e) {
       schoolTypesFor = null;
       list.textContent = e.message;
       return;
     }
-    schoolTypesFor = r.school;
+    schoolTypesFor = key;
+    // A calendar has no kinds of item: everything on it shows
+    if (!r.typed) { $('school-types').hidden = true; list.innerHTML = ''; return; }
     list.innerHTML = '';
     if (!r.types.length) list.textContent = 'Nothing on ' + r.school_name + '’s menu in the next four weeks yet.';
     r.types.forEach(function (t) {
@@ -1162,11 +1201,11 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   function schoolForm() {
     var id = function (sel) { return $(sel).value ? parseInt($(sel).value, 10) : null; };
-    var body = { school: $('school-name').value.trim(), meals: { Lunch: id('school-lunch'), Breakfast: id('school-breakfast') } };
+    var body = { service: schoolService(), school: $('school-name').value.trim(), building: $('school-building').value.trim() || null,
+      meals: { Lunch: id('school-lunch'), Breakfast: id('school-breakfast') } };
     // The ticks, when they're for this school
     var boxes = $('school-type-list').querySelectorAll('input[type=checkbox]');
-    var typed = body.school.replace(/[?#].*$/, '').replace(/\/+$/, '').split('/').pop();
-    if (boxes.length && schoolTypesFor && typed.toLowerCase() === schoolTypesFor.toLowerCase())
+    if (boxes.length && schoolTypesFor === schoolKey())
       body.show_types = Array.prototype.filter.call(boxes, function (b) { return b.checked; }).map(function (b) { return b.value; });
     return body;
   }
@@ -1179,7 +1218,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   $('school-form').addEventListener('submit', action(async function () {
     var body = schoolForm();
-    if (!body.school) throw new Error('Give the school’s MealViewer page, or Remove to stop.');
+    if (!body.school) throw new Error('Give the school, or Remove to stop.');
     await api('PUT', 'admin/school-menu', body);
     await syncSchool();
     flash('School menu saved.');
@@ -1187,10 +1226,19 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   $('school-sync').addEventListener('click', action(syncSchool));
 
-  // A new school: read its kinds of item to tick
-  $('school-name').addEventListener('change', function () {
-    var v = $('school-name').value.trim();
-    if (v) loadSchoolTypes(v);
+  // A new school: read its kinds of item to tick (SchoolCafé once its school is named too)
+  function schoolChanged() {
+    showSchoolService();
+    var svc = schoolServices.find(function (x) { return x.id === schoolService(); }) || {};
+    if ($('school-name').value.trim() && (!svc.building || $('school-building').value.trim())) loadSchoolTypes(true);
+  }
+  $('school-name').addEventListener('change', schoolChanged);
+  $('school-building').addEventListener('change', schoolChanged);
+  $('school-service').addEventListener('change', function () {
+    // Another service wants another kind of address
+    if (!school || school.service !== schoolService()) { $('school-name').value = ''; $('school-building').value = ''; $('school-types').hidden = true; }
+    else { $('school-name').value = school.school; $('school-building').value = school.building || ''; }
+    showSchoolService();
   });
 
   $('school-clear').addEventListener('click', action(async function () {

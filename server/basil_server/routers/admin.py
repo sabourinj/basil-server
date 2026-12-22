@@ -33,11 +33,12 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	PUT    /api/admin/mqtt                {"host", "port", "username", "password"?, "tls"}: set it; leave password
 	                                      out to keep it, an empty host clears everything (ADMIN)
 	POST   /api/admin/mqtt/test           connect to the broker with these settings (or the saved ones) (ADMIN)
-	GET    /api/admin/school-menu         the MealViewer school whose menu goes in the meal plan, the last sync,
-	                                      and the meals to choose from (ADMIN)
-	PUT    /api/admin/school-menu         {"school", "meals": {"Lunch": <section id>, "Breakfast": null}}: set it, and
-	                                      sync soon; an empty school clears it (ADMIN; services/school_menus.py)
-	GET    /api/admin/school-menu/types?school=...
+	GET    /api/admin/school-menu         the school whose menu goes in the meal plan and its service, the last
+	                                      sync, the meals and the services to choose from (ADMIN)
+	PUT    /api/admin/school-menu         {"service", "school", "building", "meals": {"Lunch": <section id>,
+	                                      "Breakfast": null}}: look the school up and set it, and sync soon; an
+	                                      empty school clears it (ADMIN; services/school_menus.py, menu_sources.py)
+	GET    /api/admin/school-menu/types?service=&school=&building=
 	                                      the item types the school's menu uses, with examples, and which show
 	                                      (ADMIN; without school, the saved one)
 	POST   /api/admin/school-menu/sync    sync the next 14 days now (ADMIN)
@@ -385,10 +386,11 @@ def revoke_key(key_id: int, ctx: Ctx = Depends(get_ctx)):
 
 def _school_menu(ctx: Ctx) -> dict:
 	meals = ctx.db.query("SELECT id, name FROM meal_plan_sections WHERE id > 0 AND TRIM(IFNULL(name, '')) != '' ORDER BY sort_number, id")
-	return {'settings': school_menus.settings(ctx.config), 'status': school_menus.status(ctx.config), 'meals': meals}
+	return {'settings': school_menus.settings(ctx.config), 'status': school_menus.status(ctx.config), 'meals': meals,
+		'services': school_menus.services()}
 
 
-@router.get('/school-menu', **doc(SchoolMenu, tag='School menu', summary='The MealViewer school whose menu goes in the meal plan (ADMIN)', errors=(401, 403)))
+@router.get('/school-menu', **doc(SchoolMenu, tag='School menu', summary='The school whose menu goes in the meal plan, and the menu services there are (ADMIN)', errors=(401, 403)))
 def school_menu(ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	return _school_menu(ctx)
@@ -405,17 +407,24 @@ def save_school_menu(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx
 
 
 @router.get('/school-menu/types', **doc(SchoolMenuTypes, tag='School menu', summary="The item types a school's menu uses, to choose which show (ADMIN)",
-	errors=(400, 401, 403, 502), params=[query('school', "A MealViewer name or page address; the saved school without")]))
+	errors=(400, 401, 403, 502), params=[
+		query('service', 'mealviewer (the default), nutrislice, schoolcafe, healthepro or ical'),
+		query('school', "The school as the service knows it (see PUT); the saved school without"),
+		query('building', "The school's name, for SchoolCafé")]))
 def school_menu_types(request: Request, ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	saved = school_menus.settings(ctx.config)
-	asked = request.query_params.get('school')
-	school = school_menus.school_from(asked) if asked else saved and saved['school']
-	if not school:
-		raise GrocyError('No school is set')
-	same = saved and saved['school'] == school
-	blocks = list(saved['meals']) if same else None
-	return school_menus.read_types(school, blocks, saved['show_types'] if same else None)
+	asked = (request.query_params.get('school') or '').strip()
+	if not asked:
+		if not saved:
+			raise GrocyError('No school is set')
+		return school_menus.read_types(saved, list(saved['meals']), saved['show_types'])
+	service = request.query_params.get('service') or 'mealviewer'
+	building = (request.query_params.get('building') or '').strip() or None
+	src = school_menus.resolve(service, asked, building)
+	same = saved and saved['service'] == service and saved['school'] == src['school'] and (saved.get('building') or None) == (src.get('building') or None)
+	s = {'service': service, 'school': src['school'], 'building': src.get('building'), 'source': None if service == 'mealviewer' else src}
+	return school_menus.read_types(s, list(saved['meals']) if same else None, saved['show_types'] if same else None)
 
 
 @router.post('/school-menu/sync', **doc(SchoolMenuSynced, tag='School menu', summary='Put the next 14 days of the menu in the meal plan now (ADMIN)', errors=(400, 401, 403, 502)))
