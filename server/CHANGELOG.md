@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.21
+
+- **The admin page's Users card is Accounts, and Account is My Account.** Accounts has **New service** beside New user: give a device or integration a name, such as Home Assistant, and it's made a service account (no password anyone needs) and opened so its API key can be made. It replaces the Service switch on each account. **AI** is **AI Access**.
+- **Device Config** links to a device's own page: where its heartbeat says it is (`admin_url`), or else port 8088 at the hostname it paired with, e.g. `http://basil-capture-pi:8088/`. Not where its heartbeat comes from, which in Docker is the bridge's address. (Replaces 0.8.19's Its page.)
+- **A device's shopping list is picked by name** from the household's lists, rather than typed as an id.
+- **A Capture's settings drop Mark consumed items as spoiled, Amount per scan and Amount added to the list.** Capture's own Discard mode marks a scan spoiled, so saving turns the server's setting off; the amounts keep what's saved (1 unless changed).
+- **A Capture's Display button is gone**: the Indicator's `topic_prefix` is the MQTT topic prefix its settings already show.
+
 ## 0.8.20
 
 - **Servings no longer multiply bulk items into packs and bags.** A recipe made from a meal idea put a count with no unit ("2 eggs", "6 nuggets", "2 slices of bread") in the product's stock unit, so it read as 2 packs of eggs, and 4 servings made 8 packs. Cooking it then used up every pack in stock. Now a count goes in the product's unit for one piece: Piece, Item or Each, a unit named for the thing (Egg, Nugget), or its consume unit when that's smaller than the stock unit (a Slice of a Loaf). A product with none of these only checks that some is in stock, showing the count as written. A new product made from a count is made in pieces.

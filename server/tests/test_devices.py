@@ -195,20 +195,13 @@ def test_heartbeat_is_recorded_without_touching_the_change_time(client, admin, c
 		'last_result': 'success'}
 
 
-def test_a_heartbeat_tells_the_admin_page_where_the_device_s_page_is(client, admin, config):
-	db = Database(config.db_path)
+def test_a_heartbeat_tells_the_admin_page_where_the_device_s_page_is(client, admin):
 	paired = pair(client, admin)
 	device = Api(client, paired['api_key'])
 	device.post('/basil/devices/me/heartbeat', {'admin_url': 'http://192.168.1.40:8088/'})
 	assert admin.get('/admin/devices')[0]['status'] == {'admin_url': 'http://192.168.1.40:8088/'}
 	device.post('/basil/devices/me/heartbeat', {'admin_url': 'javascript:alert(1)'})
 	assert admin.get('/admin/devices')[0]['status'] == {}
-	# Where it came from counts only on the home network
-	row = devices.get(db, paired['device']['id'])
-	for address, kept in (('192.168.1.41', '192.168.1.41'), ('10.0.0.5', '10.0.0.5'), ('127.0.0.1', None),
-			('8.8.8.8', None), ('testclient', None), (None, None)):
-		devices.heartbeat(db, row, {}, address)
-		assert devices.get(db, row['id'])['status'].get('address') == kept, address
 
 
 def test_removing_a_device_revokes_its_key(client, admin):

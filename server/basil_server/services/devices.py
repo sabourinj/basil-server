@@ -16,7 +16,6 @@ still waiting.
 from __future__ import annotations
 
 import datetime as dt
-import ipaddress
 import json
 import re
 import secrets
@@ -319,20 +318,11 @@ def _admin_url(value) -> str | None:
 	return value if re.match(r'^https?://[^\s/?#]+(/[^\s]*)?$', value) else None
 
 
-def _lan_address(address: str | None) -> str | None:
-	"""Where a device's heartbeat came from, when that's an address on the home network the admin page
-	could open: not a loopback (a proxy on this machine) or a public one (it came through the internet)."""
-	try:
-		ip = ipaddress.ip_address(address or '')
-	except ValueError:
-		return None
-	return str(ip) if ip.is_private and not ip.is_loopback and not ip.is_link_local else None
-
-
-def heartbeat(db: Database, device: dict, body: dict, address: str | None = None):
+def heartbeat(db: Database, device: dict, body: dict):
 	"""Records a device's report, without moving the database's modification time: clients poll
-	/system/db-changed-time to know when to reload, and a heartbeat changes nothing they show. [address] is
-	where it came from, so the admin page can link to the device's own page."""
+	/system/db-changed-time to know when to reload, and a heartbeat changes nothing they show. Its admin_url
+	is the device's own page, for the admin page to link to. (Not where the heartbeat came from: in Docker
+	that's the bridge's gateway, not the device.)"""
 	status = {}
 	for key in STATUS_KEYS:
 		value = body.get(key)
@@ -340,8 +330,6 @@ def heartbeat(db: Database, device: dict, body: dict, address: str | None = None
 			status[key] = value
 	if _admin_url(body.get('admin_url')):
 		status['admin_url'] = _admin_url(body.get('admin_url'))
-	if _lan_address(address):
-		status['address'] = _lan_address(address)
 	values = {'last_seen': _now(), 'status': json.dumps(status)}
 	version = _text(body, 'version', 40)
 	if version:
