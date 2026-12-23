@@ -96,6 +96,20 @@ def test_stock_is_only_for_who_can_view_it(api, client):
 	assert sam.get('/basil/dashboard')['sections'] == []
 
 
+def test_dashboards_is_a_module(api, client):
+	uid, sam = _user(api, client)
+	assert 'dashboards' in [m['key'] for m in api.get(f'/admin/users/{uid}/modules')['modules']]
+	assert sam.get('/basil/me/modules')['dashboards'] == 'edit'
+	# View is enough to see them...
+	_set(api, uid, dashboards='view')
+	assert [s['key'] for s in sam.get('/basil/dashboard')['sections']] == ['stock']
+	# ...and None hides them, whatever the person can see elsewhere
+	_set(api, uid, dashboards='none')
+	assert sam.get('/basil/me/modules')['dashboards'] == 'none'
+	assert sam.get('/basil/dashboard', expect=403)['error_message'] == "You don't have access to see Dashboards"
+	assert sam.get('/stock') == []
+
+
 def test_an_entity_on_the_dashboard(api, client):
 	entity, minutes, book = _reading(api)
 	genre = api.post('/objects/userfields', {'entity': 'userentity-reading', 'name': 'genre', 'caption': 'Genre',

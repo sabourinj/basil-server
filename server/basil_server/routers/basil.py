@@ -80,7 +80,8 @@
 	GET  /api/basil/dashboard?days=30&to=                         figures over the last days (to today, or to), each beside
 	                                                              the period just before: stock, if the caller can view
 	                                                              it, and each custom entity shown on the dashboard
-	                                                              (userentities.show_on_dashboard) they can view
+	                                                              (userentities.show_on_dashboard) they can view. Needs
+	                                                              View on the dashboards module
 	                                                              (feature "dashboards"; see services/dashboard.py)
 	GET  /api/basil/recipes/{id}/steps                            {"steps": ["..."], "saved"}: a recipe's instructions as
 	                                                              steps, for cooking mode (feature "recipe_steps")
@@ -496,12 +497,13 @@ def delete_field_log(entry_id: int, ctx: Ctx = Depends(get_ctx)):
 # ------------------------------------------------------------------ dashboards
 
 @router.get('/dashboard', **doc(Dashboard, tag='Dashboards', summary='Figures over a period, each beside the period before',
-	errors=(400, 401), params=[query('days', 'How many days, to today: 1 to 731; 30 without', {'type': 'integer'}),
+	errors=(400, 401, 403), params=[query('days', 'How many days, to today: 1 to 731; 30 without', {'type': 'integer'}),
 		query('to', 'Last day, YYYY-MM-DD; today without')]))
 def get_dashboard(days: str = '30', to: str | None = None, ctx: Ctx = Depends(get_ctx)):
 	"""Spent, thrown out and used in time for stock, and items added, Log field totals and pick-from-a-list
-	counts for each custom entity turned on for the dashboard. A section the caller can't view is left out,
-	so the answer is never refused for that."""
+	counts for each custom entity turned on for the dashboard. Needs View on Dashboards; past that, a section
+	the caller can't view is left out, so the answer is never refused for that."""
+	ctx.require_module('dashboards', 'view')
 	return dashboard.dashboard(ctx, days, to)
 
 

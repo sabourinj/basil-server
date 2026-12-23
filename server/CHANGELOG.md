@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.17
+
+- **Dashboards have a level of their own**, like every other module: the admin page's Access lists **Dashboards** with None, View, Edit and Manage. None hides Dashboards in every app and `GET /api/basil/dashboard` refuses with a 403; any other level shows it (they're the same here, since Dashboards only shows figures). Each section on it still needs View on its own module, as before. Everyone starts at Edit, so nothing changes until an admin sets it; `GET /api/basil/me/modules` has `dashboards`.
+
 ## 0.8.16
 
 - **Dashboards.** `GET /api/basil/dashboard?days=30` (feature `dashboards`): over the last 7, 30 or 90 days or a year, stock's Spent, Thrown out (share and money), Used in time, Bought and Used, each beside the period of the same length just before and saying which way is better, with charts by day, week or month, spending by product group, and what was thrown out most.

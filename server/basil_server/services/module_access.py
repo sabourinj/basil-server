@@ -7,6 +7,9 @@ per-entity rights.
 * Manage sets it up as well: products and locations, the shopping lists themselves, chore
   definitions, meal plan sections, a custom entity's fields.
 
+Dashboards (/api/basil/dashboard) only show figures, so for them View, Edit and Manage are the same: anything
+but None shows the page. Each section on it still needs View on its own module (stock, a custom entity).
+
 No row means DEFAULT. Admins (grocy's ADMIN permission) can do everything and have no rows.
 A custom entity made after a user exists starts out None for them (hide_new_entity), so a new entity
 is admin-only until an admin opens it up.
@@ -22,7 +25,7 @@ from __future__ import annotations
 LEVELS = ('none', 'view', 'edit', 'manage')
 DEFAULT = 'edit'
 
-# The modules, in the order the admin page lists them, and the server feature flag each needs
+# The modules, in the order the admin page lists them, and the server feature flag each needs (None: always on)
 MODULES = (
 	('stock', 'Stock', 'FEATURE_FLAG_STOCK'),
 	('shopping_list', 'Shopping list', 'FEATURE_FLAG_SHOPPINGLIST'),
@@ -30,6 +33,7 @@ MODULES = (
 	('meal_plan', 'Meal plan', 'FEATURE_FLAG_RECIPES'),
 	('chores', 'Chores', 'FEATURE_FLAG_CHORES'),
 	('calendar', 'Calendar', 'FEATURE_FLAG_CALENDAR'),
+	('dashboards', 'Dashboards', None),
 )
 MODULE_NAMES = {m[0]: m[1] for m in MODULES}
 

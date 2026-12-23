@@ -252,7 +252,7 @@ def _user_modules(ctx: Ctx, user_id: int) -> dict:
 	is_admin = ctx.users.is_admin(user_id)
 	have = module_access.levels(ctx.db, user_id)
 	# Modules the server has switched off (grocy's feature flags) aren't offered
-	off = {m[0] for m in module_access.MODULES if not ctx.config[m[2]]}
+	off = {m[0] for m in module_access.MODULES if m[2] and not ctx.config[m[2]]}
 	return {
 		'is_admin': is_admin,
 		# Basil's apps show this user Scan alone, and the device can't change it (migration 9008)
