@@ -447,6 +447,10 @@ def set_kids(db: Database, config, entry_id: int, kids: list[int]) -> list[dict]
 	row = db.one('SELECT * FROM meal_plan WHERE id = ?', [entry_id])
 	if row is None or not is_school(db, entry_id):
 		raise NotFound('No school meal has that id')
+	# Once the meal is done (its time has passed), who had it is settled
+	settle(db, [row])
+	if _done(row):
+		raise GrocyError("That meal is done, so who had it can't change")
 	school = _users_by_section(config).get(row.get('section_id'), [])
 	if any(k not in school for k in kids):
 		raise GrocyError("Only the school's own users can have its meals")

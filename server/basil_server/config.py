@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-VERSION = '0.8.18'
+VERSION = '0.8.19'
 # What /api/system/info reports as grocy_version. Clients use it to check compatibility,
 # so it names the grocy release whose API this server follows.
 GROCY_API_VERSION = {'Version': '4.7.1', 'ReleaseDate': '2026-09-04'}
@@ -156,9 +156,10 @@ class Config:
 				self.settings['DEFAULT_LOCALE'] = options['locale']
 			if options.get('settings'):
 				self.settings.update(json.loads(options['settings']) if isinstance(options['settings'], str) else options['settings'])
-			# Home Assistant keeps certificates (e.g. from its Let's Encrypt app) in /ssl
+			# Home Assistant keeps certificates (e.g. from its Let's Encrypt app) in /ssl: always the add-on's
+			# Linux path, so joined with forward slashes wherever this runs
 			if options.get('ssl'):
-				ssl_dir = Path(os.environ.get('BASIL_SSL_DIR', '/ssl'))
+				ssl_dir = PurePosixPath(os.environ.get('BASIL_SSL_DIR', '/ssl'))
 				os.environ.setdefault('BASIL_SSL_CERTFILE', str(ssl_dir / (options.get('certfile') or 'fullchain.pem')))
 				os.environ.setdefault('BASIL_SSL_KEYFILE', str(ssl_dir / (options.get('keyfile') or 'privkey.pem')))
 

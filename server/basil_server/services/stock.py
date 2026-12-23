@@ -301,6 +301,19 @@ class StockService:
 
 	# ------------------------------------------------------------------ consume
 
+	@staticmethod
+	def _just_entry(entries: list[dict], stock_id, amount: float, where: str = '') -> list[dict]:
+		"""The one stock entry a label (or a pick) names, out of [entries]. It refuses when that entry is gone
+		(used up, removed) or holds less than [amount], rather than booking nothing: the product's other
+		stock isn't what was asked for."""
+		mine = [e for e in entries if e['stock_id'] == stock_id]
+		if not mine:
+			raise GrocyError(f"That item isn't in stock{where} any more: it was used up or removed")
+		have = sum(float(e['amount']) for e in mine)
+		if amount > have + EPSILON:
+			raise GrocyError(f'That item only has {have:g} left{where}')
+		return mine
+
 	def consume_product(self, product_id: int, amount: float, spoiled: bool, transaction_type: str,
 			specific_stock_entry_id='default', recipe_id=None, location_id=None, transaction_id=None,
 			allow_subproducts=False, consume_exact_amount=False) -> str:
@@ -328,7 +341,7 @@ class StockService:
 
 		entries = self.product_stock_entries(product_id, location_id, False, allow_subproducts)
 		if specific_stock_entry_id != 'default':
-			entries = [e for e in entries if e['stock_id'] == specific_stock_entry_id]
+			entries = self._just_entry(entries, specific_stock_entry_id, amount)
 
 		if location_id is None:
 			total = self.db.scalar('SELECT SUM(amount) FROM stock WHERE product_id = ?', [product_id]) or 0
@@ -463,7 +476,7 @@ class StockService:
 			raise GrocyError('Amount to be opened cannot be > current unopened stock amount (if supplied, at the desired location)')
 
 		if specific_stock_entry_id != 'default':
-			entries = [e for e in entries if e['stock_id'] == specific_stock_entry_id]
+			entries = self._just_entry(entries, specific_stock_entry_id, amount, ' unopened')
 
 		if transaction_id is None:
 			transaction_id = uniqid()
@@ -543,7 +556,7 @@ class StockService:
 			raise GrocyError('Amount to be transferred cannot be > current stock amount at the source location')
 
 		if specific_stock_entry_id != 'default':
-			entries = [e for e in entries if e['stock_id'] == specific_stock_entry_id]
+			entries = self._just_entry(entries, specific_stock_entry_id, amount, ' at the source location')
 
 		if transaction_id is None:
 			transaction_id = uniqid()

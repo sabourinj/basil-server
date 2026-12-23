@@ -188,6 +188,7 @@ class Heartbeat(Model):
 	uptime_sec: int | None = None
 	item_count: int | None = None
 	sync_age_sec: int | None = None
+	admin_url: str | None = Field(None, description="The device's own web admin page, for the server's admin page to link to")
 
 
 class ConfigVersion(Model):

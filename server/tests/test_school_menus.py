@@ -328,6 +328,11 @@ def test_several_schools_each_with_their_kids(api, admin, meals, mealviewer, mon
 	api.put(f"/basil/school-meals/{leftovers['created_object_id']}/kids", {'kids': []}, expect=404)
 	api.put(f"/basil/school-meals/{lunch['id']}/kids", {'kids': [sam]}, expect=200)
 	assert api.get(f"/objects/meal_plan/{lunch['id']}")['basil_school_kids'][0]['on'] is True
+	# Once it's done, who had it is settled
+	tue = rows[('2030-03-05', meals['Kids Lunch'])]
+	api.put(f"/objects/meal_plan/{tue['id']}", {'done': 1})
+	assert 'done' in api.put(f"/basil/school-meals/{tue['id']}/kids", {'kids': []}, expect=400)['error_message']
+	assert api.get(f"/objects/meal_plan/{tue['id']}")['basil_school_kids'][0]['on'] is True
 
 	# One school can't be read: the other still syncs, and the status says which
 	middle['error'] = GrocyError("Couldn't reach MealViewer: down", 502)

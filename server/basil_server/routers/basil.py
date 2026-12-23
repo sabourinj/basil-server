@@ -28,7 +28,9 @@
 	GET  /api/basil/devices/me/config                             the calling device's settings and MQTT broker
 	POST /api/basil/devices/me/heartbeat                          {"version", "scanner_connected", "queue_depth",
 	                                                              "last_scan", "last_result", "uptime_sec", "item_count",
-	                                                              "sync_age_sec"} -> config_version
+	                                                              "sync_age_sec", "admin_url"} -> config_version; the
+	                                                              admin page links to admin_url, or else to port 8088
+	                                                              where the heartbeat came from on the home network
 	(see services/devices.py)
 	GET  /api/basil/me                                            {"scan_only", "ai_allowed"}: what an admin set for
 	                                                              the caller that the apps follow (feature "user_options")
@@ -159,7 +161,7 @@ def device_config(request: Request, ctx: Ctx = Depends(get_ctx)):
 def device_heartbeat(request: Request, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	device = _this_device(request, ctx)
 	with ctx.db.transaction():
-		devices.heartbeat(ctx.db, device, body)
+		devices.heartbeat(ctx.db, device, body, request.client.host if request.client else None)
 	return {'config_version': device['config_version']}
 
 
