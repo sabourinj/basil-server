@@ -315,9 +315,26 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 .row-dragging { cursor:grabbing; -webkit-user-select:none; user-select:none; }
 .row-dragging * { cursor:grabbing !important; }
 [hidden] { display:none !important; }
+/* Each card's title leads with a small icon of what it's about, in Basil green */
+h2:has(> .hi) { display:flex; align-items:center; gap:.5em; }
+h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
 </style>
 </head>
 <body>
+<!-- The cards' title icons (Material's, and a barcode), drawn once and used by each <h2> -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-status" viewBox="0 0 24 24"><path d="M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1zM7 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></symbol>
+  <symbol id="i-accounts" viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></symbol>
+  <symbol id="i-ai" viewBox="0 0 24 24"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></symbol>
+  <symbol id="i-lookup" viewBox="0 0 24 24"><path d="M2 5h2v14H2zm3 0h1v14H5zm2 0h3v14H7zm4 0h1v14h-1zm3 0h2v14h-2zm3 0h1v14h-1zm2 0h3v14h-3z"/></symbol>
+  <symbol id="i-account" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/></symbol>
+  <symbol id="i-devices" viewBox="0 0 24 24"><path d="M4 6h18V4H4c-1.1 0-2 .9-2 2v11H0v3h14v-3H4V6zm19 2h-6c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V9c0-.55-.45-1-1-1zm-1 9h-4v-7h4v7z"/></symbol>
+  <symbol id="i-printer" viewBox="0 0 24 24"><path d="M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z"/></symbol>
+  <symbol id="i-school" viewBox="0 0 24 24"><path d="M5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82zM12 3 1 9l11 6 9-4.91V17h2V9L12 3z"/></symbol>
+  <symbol id="i-mqtt" viewBox="0 0 24 24"><path d="M13 22h8v-7h-3v-4h-5V9h3V2H8v7h3v2H6v4H3v7h8v-7H8v-2h8v2h-3z"/></symbol>
+  <symbol id="i-db" viewBox="0 -960 960 960"><path d="M480-520q150 0 255-47t105-113q0-66-105-113t-255-47q-150 0-255 47T120-680q0 66 105 113t255 47Zm0 100q41 0 102.5-8.5T701-456q57-19 98-49.5t41-74.5v100q0 44-41 74.5T701-356q-57 19-118.5 27.5T480-320q-41 0-102.5-8.5T259-356q-57-19-98-49.5T120-480v-100q0 44 41 74.5t98 49.5q57 19 118.5 27.5T480-420Zm0 200q41 0 102.5-8.5T701-256q57-19 98-49.5t41-74.5v100q0 44-41 74.5T701-156q-57 19-118.5 27.5T480-120q-41 0-102.5-8.5T259-156q-57-19-98-49.5T120-280v-100q0 44 41 74.5t98 49.5q57 19 118.5 27.5T480-220Z"/></symbol>
+  <symbol id="i-grocy" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></symbol>
+</svg>
 <main>
 <h1 aria-label="Basil Server"><span>Basil</span><img src="logo.png" class="sprig" alt="" draggable="false"><span class="module">Server</span></h1>
 
@@ -339,7 +356,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   <div class="cols">
   <div class="card status-card">
-    <h2>Status</h2>
+    <h2><svg class="hi" aria-hidden="true"><use href="#i-status"/></svg>Status</h2>
     <div id="health" class="health" role="status"></div>
     <dl id="server"></dl>
     <p class="hint">In the Basil app, tap Scan QR code and scan a key's QR code (an account's API keys, under Accounts). You can also type the
@@ -361,7 +378,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   <!-- People: who signs in, what they may use, and the AI and catalogs Basil asks -->
   <div class="group">
   <details class="card fold" id="users-card" data-fold="users" hidden>
-    <summary><h2>Accounts</h2><span class="sum" id="users-sum"></span></summary>
+    <summary><h2><svg class="hi" aria-hidden="true"><use href="#i-accounts"/></svg>Accounts</h2><span class="sum" id="users-sum"></span></summary>
     <div id="users"></div>
     <div class="row sep" id="new-user-row"><button type="button" id="new-user">New user</button>
       <button type="button" class="secondary" id="new-service">New service</button></div>
@@ -384,7 +401,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   </details>
 
   <details class="card fold" id="ai-card" data-fold="ai" hidden>
-    <summary><h2>Intelligence</h2><span class="sum" id="ai-sum"></span></summary>
+    <summary><h2><svg class="hi" aria-hidden="true"><use href="#i-ai"/></svg>Intelligence</h2><span class="sum" id="ai-sum"></span></summary>
     <p class="hint" style="margin-top:0">Basil's AI features (filling in new products, shelf life, prices, meal ideas)
       use Google Gemini. With a key here, every Basil app with AI turned on uses it, so phones and browsers don't
       need their own. The key stays on this server. Choose who may use it under Accounts.</p>
@@ -399,7 +416,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   </details>
 
   <details class="card fold" id="lookup-card" data-fold="lookup" hidden>
-    <summary><h2>Product lookup</h2><span class="sum" id="lookup-sum"></span></summary>
+    <summary><h2><svg class="hi" aria-hidden="true"><use href="#i-lookup"/></svg>Product lookup</h2><span class="sum" id="lookup-sum"></span></summary>
     <p class="hint" style="margin-top:0">When a Basil app scans a barcode this server doesn't know, the server can ask
       these catalogs for its name, brand and picture, top to bottom, and the app adds the product from the first that
       knows it. Drag a catalog by its handle, or use the arrow keys on the handle, to change the order. With every
@@ -409,7 +426,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   </div>
 
   <details class="card fold" id="account-card" data-fold="account">
-    <summary><h2>My Account</h2><span class="sum" id="account-sum"></span></summary>
+    <summary><h2><svg class="hi" aria-hidden="true"><use href="#i-account"/></svg>My Account</h2><span class="sum" id="account-sum"></span></summary>
     <div class="row account-head"><dl><dt>Signed in as</dt><dd id="whoami"></dd></dl>
       <span id="signout-row"><button class="secondary" id="signout">Sign out</button></span></div>
     <form id="pw-form" class="sep">
@@ -426,7 +443,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   <!-- Devices -->
   <div class="group">
   <details class="card fold" id="devices-card" data-fold="devices" hidden>
-    <summary><h2>Devices</h2><span class="sum" id="devices-sum"></span></summary>
+    <summary><h2><svg class="hi" aria-hidden="true"><use href="#i-devices"/></svg>Devices</h2><span class="sum" id="devices-sum"></span></summary>
     <p class="hint" style="margin-top:0">Basil Capture scanners and Basil Bulk panels pair with this server. Add one,
       then scan the pairing code with a Capture's barcode scanner (or type it on its web page, port 8088), or type the
       address and code on a Bulk panel's screen. Each device gets its own key, and you change its settings here.
@@ -437,7 +454,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   </details>
 
   <details class="card fold" id="printer-card" data-fold="printer" hidden>
-    <summary><h2>Label printer</h2><span class="sum" id="printer-sum"></span></summary>
+    <summary><h2><svg class="hi" aria-hidden="true"><use href="#i-printer"/></svg>Label printer</h2><span class="sum" id="printer-sum"></span></summary>
     <p class="hint" style="margin-top:0">Basil apps print product and stock labels through this server, which sends
       each label to a label printer service such as
       <a href="https://github.com/sabourinj/brotherql_grocylabels" target="_blank" rel="noopener">brotherql_grocylabels</a>.
@@ -453,7 +470,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   </details>
 
   <details class="card fold" id="school-card" data-fold="school" hidden>
-    <summary><h2>School menu</h2><span class="sum" id="school-sum"></span></summary>
+    <summary><h2><svg class="hi" aria-hidden="true"><use href="#i-school"/></svg>School menu</h2><span class="sum" id="school-sum"></span></summary>
     <p class="hint" style="margin-top:0">Each school day's lunch goes in the meal plan, from the school's online menu:
       just the main dish, such as “Chicken Fingers”, in a meal with nothing else planned. Days off are skipped. The
       server looks two weeks ahead every 6 hours. School meals stay on the school's day, and are done once eaten;
@@ -486,7 +503,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   </details>
 
   <details class="card fold" id="mqtt-card" data-fold="mqtt" hidden>
-    <summary><h2>MQTT broker</h2><span class="sum" id="mqtt-sum"></span></summary>
+    <summary><h2><svg class="hi" aria-hidden="true"><use href="#i-mqtt"/></svg>MQTT broker</h2><span class="sum" id="mqtt-sum"></span></summary>
     <p class="hint" style="margin-top:0">Basil Capture's scanners and their screens talk over MQTT, through a broker you
       run yourself, such as Home Assistant's
       <a href="https://github.com/home-assistant/addons/tree/master/mosquitto" target="_blank" rel="noopener">Mosquitto add-on</a>. Give its address on your home network and a user for
@@ -509,7 +526,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   <!-- Data -->
   <div class="group">
   <details class="card fold" id="db-card" data-fold="db" hidden>
-    <summary><h2>Database</h2><span class="sum" id="db-sum"></span></summary>
+    <summary><h2><svg class="hi" aria-hidden="true"><use href="#i-db"/></svg>Database</h2><span class="sum" id="db-sum"></span></summary>
     <dl id="db-summary"></dl>
     <h3 class="sub">Rows</h3>
     <dl id="db-tables" class="counts"></dl>
@@ -578,7 +595,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   <!-- The import wizard: shown alone while it's open -->
   <div class="card" id="grocy-card" hidden>
-    <h2>Import from Grocy</h2>
+    <h2><svg class="hi" aria-hidden="true"><use href="#i-grocy"/></svg>Import from Grocy</h2>
     <div id="grocy-wizard" class="wiz"></div>
   </div>
   </div>

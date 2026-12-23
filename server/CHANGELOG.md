@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.23
+
+- **Each card on the admin page leads with an icon** of what it's about, in Basil green: Status, Accounts, Intelligence, Product lookup, My Account, Devices, Label printer, School menu, MQTT broker, Database and Import from Grocy. The Database page's Tables and SQL cards have one too.
+
 ## 0.8.22
 
 - **Adding many products to the shopping list leaves off Do Not Buy.** `POST /api/stock/shoppinglist/add-missing-products`, `add-overdue-products` and `add-expired-products` skip a product marked Do Not Buy, as Basil Web and Android already did, so another grocy app pointed at Basil Server (such as Home Assistant's grocy integration) no longer puts it back on the list. Adding one on its own with `add-product` still works (sabourinj/Basil#8).
