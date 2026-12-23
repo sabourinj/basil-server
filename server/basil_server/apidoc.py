@@ -560,6 +560,67 @@ class FieldLogRemoved(Model):
 	total: float
 
 
+# ---------------------------------------------------------------- /api/basil/dashboard
+
+class DashboardBucket(Model):
+	start: str = Field(description='First day, YYYY-MM-DD')
+	end: str = Field(description='Last day, YYYY-MM-DD')
+	label: str = Field(description='What a chart writes under it: "Dec 15", or "Dec" by month')
+
+
+class DashboardKpi(Model):
+	key: str = Field(description='spent, thrown_out, thrown_out_value, used_in_time, bought, used; added, log:<field id>')
+	label: str = Field(description='What the apps call it, e.g. "Thrown out"')
+	kind: Literal['money', 'percent', 'count', 'amount'] = Field(description='money in the currency; percent from 0 to 100; '
+		'amount in unit')
+	value: float | None = Field(description='Over the period; null where there was nothing to work it out from')
+	previous: float | None = Field(description='Over the period of the same length just before')
+	better: Literal['up', 'down'] | None = Field(description='Which way is good; null for neither')
+	unit: str | None = Field(None, description="A Log field's unit, e.g. minutes")
+	detail: str | None = Field(None, description='A line under the figure, e.g. "9 of 120 things finished"')
+
+
+class DashboardSeries(Model):
+	label: str = Field(description='e.g. "Used", or a person')
+	values: list[float] = Field(description='One per bucket')
+
+
+class DashboardRow(Model):
+	label: str
+	value: float
+
+
+class DashboardChart(Model):
+	key: str
+	title: str
+	type: Literal['bars', 'breakdown'] = Field(description='bars: series over the buckets, stacked; breakdown: rows, biggest first')
+	kind: Literal['money', 'percent', 'count', 'amount']
+	unit: str | None = None
+	series: list[DashboardSeries] | None = Field(None, description='For bars')
+	rows: list[DashboardRow] | None = Field(None, description='For a breakdown')
+
+
+class DashboardSection(Model):
+	key: str = Field(description='stock, or entity:<id>')
+	title: str
+	entity_id: int | None = Field(description='The custom entity, userentities.id; null for stock')
+	kpis: list[DashboardKpi]
+	charts: list[DashboardChart]
+
+
+class Dashboard(Model):
+	days: int
+	from_: str = Field(alias='from', description='First day of the period, YYYY-MM-DD')
+	to: str = Field(description='Last day, today unless asked for another')
+	previous_from: str = Field(description='The period just before, of the same length')
+	previous_to: str
+	bucket: Literal['day', 'week', 'month'] = Field(description='By day up to 14 days, by week (from Monday) up to 120, by month beyond')
+	buckets: list[DashboardBucket]
+	currency: str = Field(description="The server's currency, e.g. USD")
+	sections: list[DashboardSection] = Field(description='Stock, if the caller can view it, then each custom entity on the '
+		'dashboard that they can view')
+
+
 class RecipeSteps(Model):
 	steps: list[str] = Field(description='In order, plain text')
 	saved: bool = Field(description="Basil's saved steps; false: read from the recipe's description (none saved yet, or it was edited elsewhere)")

@@ -97,7 +97,7 @@ def _flag(v):
 
 
 def _clean_userfield(entity: str, body: dict):
-	"""Basil's settings on custom fields (migrations 9012, 9015 and 9024), custom entities (9015, 9018 and 9027)
+	"""Basil's settings on custom fields (migrations 9012, 9015 and 9024), custom entities (9015, 9018, 9027 and 9028)
 	and meal periods (9027),
 	checked: lookup is saved as its JSON text, a code prefix in capitals without its dash."""
 	if entity == 'userentities':
@@ -105,7 +105,7 @@ def _clean_userfield(entity: str, body: dict):
 			body['code_prefix'] = item_codes.clean_prefix(body['code_prefix'])
 		if 'code_next' in body:
 			body['code_next'] = item_codes.clean_next(body['code_next'])
-		for key in ('codes_on_cards', 'print_labels'):
+		for key in ('codes_on_cards', 'print_labels', 'show_on_dashboard'):
 			if key in body:
 				body[key] = _flag(body[key])
 	if entity == 'meal_plan_sections' and 'suggest' in body:

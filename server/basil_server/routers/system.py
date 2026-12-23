@@ -62,6 +62,8 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				# item codes and labels for custom entities, /api/basil/items (migration 9015)
 				('item_labels', True),
 				('codes_on_cards', True),  # userentities.codes_on_cards: a list's cards may leave out item codes (migration 9018)
+				# /api/basil/dashboard, and userentities.show_on_dashboard (migration 9028)
+				('dashboards', True),
 				# store labels (deli, meat counter): by-barcode finds another package of the same item, and
 				# catalogs aren't asked about them (services/variable_measure.py)
 				('variable_measure', True),
