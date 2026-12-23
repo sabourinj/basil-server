@@ -51,7 +51,7 @@
 	                                                              (feature "start_screen")
 	PUT  /api/basil/me/start                                      {"screen": "entity/3"}: saves it; null goes back
 	                                                              to the default
-	GET  /api/basil/me/views                                      {"stock_sort", "chores_view", "chores_mine", "entities": {"3": "list"}}:
+	GET  /api/basil/me/views                                      {"stock_sort", "chores_view", "chores_mine", "plan_days", "entities": {"3": "list"}}:
 	                                                              how the caller's lists are shown, null for the
 	                                                              apps' defaults (feature "view_prefs")
 	PUT  /api/basil/me/views                                      any of those keys; one left out stays, null resets

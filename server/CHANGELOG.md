@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.15
+
+- **Plan's Days to show follows the person.** `/api/basil/me/views` has `plan_days`: 1, 3, 5 or 7, or null for the apps' default (migration 9029). Set on one phone or browser, it's the same on all of them, like Stock's sort and Chores' view. A server that returns no `plan_days` doesn't keep it, so the apps keep their own.
+- **Google Drive backups go in Basil/Backup**: a Backup folder inside a Basil folder at the top of the Drive, rather than "Basil backups" at the top. The old folder moves there with its backups at the next backup or connection test, so they're still pruned. (The server sees only the folders it made, so a Basil folder made by hand in Drive isn't used: it makes its own.) A WebDAV target goes where its address says, as before.
+
 ## 0.8.14
 
 - **People fields.** A custom field can be of type `user`: its value is the ids of one or more of the household's users, comma-separated (`"1,3"`), so an item names who it belongs to by who they are rather than by a name typed in. The server checks that each id is a user, a deleted user is taken out of every such field, and `GET /api/system/info` lists the feature as `user_fields`. It's the groundwork for someday limiting what each person sees.

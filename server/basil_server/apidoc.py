@@ -131,6 +131,7 @@ class Views(Model):
 	stock_sort: Literal['smart', 'due', 'purchased', 'name'] | None = None
 	chores_view: Literal['when', 'person'] | None = None
 	chores_mine: bool | None = None
+	plan_days: Literal[1, 3, 5, 7] | None = Field(None, description='How many days Plan shows at a time. null is the apps\' default')
 	entities: dict[str, Literal['list', 'grid', 'tiles'] | None] | None = Field(None,
 		description='Each custom entity\'s view, by its id. null resets one')
 

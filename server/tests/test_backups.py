@@ -467,7 +467,12 @@ class FakeGoogle:
 			self.files[file_id] = {**meta, 'id': file_id, 'trashed': False}
 			return httpx.Response(200, json={'id': file_id})
 		if parts.path == '/drive/v3/files' and request.method == 'GET':
-			folder = parse_qs(parts.query)['q'][0].split("'")[1]
+			q = parse_qs(parts.query)['q'][0]
+			if q.startswith('name = '):  # a folder at the top, by name
+				name = q.split("'")[1]
+				return httpx.Response(200, json={'files': [{'id': f['id']} for f in self.files.values() if f['name'] == name
+					and f.get('mimeType') == backup_targets.FOLDER_MIME and not f.get('parents') and not f['trashed']]})
+			folder = q.split("'")[1]
 			listed = [{'id': f['id'], 'name': f['name']} for f in self.files.values()
 				if folder in f.get('parents', []) and not f['trashed']]
 			return httpx.Response(200, json={'files': listed})
@@ -477,7 +482,11 @@ class FakeGoogle:
 				return httpx.Response(404, json={'error': {'message': 'File not found'}})
 			if request.method == 'PATCH':
 				f.update(json.loads(request.content))
-			return httpx.Response(200, json={'id': f['id'], 'trashed': f['trashed']})
+				query = parse_qs(parts.query)
+				if 'addParents' in query:
+					gone = query.get('removeParents', [''])[0].split(',')
+					f['parents'] = [p for p in f.get('parents', []) if p not in gone] + query['addParents']
+			return httpx.Response(200, json={'id': f['id'], 'name': f['name'], 'parents': f.get('parents', []), 'trashed': f['trashed']})
 		return httpx.Response(400, json={'error': {'message': 'unexpected ' + url}})
 
 
@@ -490,12 +499,37 @@ def google(monkeypatch):
 	return fake
 
 
+def test_the_folder_from_before_moves_into_basil_backup(api, config, google, monkeypatch):
+	"""Before 0.8.15 backups went in "Basil backups" at the top of the Drive: it moves, backups and all."""
+	api.put('/admin/backups', {'keep': 2, 'cloud': {'type': 'gdrive', 'client_id': CLIENT_ID, 'client_secret': 'example-secret'}})
+	api.post('/admin/backups/gdrive/connect')
+	google.pending = 0
+	assert api.post('/admin/backups/gdrive/poll')['state'] == 'connected'
+	google.files['old'] = {'id': 'old', 'name': 'Basil backups', 'mimeType': backup_targets.FOLDER_MIME, 'trashed': False}
+	for day in (1, 2):
+		google.files[f'b{day}'] = {'id': f'b{day}', 'name': f'basil-backup-2026120{day}-030005.zip', 'parents': ['old'], 'trashed': False}
+	cloud = backup_targets.raw(config)
+	config.save_server_settings({'backup_cloud': {**cloud, 'folder_id': 'old'}})
+
+	clock = _clock(monkeypatch)
+	clock[0] = dt.datetime(2026, 12, 3, 3, 0, 5)
+	r = api.post('/admin/backups/run')
+	assert r['ok'] and r['cloud']['removed'] == 1 and google.files['b1']['trashed'] and not google.files['b2']['trashed']
+	basil = next(f for f in google.files.values() if f['name'] == 'Basil')
+	assert google.files['old']['name'] == 'Backup' and google.files['old']['parents'] == [basil['id']]
+	assert not [f for f in google.files.values() if f['name'] == 'Backup' and f['id'] != 'old']
+	# Once moved, it stays put
+	clock[0] = dt.datetime(2026, 12, 4, 3, 0, 5)
+	assert api.post('/admin/backups/run')['ok']
+	assert len([f for f in google.files.values() if f['name'] == 'Basil']) == 1
+
+
 def test_google_drive_connects_and_gets_the_backups(api, config, google, monkeypatch):
 	assert 'Save a Google Drive client' in api.post('/admin/backups/gdrive/connect', expect=400)['error_message']
 	api.put('/admin/backups', {'keep': 2, 'cloud': {'type': 'gdrive', 'client_id': CLIENT_ID, 'client_secret': 'example-secret'}})
 	cloud = api.get('/admin/backups')['cloud']
 	assert cloud == {'type': 'gdrive', 'client_id': CLIENT_ID, 'client_secret_set': True, 'connected': False,
-		'account': None, 'folder': 'Basil backups'}
+		'account': None, 'folder': 'Basil/Backup'}
 	assert 'Connect Google Drive first' in api.post('/admin/backups/test', expect=400)['error_message']
 
 	code = api.post('/admin/backups/gdrive/connect')
@@ -508,9 +542,11 @@ def test_google_drive_connects_and_gets_the_backups(api, config, google, monkeyp
 	text = json.dumps(api.get('/admin/backups'))
 	assert 'example-secret' not in text and 'refresh-1' not in text
 
-	assert 'as alex@example.com' in api.post('/admin/backups/test')['message']
-	folders = [f for f in google.files.values() if f.get('mimeType') == backup_targets.FOLDER_MIME]
-	assert len(folders) == 1 and folders[0]['name'] == 'Basil backups'
+	assert 'as alex@example.com; backups go in its "Basil/Backup" folder' in api.post('/admin/backups/test')['message']
+	basil = [f for f in google.files.values() if f.get('mimeType') == backup_targets.FOLDER_MIME and f['name'] == 'Basil']
+	assert len(basil) == 1 and not basil[0].get('parents')  # at the top of the Drive
+	folders = [f for f in google.files.values() if f.get('mimeType') == backup_targets.FOLDER_MIME and f['name'] == 'Backup']
+	assert len(folders) == 1 and folders[0]['parents'] == [basil[0]['id']]
 
 	clock = _clock(monkeypatch)
 	for day in (1, 2, 3):
@@ -523,11 +559,13 @@ def test_google_drive_connects_and_gets_the_backups(api, config, google, monkeyp
 	assert in_drive['basil-backup-20261201-030005.zip']['trashed']  # to the trash, not deleted
 	assert 'grocy.db' in zipfile.ZipFile(io.BytesIO(in_drive['basil-backup-20261203-030005.zip']['data'])).namelist()
 
-	# A folder that went to the trash is made again
+	# A folder that went to the trash is made again, in the same Basil folder
 	clock[0] = dt.datetime(2026, 12, 4, 3, 0, 5)
 	folders[0]['trashed'] = True
 	assert api.post('/admin/backups/run')['ok']
-	assert len([f for f in google.files.values() if f.get('mimeType') == backup_targets.FOLDER_MIME]) == 2
+	again = [f for f in google.files.values() if f['name'] == 'Backup' and not f['trashed']]
+	assert len(again) == 1 and again[0]['parents'] == [basil[0]['id']]
+	assert len([f for f in google.files.values() if f['name'] == 'Basil']) == 1
 
 	# The access token runs out: the refresh token gets another
 	backup_targets._tokens.clear()

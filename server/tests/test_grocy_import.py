@@ -217,7 +217,7 @@ def test_import_from_grocy(grocy, client, config):
 	assert admin.get('/basil/me/nav') == {'items': ['shop', 'scan']}
 	assert admin.get('/basil/me/start') == {'screen': 'shop'}
 	pets_now = next(e['id'] for e in admin.get('/objects/userentities') if e['name'] == 'pets')
-	assert admin.get('/basil/me/views') == {'stock_sort': 'name', 'chores_view': None, 'chores_mine': False, 'entities': {str(pets_now): 'list'}}
+	assert admin.get('/basil/me/views') == {'stock_sort': 'name', 'chores_view': None, 'chores_mine': False, 'plan_days': None, 'entities': {str(pets_now): 'list'}}
 	assert sqlite3.connect(config.db_path).execute('SELECT COUNT(*) FROM basil_user_preferences').fetchone()[0] == 1
 	panel = Api(client, bulk['api_key']).get('/basil/devices/me/config')
 	assert panel['device']['kind'] == 'bulk' and panel['mqtt'] is None

@@ -9,8 +9,8 @@ Google Drive
 	Input devices", whose sign-in needs no address for Google to send the browser back to (a home server
 	usually has none). Connecting shows a code to enter at google.com/device, from any phone or computer;
 	the server waits for the answer and keeps the refresh token. It asks only for drive.file: it sees the
-	files it made (a "Basil backups" folder and what's in it) and nothing else in the Drive. Old backups
-	go to the Drive's trash, which empties itself after 30 days.
+	files it made (a Basil folder at the top of the Drive, its Backup folder, and the backups in it) and
+	nothing else in the Drive. Old backups go to the Drive's trash, which empties itself after 30 days.
 
 WebDAV
 	A folder's address, a username and a password (an app password, best), for Nextcloud, ownCloud, a
@@ -39,7 +39,9 @@ DRIVE_FILES = 'https://www.googleapis.com/drive/v3/files'
 DRIVE_UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable'
 DRIVE_ABOUT = 'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)'
 DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
-DRIVE_FOLDER_NAME = 'Basil backups'
+DRIVE_PARENT = 'Basil'  # at the top of the Drive
+DRIVE_FOLDER = 'Backup'  # in it: the backups
+DRIVE_FOLDER_NAME = f'{DRIVE_PARENT}/{DRIVE_FOLDER}'
 FOLDER_MIME = 'application/vnd.google-apps.folder'
 TYPES = ('gdrive', 'webdav')
 
@@ -258,20 +260,40 @@ class GoogleDrive:
 			return None
 
 	def folder(self) -> str:
-		"""The Basil backups folder's id, made when there's none (or it went to the trash)."""
+		"""The Backup folder's id, in the Basil folder at the top of the Drive, made when there's none (or it
+		went to the trash). The folder from before 0.8.15, "Basil backups" at the top, moves there with its
+		backups, so they're still pruned."""
 		folder_id = self.s.get('folder_id')
 		if folder_id:
-			res = self._call('GET', f'{DRIVE_FILES}/{quote(folder_id)}', params={'fields': 'id,trashed'})
-			if res.status_code == 200 and not res.json().get('trashed'):
+			res = self._call('GET', f'{DRIVE_FILES}/{quote(folder_id)}', params={'fields': 'id,name,parents,trashed'})
+			found = res.json() if res.status_code == 200 else {}
+			if found and not found.get('trashed'):
+				if found.get('name') != DRIVE_FOLDER:
+					params = {'addParents': self._parent(), 'fields': 'id'}
+					if found.get('parents'):
+						params['removeParents'] = ','.join(found['parents'])
+					self._check(self._call('PATCH', f'{DRIVE_FILES}/{quote(folder_id)}', params=params,
+						json={'name': DRIVE_FOLDER}), f'move the backups to {DRIVE_FOLDER_NAME}')
 				return folder_id
 		res = self._check(self._call('POST', DRIVE_FILES, params={'fields': 'id'},
-			json={'name': DRIVE_FOLDER_NAME, 'mimeType': FOLDER_MIME}), 'make the Basil backups folder')
+			json={'name': DRIVE_FOLDER, 'mimeType': FOLDER_MIME, 'parents': [self._parent()]}), f'make the {DRIVE_FOLDER_NAME} folder')
 		folder_id = res.json()['id']
 		self.s['folder_id'] = folder_id
 		current = raw(self.config)
 		if current and current.get('type') == 'gdrive' and current.get('client_id') == self.s['client_id']:
 			self.config.save_server_settings({'backup_cloud': {**current, 'folder_id': folder_id}})
 		return folder_id
+
+	def _parent(self) -> str:
+		"""The Basil folder at the top of the Drive: one this server made before, or a new one. (drive.file
+		sees only folders it made, so a Basil folder made by hand is another folder.)"""
+		q = f"name = '{DRIVE_PARENT}' and mimeType = '{FOLDER_MIME}' and 'root' in parents and trashed = false"
+		found = self._check(self._call('GET', DRIVE_FILES, params={'q': q, 'fields': 'files(id)', 'pageSize': '1'}),
+			f'find the {DRIVE_PARENT} folder').json().get('files') or []
+		if found:
+			return found[0]['id']
+		return self._check(self._call('POST', DRIVE_FILES, params={'fields': 'id'},
+			json={'name': DRIVE_PARENT, 'mimeType': FOLDER_MIME}), f'make the {DRIVE_PARENT} folder').json()['id']
 
 	def test(self) -> str:
 		self.folder()

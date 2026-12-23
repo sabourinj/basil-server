@@ -262,21 +262,24 @@ def test_each_user_keeps_their_own_views(api, client):
 	"""/basil/me/views: Stock's sort, Chores' view and each list's view follow the user (migration 9013)."""
 	uid, sam = _user(api, client)
 	assert 'view_prefs' in api.get('/system/info')['server']['features']
-	assert sam.get('/basil/me/views') == {'stock_sort': None, 'chores_view': None, 'chores_mine': False, 'entities': {}}
+	assert sam.get('/basil/me/views') == {'stock_sort': None, 'chores_view': None, 'chores_mine': False, 'plan_days': None, 'entities': {}}
 	pets = api.post('/objects/userentities', {'name': 'vpets', 'caption': 'Pets'})['created_object_id']
 	saved = sam.put('/basil/me/views', {'stock_sort': 'due', 'chores_view': 'person', 'chores_mine': True, 'entities': {str(pets): 'tiles', '9999': 'list'}}, expect=200)
-	assert saved == {'stock_sort': 'due', 'chores_view': 'person', 'chores_mine': True, 'entities': {str(pets): 'tiles'}}
+	assert saved == {'stock_sort': 'due', 'chores_view': 'person', 'chores_mine': True, 'plan_days': None, 'entities': {str(pets): 'tiles'}}
 	# A key left out stays; null resets
 	got = sam.put('/basil/me/views', {'chores_view': None}, expect=200)
 	assert got['stock_sort'] == 'due' and got['chores_mine'] is True and got['chores_view'] is None
 	assert sam.put('/basil/me/views', {'entities': {str(pets): None}}, expect=200)['entities'] == {}
 	sam.put('/basil/me/views', {'entities': {str(pets): 'list'}}, expect=200)
-	for bad in ({'stock_sort': 'price'}, {'chores_view': 'due'}, {'chores_mine': 'yes'}, {'entities': {'x': 'list'}}, {'entities': {str(pets): 'table'}}):
+	# Plan's days to show (migration 9029)
+	assert sam.put('/basil/me/views', {'plan_days': 5}, expect=200)['plan_days'] == 5
+	assert sam.get('/basil/me/views')['stock_sort'] == 'due'
+	for bad in ({'plan_days': 4}, {'plan_days': '5'}, {'plan_days': True}, {'stock_sort': 'price'}, {'chores_view': 'due'}, {'chores_mine': 'yes'}, {'entities': {'x': 'list'}}, {'entities': {str(pets): 'table'}}):
 		sam.put('/basil/me/views', bad, expect=400)
 	# Shares the row with the start screen without clearing it
 	sam.put('/basil/me/start', {'screen': 'shop'}, expect=200)
 	assert sam.get('/basil/me/views')['stock_sort'] == 'due'
-	assert api.get('/basil/me/views') == {'stock_sort': None, 'chores_view': None, 'chores_mine': False, 'entities': {}}  # admin's own
+	assert api.get('/basil/me/views') == {'stock_sort': None, 'chores_view': None, 'chores_mine': False, 'plan_days': None, 'entities': {}}  # admin's own
 	# Deleting the list drops its view
 	api.delete(f'/objects/userentities/{pets}')
 	assert sam.get('/basil/me/views')['entities'] == {}

@@ -72,23 +72,24 @@ def set_start_screen(db: Database, user_id: int, screen: str | None) -> None:
 STOCK_SORTS = ('smart', 'due', 'purchased', 'name')
 CHORES_VIEWS = ('when', 'person')
 ENTITY_VIEWS = ('list', 'grid', 'tiles')
+PLAN_DAYS = (1, 3, 5, 7)
 
 
 def views(db: Database, user_id: int) -> dict:
-	"""{"stock_sort", "chores_view", "chores_mine", "entities": {"3": "list"}}: null (or no entry) means the
-	apps' default; chores_mine is false unless set."""
-	row = db.one('SELECT stock_sort, chores_view, chores_mine FROM basil_user_preferences WHERE user_id = ?', [user_id]) or {}
+	"""{"stock_sort", "chores_view", "chores_mine", "plan_days", "entities": {"3": "list"}}: null (or no entry)
+	means the apps' default; chores_mine is false unless set."""
+	row = db.one('SELECT stock_sort, chores_view, chores_mine, plan_days FROM basil_user_preferences WHERE user_id = ?', [user_id]) or {}
 	entities = {str(r['userentity_id']): r['view'] for r in db.query(
 		'SELECT userentity_id, view FROM basil_entity_views WHERE user_id = ? ORDER BY userentity_id', [user_id])}
 	return {'stock_sort': row.get('stock_sort'), 'chores_view': row.get('chores_view'),
-		'chores_mine': bool(row.get('chores_mine')), 'entities': entities}
+		'chores_mine': bool(row.get('chores_mine')), 'plan_days': row.get('plan_days'), 'entities': entities}
 
 
 def clean_views(body) -> dict:
 	"""The parts of a PUT that are present, checked. A key left out stays as it is; null resets it, and in
 	"entities" a null view resets that entity."""
 	if not isinstance(body, dict):
-		raise GrocyError('Send {"stock_sort", "chores_view", "chores_mine", "entities"}, any of them')
+		raise GrocyError('Send {"stock_sort", "chores_view", "chores_mine", "plan_days", "entities"}, any of them')
 	out = {}
 	for key, allowed in (('stock_sort', STOCK_SORTS), ('chores_view', CHORES_VIEWS)):
 		if key in body:
@@ -99,6 +100,11 @@ def clean_views(body) -> dict:
 		if not isinstance(body['chores_mine'], bool):
 			raise GrocyError('chores_mine must be true or false')
 		out['chores_mine'] = 1 if body['chores_mine'] else 0
+	if 'plan_days' in body:
+		days = body['plan_days']
+		if days is not None and (isinstance(days, bool) or days not in PLAN_DAYS):
+			raise GrocyError('plan_days must be 1, 3, 5 or 7, or null')
+		out['plan_days'] = days
 	if 'entities' in body:
 		entities = body['entities']
 		if not isinstance(entities, dict) or len(entities) > MAX_ITEMS:
@@ -113,7 +119,7 @@ def clean_views(body) -> dict:
 
 
 def set_views(db: Database, user_id: int, views: dict) -> None:
-	cols = [k for k in ('stock_sort', 'chores_view', 'chores_mine') if k in views]
+	cols = [k for k in ('stock_sort', 'chores_view', 'chores_mine', 'plan_days') if k in views]
 	if cols:
 		db.execute('INSERT OR IGNORE INTO basil_user_preferences (user_id) VALUES (?)', [user_id])
 		db.execute('UPDATE basil_user_preferences SET ' + ', '.join(f'{c} = ?' for c in cols) +
