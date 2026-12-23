@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.16
+
+- **Dashboards.** `GET /api/basil/dashboard?days=30` (feature `dashboards`): over the last 7, 30 or 90 days or a year, stock's Spent, Thrown out (share and money), Used in time, Bought and Used, each beside the period of the same length just before and saying which way is better, with charts by day, week or month, spending by product group, and what was thrown out most.
+- **A custom list can show on Dashboards.** `userentities.show_on_dashboard` (migration 9028), off by default: turned on, Dashboards gets a section for it with the items added, each Log field's total by person and over time, and counts by its pick-from-a-list fields. Stock shows only to people who can view it, and a list only to people who can view that list; service accounts aren't listed as people.
+
 ## 0.8.15
 
 - **Plan's Days to show follows the person.** `/api/basil/me/views` has `plan_days`: 1, 3, 5 or 7, or null for the apps' default (migration 9029). Set on one phone or browser, it's the same on all of them, like Stock's sort and Chores' view. A server that returns no `plan_days` doesn't keep it, so the apps keep their own.
