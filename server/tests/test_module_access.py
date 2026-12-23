@@ -305,3 +305,16 @@ def test_a_service_account_is_not_listed_among_people(api, client):
 	assert sam in [p['id'] for p in api.get(f'/basil/field-log/{entity}')['people']]
 	school = [u['id'] for u in api.get('/admin/school-menu')['users']]
 	assert sam in school and scanner not in school
+
+
+def test_anyone_can_list_the_household_people(api, client):
+	"""People fields and chores need the household's people, for users who aren't admins too
+	(sabourinj/Basil#13); service accounts stay an admin's."""
+	uid, sam = _user(api, client)
+	names = {u['username'] for u in sam.get('/users')}
+	assert 'sam' in names and 'admin' in names
+	assert not {'password'} & set(sam.get('/users')[0])
+	sam.get('/users?include_service=1', expect=403)
+	assert api.get('/users?include_service=1')
+	# Changing people is still an admin's
+	sam.post('/users', {'username': 'kim', 'password': 'kimkimkim'}, expect=403)
