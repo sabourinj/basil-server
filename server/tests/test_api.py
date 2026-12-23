@@ -284,6 +284,34 @@ def test_shopping_list(api, product):
 	assert api.get('/objects/shopping_list')[0]['amount'] == 2
 
 
+def test_adding_many_to_the_list_leaves_off_do_not_buy(api, product):
+	"""sabourinj/Basil#8: the bulk adds skip a product marked Do Not Buy, as the apps do; adding it on its own still works."""
+	snack = api.post('/objects/products', {'name': 'Gummies', 'location_id': product['location_id'],
+		'qu_id_purchase': product['qu_id'], 'qu_id_stock': product['qu_id'], 'qu_id_consume': product['qu_id'],
+		'qu_id_price': product['qu_id'], 'min_stock_amount': 2, 'do_not_buy': 1})['created_object_id']
+	listed = lambda: sorted(i['product_id'] for i in api.get('/objects/shopping_list'))
+
+	api.post('/stock/shoppinglist/add-missing-products', expect=204)
+	assert listed() == [product['id']]
+
+	# Overdue (best before) and expired (use by), each with the snack among them
+	api.post('/stock/shoppinglist/clear', expect=204)
+	api.put(f"/objects/products/{snack}", {'min_stock_amount': 0})
+	api.put(f"/objects/products/{product['id']}", {'min_stock_amount': 0})
+	for pid in (product['id'], snack):
+		api.post(f'/stock/products/{pid}/add', {'amount': 1, 'best_before_date': '2020-01-01'})
+	api.post('/stock/shoppinglist/add-overdue-products', expect=204)
+	assert listed() == [product['id']]
+	api.post('/stock/shoppinglist/clear', expect=204)
+	for pid in (product['id'], snack):
+		api.put(f'/objects/products/{pid}', {'due_type': 2})
+	api.post('/stock/shoppinglist/add-expired-products', expect=204)
+	assert listed() == [product['id']]
+
+	api.post('/stock/shoppinglist/add-product', {'product_id': snack, 'product_amount': 1}, expect=204)
+	assert listed() == sorted([product['id'], snack])
+
+
 # ---------------------------------------------------------------------- recipes, meal plan
 
 def test_a_checked_off_item_isnt_on_your_list(api, product):

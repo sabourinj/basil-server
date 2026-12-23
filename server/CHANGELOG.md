@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.22
+
+- **Adding many products to the shopping list leaves off Do Not Buy.** `POST /api/stock/shoppinglist/add-missing-products`, `add-overdue-products` and `add-expired-products` skip a product marked Do Not Buy, as Basil Web and Android already did, so another grocy app pointed at Basil Server (such as Home Assistant's grocy integration) no longer puts it back on the list. Adding one on its own with `add-product` still works (sabourinj/Basil#8).
+
 ## 0.8.21
 
 - **The admin page's Users card is Accounts, and Account is My Account.** Accounts has **New service** beside New user: give a device or integration a name, such as Home Assistant, and it's made a service account (no password anyone needs) and opened so its API key can be made. It replaces the Service switch on each account. **AI** is **AI Access**.

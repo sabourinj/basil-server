@@ -770,10 +770,18 @@ class StockService:
 
 	# ------------------------------------------------------------------ shopping list
 
+	@staticmethod
+	def _do_not_buy(product: dict | None) -> bool:
+		"""A product marked Do Not Buy (migration 9003): adding many to the list at once leaves it off, as the apps do.
+		Adding it on its own (add_product_to_shopping_list) still works: the apps warn first."""
+		return bool(product) and int(product.get('do_not_buy') or 0) == 1
+
 	def add_missing_products_to_shopping_list(self, list_id=1):
 		self._require_list(list_id)
 		for missing in self.missing_products():
 			product = self.db.get('products', missing['id'])
+			if self._do_not_buy(product):
+				continue
 			to_add = round(float(missing['amount_missing'] or 0), 2)
 			existing = self.db.one('SELECT * FROM shopping_list WHERE product_id = ?', [missing['id']])
 			if existing:
@@ -788,6 +796,8 @@ class StockService:
 			if self.db.one('SELECT 1 FROM shopping_list WHERE product_id = ?', [row['product_id']]):
 				continue
 			product = self.db.get('products', row['product_id'])
+			if self._do_not_buy(product):
+				continue
 			self.db.insert('shopping_list', {'product_id': row['product_id'], 'amount': 1, 'shopping_list_id': list_id,
 				'qu_id': product['qu_id_purchase']})
 
