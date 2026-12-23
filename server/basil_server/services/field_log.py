@@ -125,7 +125,7 @@ def _when(raw) -> str:
 
 def people(db: Database) -> list[dict]:
 	return [{'id': u['id'], 'name': (u['first_name'] or '').strip() or u['username']}
-		for u in db.query('SELECT id, username, first_name FROM users ORDER BY id')]
+		for u in db.query('SELECT id, username, first_name FROM users WHERE service = 0 ORDER BY id')]
 
 
 def _entry(r: dict) -> dict:

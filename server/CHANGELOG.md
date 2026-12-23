@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.13
+
+- **Service accounts.** On the admin page's Users card, each user's Access has a **Service** switch, for a device or integration (a scanner, Home Assistant) rather than a person. A service account signs in and works as before, but isn't listed among the household's people: `GET /api/users` leaves it out (so no app offers it for chores, Act as and the like), as do a Log field's people and the school menu's users. `?include_service=1` lists it too, as the admin page does. Migration 9026 adds `users.service`; `GET`/`PUT /api/admin/users/{id}/modules` read and set `service`.
+
 ## 0.8.12
 
 - **Backups**, on the admin page's Database card (admins only). **Export** downloads one zip with the database, copied with SQLite's backup API while the server keeps running, and every picture and file. The server's own settings file isn't in it, since it holds keys and passwords for other services.

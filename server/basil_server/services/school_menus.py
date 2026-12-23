@@ -421,8 +421,9 @@ def _users_by_section(config) -> dict:
 
 def _kids(db: Database, rows: list[dict], config):
 	by_section = _users_by_section(config)
+	# People only: a service account (a device, migration 9026) never has a school meal
 	names = {u['id']: (u['first_name'] or '').strip() or u['username']
-		for u in db.query('SELECT id, username, first_name FROM users')}
+		for u in db.query('SELECT id, username, first_name FROM users WHERE service = 0')}
 	saved = {r['meal_plan_id']: r['users'] for r in db.query(
 		'SELECT meal_plan_id, users FROM basil_school_menus WHERE meal_plan_id IN (%s)' % ','.join('?' * len(rows)),
 		[r['id'] for r in rows])}

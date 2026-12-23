@@ -506,11 +506,11 @@ def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: 
 	converted = _convert_equipment_batteries(db, data, storage, read_manual or (lambda name: None), notes)
 	counts['converted_objects'] = converted['objects']
 
-	# Users: grocy's ids, and basil-server's password, AI permission and scan-only for a name both
-	# have. grocy has neither ai_allowed nor scan_only: anyone new gets the columns' defaults
-	# (AI allowed, not scan-only).
+	# Users: grocy's ids, and basil-server's password, AI permission, scan-only and service for a name
+	# both have. grocy has none of ai_allowed, scan_only and service: anyone new gets the columns'
+	# defaults (AI allowed, not scan-only, a person).
 	hashes = {u['username']: u['password'] for u in live['users']}
-	own = {u['username']: {k: u[k] for k in ('ai_allowed', 'scan_only') if k in u} for u in live['users']}
+	own = {u['username']: {k: u[k] for k in ('ai_allowed', 'scan_only', 'service') if k in u} for u in live['users']}
 	unusable = hash_password(secrets.token_urlsafe(32))
 	no_password = []
 

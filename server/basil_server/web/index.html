@@ -1448,7 +1448,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   }
 
   async function loadDevices() {
-    var results = await Promise.all([api('GET', 'admin/devices'), api('GET', 'users?order=username')]);
+    var results = await Promise.all([api('GET', 'admin/devices'), api('GET', 'users?order=username&include_service=1')]);
     var devices = results[0], users = results[1];
     var online = devices.filter(function (d) { return d.online; }).length;
     summarize('devices', devices.length ? plural(devices.length, 'device') + ' · ' + online + ' online' : 'None');
@@ -1796,7 +1796,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
   }
 
   async function loadUsers() {
-    var users = await api('GET', 'users?order=username');
+    var users = await api('GET', 'users?order=username&include_service=1');
     // By name as people read it, capitals ignored
     users.sort(function (x, y) { return fullName(x).localeCompare(fullName(y), undefined, { sensitivity: 'base' }); });
     summarize('users', plural(users.length, 'user'));
@@ -1943,7 +1943,8 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
       }
       chips.replaceChildren(self ? h('span', { class: 'chip', text: 'you' }) : '',
         a.is_admin ? h('span', { class: 'chip admin', text: 'Admin' }) : '',
-        a.scan_only ? h('span', { class: 'chip scan', text: 'Scan only' }) : '', ai || '');
+        a.scan_only ? h('span', { class: 'chip scan', text: 'Scan only' }) : '',
+        a.service ? h('span', { class: 'chip', text: 'Service' }) : '', ai || '');
     };
     var drawAccess = function () {
       if (a.is_admin) {
@@ -1987,6 +1988,11 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
         drawChips();
         drawAccess();
       }),
+      switchRow('Service', 'A device or integration, not a person: it isn\u2019t listed among the household\u2019s people, for chores, school meals, a Log or Act as',
+        a.service, self, async function (on) {
+          await save({ service: on });
+          drawChips();
+        }),
       switchRow('Scan only', 'Basil Web and the Android app show Scan and nothing else, and the device can\u2019t switch it off',
         a.scan_only, false, async function (on) {
           await save({ scan_only: on });

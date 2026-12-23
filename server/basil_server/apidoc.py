@@ -346,12 +346,14 @@ class ModuleLevel(Model):
 class UserModules(Model):
 	is_admin: bool
 	scan_only: bool
+	service: bool = Field(description="A device or integration, not a person: it isn't listed among the household's people")
 	modules: list[ModuleLevel]
 
 
 class UserModulesChange(Model):
 	is_admin: bool | None = None
 	scan_only: bool | None = None
+	service: bool | None = None
 	modules: dict[str, Level] | None = Field(None, description='{"stock": "view", "entity:3": "none"}')
 
 

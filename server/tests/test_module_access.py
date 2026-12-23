@@ -280,3 +280,25 @@ def test_each_user_keeps_their_own_views(api, client):
 	# Deleting the list drops its view
 	api.delete(f'/objects/userentities/{pets}')
 	assert sam.get('/basil/me/views')['entities'] == {}
+
+
+def test_a_service_account_is_not_listed_among_people(api, client):
+	"""A device or integration (migration 9026) signs in and works, but no app lists it as a person."""
+	sam, _ = _user(api, client)
+	scanner, scanner_api = _user(api, client, 'scanner')
+	assert api.get(f'/admin/users/{scanner}/modules')['service'] is False
+	api.put(f'/admin/users/{scanner}/modules', {'service': True}, expect=200)
+	assert api.get(f'/admin/users/{scanner}/modules')['service'] is True
+	api.put(f'/admin/users/{scanner}/modules', {'service': 'yes'}, expect=400)
+
+	names = [u['username'] for u in api.get('/users')]
+	assert 'sam' in names and 'scanner' not in names
+	assert 'scanner' in [u['username'] for u in api.get('/users?include_service=1')]
+	# It still works as itself
+	assert scanner_api.get('/user')[0]['username'] == 'scanner'
+
+	entity = api.post('/objects/userentities', {'name': 'reading', 'caption': 'Reading'})['created_object_id']
+	assert scanner not in [p['id'] for p in api.get(f'/basil/field-log/{entity}')['people']]
+	assert sam in [p['id'] for p in api.get(f'/basil/field-log/{entity}')['people']]
+	school = [u['id'] for u in api.get('/admin/school-menu')['users']]
+	assert sam in school and scanner not in school

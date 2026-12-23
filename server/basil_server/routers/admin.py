@@ -22,7 +22,7 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	PUT    /api/admin/users/{id}/ai       {"allowed": true|false}: may this user use the Gemini key (ADMIN)
 	GET    /api/admin/users/{id}/modules  {"is_admin", "modules": [{"key", "name", "access"}]}: a user's level for
 	                                      each module, custom entities included (ADMIN)
-	PUT    /api/admin/users/{id}/modules  {"is_admin"?: bool, "scan_only"?: bool, "modules"?: {"stock": "view", "entity:3": "none"}}:
+	PUT    /api/admin/users/{id}/modules  {"is_admin"?: bool, "scan_only"?: bool, "service"?: bool, "modules"?: {"stock": "view", "entity:3": "none"}}:
 	                                      make them an admin or not, scan-only or not, and set levels (ADMIN; see
 	                                      services/module_access.py)
 	POST   /api/admin/grocy-import/check  {"url", "api_key"}: what an import from grocy would copy (ADMIN)
@@ -257,6 +257,8 @@ def _user_modules(ctx: Ctx, user_id: int) -> dict:
 		'is_admin': is_admin,
 		# Basil's apps show this user Scan alone, and the device can't change it (migration 9008)
 		'scan_only': bool(ctx.db.scalar('SELECT scan_only FROM users WHERE id = ?', [user_id])),
+		# A device or integration, not a person (migration 9026)
+		'service': bool(ctx.db.scalar('SELECT service FROM users WHERE id = ?', [user_id])),
 		'modules': [{'key': key, 'name': name, 'access': 'manage' if is_admin else have[key]}
 			for key, name in module_access.all_modules(ctx.db) if key not in off],
 	}
@@ -284,6 +286,9 @@ def set_user_modules(user_id: int, body: dict = Depends(json_body), ctx: Ctx = D
 	scan_only = body.get('scan_only')
 	if scan_only is not None and not isinstance(scan_only, bool):
 		raise GrocyError('scan_only must be true or false')
+	service = body.get('service')
+	if service is not None and not isinstance(service, bool):
+		raise GrocyError('service must be true or false')
 	admin_id = ctx.db.scalar("SELECT id FROM permission_hierarchy WHERE name = 'ADMIN'")
 	with ctx.db.transaction():
 		if make_admin is False and ctx.users.is_admin(user_id):
@@ -299,6 +304,8 @@ def set_user_modules(user_id: int, body: dict = Depends(json_body), ctx: Ctx = D
 			ctx.db.insert('user_permissions', {'user_id': user_id, 'permission_id': admin_id})
 		if scan_only is not None:
 			ctx.db.execute('UPDATE users SET scan_only = ? WHERE id = ?', [int(scan_only), user_id])
+		if service is not None:
+			ctx.db.execute('UPDATE users SET service = ? WHERE id = ?', [int(service), user_id])
 		try:
 			module_access.set_levels(ctx.db, user_id, changes)
 		except ValueError as ex:
@@ -390,7 +397,7 @@ def revoke_key(key_id: int, ctx: Ctx = Depends(get_ctx)):
 def _school_menu(ctx: Ctx) -> dict:
 	meals = ctx.db.query("SELECT id, name FROM meal_plan_sections WHERE id > 0 AND TRIM(IFNULL(name, '')) != '' ORDER BY sort_number, id")
 	users = [{'id': u['id'], 'name': ' '.join(x for x in (u['first_name'], u['last_name']) if x) or u['username']}
-		for u in ctx.db.query('SELECT id, username, first_name, last_name FROM users ORDER BY id')]
+		for u in ctx.db.query('SELECT id, username, first_name, last_name FROM users WHERE service = 0 ORDER BY id')]
 	all_schools = school_menus.schools(ctx.config)
 	return {'settings': all_schools[0] if all_schools else None, 'schools': all_schools, 'status': school_menus.status(ctx.config),
 		'meals': meals, 'services': school_menus.services(), 'users': users}

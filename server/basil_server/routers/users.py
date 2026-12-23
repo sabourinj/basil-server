@@ -23,8 +23,14 @@ def _password(body: dict):
 
 @router.get('/users')
 def get_users(request: Request, ctx: Ctx = Depends(get_ctx)):
+	"""The household's people: service accounts (a device or integration, migration 9026) are left out, so
+	no app offers them as someone to assign, log for or act as. ?include_service=1 lists them too (the
+	admin page's Users)."""
 	ctx.require('USERS_READ')
-	return filtered(ctx.db, 'users_dto', query_list(request.query_params))
+	if request.query_params.get('include_service') in ('1', 'true'):
+		return filtered(ctx.db, 'users_dto', query_list(request.query_params))
+	return filtered(ctx.db, 'users_dto', query_list(request.query_params),
+		'id NOT IN (SELECT id FROM users WHERE service = 1)')
 
 
 @router.post('/users', status_code=204)
