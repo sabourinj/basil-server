@@ -176,6 +176,51 @@ def find_unit(units: list[dict], unit: str) -> dict | None:
 	return None
 
 
+# Units that measure rather than count: a count ("2 onions") never goes in one of these
+MEASURES = {'g', 'kg', 'mg', 'ml', 'l', 'tbsp', 'tsp', 'cup', 'oz', 'lb'}
+
+
+def is_measure(unit: dict | None) -> bool:
+	return bool(unit) and _unit_key(unit['name']) in MEASURES
+
+
+def piece_like(unit: dict | None, names=()) -> bool:
+	"""A unit for one of something: Piece, Item, Each, or one named for the thing itself (Egg for Eggs, Nugget
+	for Chicken nuggets)."""
+	if not unit:
+		return False
+	own = {_norm(unit['name']), _norm(unit.get('name_plural') or '')} - {''}
+	if any(ALIAS.get(n.rstrip('.')) == 'piece' for n in own):
+		return True
+	forms = set()
+	for n in names:
+		if n:
+			forms |= _forms(n) | _forms(_norm(n).split(' ')[-1])
+	return bool(own & forms)
+
+
+def count_unit(product: dict, units_by_id: dict, conversions: list[dict], ingredient: str = '') -> tuple[int, float] | None:
+	"""The unit a count of this product is in ("6 eggs", "12 nuggets"), and how many of it make one of the
+	product's stock unit: the stock unit itself, or a unit it converts to, that is for one piece (Piece, Egg);
+	else its consume unit, when that's smaller than the stock unit (a Slice of a Loaf) and isn't a measure.
+	None when it has neither: a count of Packs or Bags can't be told apart from a count of what's in them.
+	[conversions] are rows of cache__quantity_unit_conversions_resolved, any product's."""
+	stock = product['qu_id_stock']
+	options = [(stock, 1.0)]
+	for c in conversions:
+		if c['product_id'] == product['id'] and c['from_qu_id'] == stock and c['to_qu_id'] != stock and c['factor'] and float(c['factor']) > 0:
+			options.append((c['to_qu_id'], float(c['factor'])))
+	names = (product.get('name') or '', ingredient)
+	for qu, factor in options:
+		if piece_like(units_by_id.get(qu), names):
+			return qu, factor
+	consume = product.get('qu_id_consume')
+	for qu, factor in options:
+		if qu == consume and qu != stock and factor > 1 and not is_measure(units_by_id.get(qu)):
+			return qu, factor
+	return None
+
+
 def _number(value) -> float | None:
 	"""6, "6", "1.5", "1/2", "1 1/2", "½"; None for "a pinch"."""
 	if isinstance(value, bool):
@@ -213,7 +258,7 @@ def _ingredients(body) -> list[dict]:
 	return out
 
 
-def _new_product(ctx, name: str, unit: dict | None) -> int:
+def _new_product(ctx, name: str, unit: dict | None, count: bool = False) -> int:
 	db = ctx.db
 	settings = ctx.users.get_settings()
 
@@ -226,8 +271,9 @@ def _new_product(ctx, name: str, unit: dict | None) -> int:
 	location = preset('product_presets_location_id', 'locations') or db.scalar('SELECT id FROM locations WHERE active = 1 ORDER BY id LIMIT 1')
 	if location is None:
 		raise GrocyError('Add a location first')
-	qu = (unit or {}).get('id') or preset('product_presets_qu_id', 'quantity_units') \
-		or db.scalar("SELECT id FROM quantity_units WHERE active = 1 AND lower(name) IN ('piece', 'item') ORDER BY id LIMIT 1") \
+	piece = db.scalar("SELECT id FROM quantity_units WHERE active = 1 AND lower(name) IN ('piece', 'item') ORDER BY id LIMIT 1")
+	# A count ("3 limes") makes it in pieces, so the count stays a count
+	qu = (unit or {}).get('id') or (count and piece) or preset('product_presets_qu_id', 'quantity_units') or piece \
 		or db.scalar('SELECT id FROM quantity_units WHERE active = 1 ORDER BY id LIMIT 1')
 	if qu is None:
 		raise GrocyError('Add a quantity unit first')
@@ -238,8 +284,11 @@ def _new_product(ctx, name: str, unit: dict | None) -> int:
 def create_recipe(ctx, body: dict) -> dict:
 	"""A new recipe from a meal idea: its name, servings, steps and ingredients. Each ingredient goes in
 	as an ingredient row on the household's product of that name, in its unit where the product converts
-	to it; in another unit, the row only checks that some is in stock (one of the product's own unit, should
-	it go on the shopping list) and shows the amount as written.
+	to it. A count with no unit ("6 eggs") goes in the product's unit for one piece (count_unit): never as
+	6 of its stock unit when that's a Pack or a Bag, which servings would then multiply. In another unit, or
+	a count of a product with no unit for one piece, the row only checks that some is in stock (one of the
+	product's own unit, should it go on the shopping list, whatever the servings) and shows the amount as
+	written.
 	An ingredient no product matches becomes a new product (in the user's default location and unit),
 	so it shows as missing and can go on the shopping list; a pantry staple ("from": "staple") or water
 	that matches none is left out, as the household always has it. A user who may not add products gets
@@ -256,8 +305,9 @@ def create_recipe(ctx, body: dict) -> dict:
 	ingredients = _ingredients(body)
 	may_add_products = ctx.users.module_level('stock') in ('edit', 'manage')
 
-	products = db.query('SELECT id, name, active, qu_id_stock FROM products')
+	products = db.query('SELECT id, name, active, qu_id_stock, qu_id_consume FROM products')
 	units = db.query('SELECT id, name, name_plural FROM quantity_units WHERE active = 1')
+	units_by_id = {u['id']: u for u in units}
 	recipe_id = db.insert('recipes', {'name': name[:200], 'base_servings': servings, 'desired_servings': servings, 'type': 'normal'})
 	db.update('recipes', recipe_id, {'desired_servings': servings})  # grocy's trigger copies base_servings, as an int
 	write(db, recipe_id, steps)
@@ -271,8 +321,8 @@ def create_recipe(ctx, body: dict) -> dict:
 			if g['from'] == 'staple' or _norm(g['name']) in NEVER or not may_add_products:
 				out.append({'name': g['name'], 'product_id': None, 'product_name': None, 'created': False, 'skipped': True})
 				continue
-			product_id = _new_product(ctx, g['name'], unit)
-			product = db.one('SELECT id, name, active, qu_id_stock FROM products WHERE id = ?', [product_id])
+			product_id = _new_product(ctx, g['name'], unit, count=not g['unit'])
+			product = db.one('SELECT id, name, active, qu_id_stock, qu_id_consume FROM products WHERE id = ?', [product_id])
 			products.append(product)
 			created = True
 
@@ -280,13 +330,18 @@ def create_recipe(ctx, body: dict) -> dict:
 		row = {'recipe_id': recipe_id, 'product_id': product['id'], 'note': g['note'] or None}
 		factor = qu_id = None
 		if amount is not None:
-			qu_id = unit['id'] if unit else (product['qu_id_stock'] if not g['unit'] else None)
-			if qu_id == product['qu_id_stock']:
-				factor = 1.0
-			elif qu_id is not None:
-				conv = db.one('SELECT factor FROM cache__quantity_unit_conversions_resolved WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?',
-					[product['id'], product['qu_id_stock'], qu_id])
-				factor = float(conv['factor']) if conv and conv['factor'] else None
+			if unit:
+				qu_id = unit['id']
+				if qu_id == product['qu_id_stock']:
+					factor = 1.0
+				else:
+					conv = db.one('SELECT factor FROM cache__quantity_unit_conversions_resolved WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?',
+						[product['id'], product['qu_id_stock'], qu_id])
+					factor = float(conv['factor']) if conv and conv['factor'] else None
+			elif not g['unit']:
+				conversions = db.query('SELECT product_id, from_qu_id, to_qu_id, factor FROM cache__quantity_unit_conversions_resolved WHERE product_id = ?',
+					[product['id']])
+				qu_id, factor = count_unit(product, units_by_id, conversions, g['name']) or (None, None)
 		if factor:
 			row.update({'amount': amount / factor, 'qu_id': qu_id})
 		else:

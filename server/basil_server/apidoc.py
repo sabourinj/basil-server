@@ -659,6 +659,27 @@ class RecipeMade(Model):
 	ingredients: list[MadeIngredient]
 
 
+class AmountCheck(Model):
+	recipe_pos_id: int = Field(description='The ingredient row (recipes_pos.id)')
+	recipe_id: int
+	product_id: int
+	kind: str = Field(description='"piece": stored as whole stock units though the product has a unit for one piece, '
+		'so likely meant as that many pieces; "bulk": 2 or more of a stock unit like a Bag or a Loaf, with no unit for one piece')
+	amount: int = Field(description='The number as stored, in qu_id')
+	qu_id: int = Field(description="The product's stock unit")
+	fix_qu_id: int | None = Field(description='For "piece": the unit the fix shows the same number in')
+	fix_amount: float | None = Field(description='For "piece": what the fix stores, in the stock unit')
+
+
+class AmountChecks(Model):
+	checks: list[AmountCheck]
+
+
+class AmountCheckAction(Model):
+	action: str = Field(description='"fix": as the check says (for "piece", the same number in the piece unit; for "bulk", '
+		'only check that some is in stock, showing the number as written); "keep": the amount is right, stop asking')
+
+
 class SchoolMenuSynced(Model):
 	school: str = Field(description='The first school synced')
 	school_name: str

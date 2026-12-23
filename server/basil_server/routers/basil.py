@@ -91,6 +91,11 @@
 	                                                              "amount", "unit", "stock_item", "from", "note"}]}: a new
 	                                                              recipe from a meal idea, its ingredients matched to
 	                                                              products -> {"created_object_id", "ingredients"}
+	GET  /api/basil/recipes/amount-checks?recipe_id=              {"checks": [...]}: ingredient amounts that look like the
+	                                                              wrong unit (2 eggs stored as 2 packs), a recipe's or
+	                                                              every recipe's (feature "recipe_amount_checks"; see
+	                                                              services/recipe_amounts.py)
+	POST /api/basil/recipes/amount-checks/{recipe_pos_id}         {"action": "fix" | "keep"} -> that recipe's checks
 """
 
 from __future__ import annotations
@@ -104,13 +109,14 @@ from fastapi.responses import JSONResponse, Response
 
 from ..apidoc import (BarcodeHit, ConfigVersion, Dashboard, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
 	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, PeoplePreview, RecipeFromIdea,
+	AmountCheckAction, AmountChecks,
 	RecipeMade, RecipeSteps, RecipeStepsChange, SchoolMealKids,
 	SchoolMealKidsChange, SchoolMealShow, SchoolMealShown, Start, Views, doc, query)
 from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import (apikeys, catalogs, dashboard, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, recipe_steps,
+from ..services import (apikeys, catalogs, dashboard, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, recipe_amounts, recipe_steps,
 	school_menus, userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
@@ -541,3 +547,26 @@ def recipe_from_idea(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx
 	ctx.require_module('recipes', 'edit')
 	with ctx.db.transaction():
 		return recipe_steps.create_recipe(ctx, body)
+
+
+@router.get('/recipes/amount-checks', **doc(AmountChecks, tag='Recipes', summary='Ingredient amounts that look like the wrong unit',
+	errors=(401, 403), params=[query('recipe_id', 'Only this recipe\'s; every normal recipe\'s without it', {'type': 'integer'})]))
+def recipe_amount_checks(recipe_id: int | None = None, ctx: Ctx = Depends(get_ctx)):
+	"""Ingredient rows whose amount likely means a count of something smaller than the product's stock unit:
+	"piece" when the product has a unit for one piece (2 eggs stored as 2 Packs), "bulk" when it has none
+	and the row asks for 2 or more Bags or Loaves. Servings multiply these, so the apps ask about them, with a
+	fix. One someone kept as it is isn't listed again."""
+	if not module_access.at_least(ctx.users.module_level('recipes'), 'view'):
+		ctx.require_module('meal_plan', 'view')  # the meal plan can open its recipes
+	return {'checks': recipe_amounts.checks(ctx.db, recipe_id)}
+
+
+@router.post('/recipes/amount-checks/{recipe_pos_id}', **doc(AmountChecks, body=AmountCheckAction, tag='Recipes',
+	summary='Fix an ingredient amount, or keep it as it is', errors=(400, 401, 403)))
+def recipe_amount_check_settle(recipe_pos_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	"""Fixes the row as its check says, or keeps its amount ("keep"), so it isn't asked about again.
+	-> the checks left on its recipe"""
+	ctx.require_module('recipes', 'edit')
+	with ctx.db.transaction():
+		recipe_id = recipe_amounts.settle(ctx.db, recipe_pos_id, str(body.get('action') or ''))
+		return {'checks': recipe_amounts.checks(ctx.db, recipe_id)}

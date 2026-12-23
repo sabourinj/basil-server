@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from ..db import uniqid
 from ..errors import GrocyError
 from . import recipe_steps
@@ -9,6 +11,18 @@ from .common import today
 from .stock import TRANSACTION_TYPE_CONSUME, TRANSACTION_TYPE_SELF_PRODUCTION, StockService
 
 RECIPE_TYPE_MEALPLAN_SHADOW = 'mealplan-shadow'
+
+
+def whole_purchase_units(db, product, amount: float) -> float:
+	"""[amount] of the stock unit, rounded up to a whole number of what's bought: 0.4 of a loaf is a loaf,
+	250 g of flour bought in 1 kg bags is 1000 g. Shopping list amounts are in the stock unit."""
+	factor = 1.0
+	if product.get('qu_id_purchase') and product['qu_id_purchase'] != product['qu_id_stock']:
+		conv = db.one('SELECT factor FROM cache__quantity_unit_conversions_resolved WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?',
+			[product['id'], product['qu_id_stock'], product['qu_id_purchase']])
+		if conv and conv['factor'] and float(conv['factor']) > 0:
+			factor = float(conv['factor'])
+	return round(math.ceil(round(amount * factor, 6)) / factor, 6)
 
 
 class RecipesService:
@@ -36,18 +50,11 @@ class RecipesService:
 			if recipe.get('not_check_shoppinglist') == 1:
 				to_order = round(missing, 2)
 
-			# "Only check if any amount is in stock": any QU can be used, so convert here
-			if pos.get('only_check_single_unit_in_stock') == 1:
-				conversion = db.one(
-					'SELECT * FROM cache__quantity_unit_conversions_resolved WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?',
-					[pos['product_id'], pos['qu_id'], product['qu_id_stock']])
-				if conversion is not None:
-					to_order = to_order * float(conversion['factor'])
-				else:
-					qu_id = pos['qu_id']
-					to_order = missing
+			# "Only check if any amount is in stock" is missing one of the stock unit when there's none,
+			# whatever the servings (migration 9031), so there's nothing to convert, unlike grocy
 
 			if to_order > 0:
+				to_order = whole_purchase_units(db, product, to_order)
 				existing = db.one('SELECT * FROM shopping_list WHERE product_id = ?', [pos['product_id']])
 				if existing:
 					db.update('shopping_list', existing['id'], {'amount': (existing['amount'] or 0) + to_order})
