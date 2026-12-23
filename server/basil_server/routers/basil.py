@@ -77,6 +77,11 @@
 	GET  /api/basil/userfields/{field_id}/as-people              {"kept", "unmatched": ["..."]}: what changing the field
 	                                                              into a people field (type "user", feature
 	                                                              "user_fields") would keep (see services/people_field.py)
+	GET  /api/basil/dashboard?days=30&to=                         figures over the last days (to today, or to), each beside
+	                                                              the period just before: stock, if the caller can view
+	                                                              it, and each custom entity shown on the dashboard
+	                                                              (userentities.show_on_dashboard) they can view
+	                                                              (feature "dashboards"; see services/dashboard.py)
 	GET  /api/basil/recipes/{id}/steps                            {"steps": ["..."], "saved"}: a recipe's instructions as
 	                                                              steps, for cooking mode (feature "recipe_steps")
 	PUT  /api/basil/recipes/{id}/steps                            {"steps": ["..."]}: saves them, and the recipe's
@@ -96,7 +101,7 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 
-from ..apidoc import (BarcodeHit, ConfigVersion, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
+from ..apidoc import (BarcodeHit, ConfigVersion, Dashboard, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
 	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, PeoplePreview, RecipeFromIdea,
 	RecipeMade, RecipeSteps, RecipeStepsChange, SchoolMealKids,
 	SchoolMealKidsChange, SchoolMealShow, SchoolMealShown, Start, Views, doc, query)
@@ -104,7 +109,7 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import (apikeys, catalogs, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, recipe_steps,
+from ..services import (apikeys, catalogs, dashboard, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, recipe_steps,
 	school_menus, userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
@@ -486,6 +491,18 @@ def delete_field_log(entry_id: int, ctx: Ctx = Depends(get_ctx)):
 		raise GrocyError("You can only delete your own entries here: ask someone who manages this list", 403)
 	with ctx.db.transaction():
 		return field_log.remove(ctx.db, entry_id)[1]
+
+
+# ------------------------------------------------------------------ dashboards
+
+@router.get('/dashboard', **doc(Dashboard, tag='Dashboards', summary='Figures over a period, each beside the period before',
+	errors=(400, 401), params=[query('days', 'How many days, to today: 1 to 731; 30 without', {'type': 'integer'}),
+		query('to', 'Last day, YYYY-MM-DD; today without')]))
+def get_dashboard(days: str = '30', to: str | None = None, ctx: Ctx = Depends(get_ctx)):
+	"""Spent, thrown out and used in time for stock, and items added, Log field totals and pick-from-a-list
+	counts for each custom entity turned on for the dashboard. A section the caller can't view is left out,
+	so the answer is never refused for that."""
+	return dashboard.dashboard(ctx, days, to)
 
 
 # ------------------------------------------------------------------ recipe steps
