@@ -5,6 +5,7 @@ from __future__ import annotations
 from ..db import Database
 from ..errors import GrocyError
 from ..spec import exposed_entities
+from . import people_field
 
 
 def entities(db: Database) -> list[str]:
@@ -68,11 +69,16 @@ def attach_to_userobjects(db: Database, rows: list[dict]):
 def set_values(db: Database, entity: str, object_id, values: dict):
 	_check(db, entity)
 	for key, value in values.items():
-		field = db.one('SELECT id FROM userfields WHERE entity = ? AND name = ?', [entity, key])
+		field = db.one('SELECT id, type FROM userfields WHERE entity = ? AND name = ?', [entity, key])
 		if field is None:
 			raise GrocyError(f'Field {key} is not a valid userfield of the given entity')
 		if isinstance(value, bool):
 			value = int(value)
+		if field['type'] == people_field.TYPE:
+			value = people_field.clean(db, value)  # the ids of users, or no one
+			if value is None:
+				db.execute('DELETE FROM userfield_values WHERE field_id = ? AND object_id = ?', [field['id'], str(object_id)])
+				continue
 		existing = db.one('SELECT id FROM userfield_values WHERE field_id = ? AND object_id = ?', [field['id'], str(object_id)])
 		if existing:
 			db.update('userfield_values', existing['id'], {'value': value})

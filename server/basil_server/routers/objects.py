@@ -10,7 +10,7 @@ from ..db import quote_ident
 from ..deps import get_ctx, json_body
 from ..errors import GrocyError, NotFound
 from ..query import filtered, query_list
-from ..services import field_log, field_lookup, item_codes, module_access, school_menus, userfields, variable_measure
+from ..services import field_log, field_lookup, item_codes, module_access, people_field, school_menus, userfields, variable_measure
 from ..services.stock import StockService
 
 router = APIRouter()
@@ -97,15 +97,19 @@ def _flag(v):
 
 
 def _clean_userfield(entity: str, body: dict):
-	"""Basil's settings on custom fields (migrations 9012, 9015 and 9024) and custom entities (9015 and 9018),
+	"""Basil's settings on custom fields (migrations 9012, 9015 and 9024), custom entities (9015, 9018 and 9027)
+	and meal periods (9027),
 	checked: lookup is saved as its JSON text, a code prefix in capitals without its dash."""
 	if entity == 'userentities':
 		if 'code_prefix' in body:
 			body['code_prefix'] = item_codes.clean_prefix(body['code_prefix'])
 		if 'code_next' in body:
 			body['code_next'] = item_codes.clean_next(body['code_next'])
-		if 'codes_on_cards' in body:
-			body['codes_on_cards'] = _flag(body['codes_on_cards'])
+		for key in ('codes_on_cards', 'print_labels'):
+			if key in body:
+				body[key] = _flag(body[key])
+	if entity == 'meal_plan_sections' and 'suggest' in body:
+		body['suggest'] = _flag(body['suggest'])  # migration 9027
 	if entity != 'userfields':
 		return
 	if 'lookup' in body:
@@ -246,6 +250,8 @@ def edit_object(entity: str, object_id: str, body: dict = Depends(json_body), ct
 			field_log.check_type(body, current)
 		ctx.db.update(entity, object_id, body)
 		_auto_add_missing(ctx, entity)
+		if entity == 'userfields' and 'type' in body:
+			people_field.convert(ctx.db, object_id, current.get('type'), body['type'])  # names become people and back
 		if entity == 'userfields' and body.get('log'):
 			field_log.seed(ctx.db, ctx.db.get('userfields', object_id))  # a number made a log keeps what it held
 	return Response(status_code=204)

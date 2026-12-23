@@ -21,6 +21,7 @@ import json
 import re
 
 from ..errors import GrocyError
+from . import people_field
 
 PREFIX = re.compile(r'^[A-Z0-9]{1,8}$')
 # A sticker's code: printable, no spaces, and short enough for a label
@@ -171,10 +172,12 @@ def remove(db, object_id):
 	db.execute('DELETE FROM basil_item_codes WHERE userobject_id = ?', [int(object_id)])
 
 
-def _words(field: dict, value) -> str:
+def _words(field: dict, value, db=None) -> str:
 	if value is None or str(value).strip() == '':
 		return ''
 	text = str(value)
+	if field.get('type') == people_field.TYPE and db is not None:
+		text = people_field.names(db, text)  # who, not their ids
 	if field.get('type') == 'checkbox':
 		return (field.get('caption') or field['name']) if text in ('1', 'true') else ''
 	if field.get('type') == 'link-with-title':
@@ -197,6 +200,6 @@ def label(db, object_id) -> tuple[str, list[str]]:
 	ticked = [f for f in fields if f.get('on_label') and f.get('type') not in NOT_ON_LABEL]
 	if not ticked:
 		ticked = [f for f in fields if f.get('type') == 'text-single-line'][:1]
-	words = [w for w in (_words(f, values.get(f['id'])) for f in ticked) if w]
+	words = [w for w in (_words(f, values.get(f['id']), db) for f in ticked) if w]
 	name = words[0] if words else (entity.get('caption') or entity['name'])
 	return name, words[1:]

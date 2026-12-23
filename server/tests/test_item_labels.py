@@ -187,3 +187,15 @@ def test_codes_on_cards_is_kept_per_entity(api):
 	dune = _book(api, books, 'Dune')
 	assert api.get('/basil/items/by-code/BK-0001')['object']['id'] == dune
 	api.put(f'/objects/userentities/{books}', {'codes_on_cards': 'maybe'}, expect=400)
+
+
+def test_a_list_can_turn_label_printing_off(api, printer):  # noqa: F811
+	books = _books(api)
+	dune = _book(api, books, 'Dune')
+	assert 'label_switch' in api.get('/system/info')['server']['features']
+	assert api.get(f'/objects/userentities/{books}')['print_labels'] == 1
+	api.put(f'/objects/userentities/{books}', {'print_labels': False})
+	assert api.get(f'/objects/userentities/{books}')['print_labels'] == 0
+	api.get(f'/basil/items/{dune}/printlabel', expect=400)
+	api.put(f'/objects/userentities/{books}', {'print_labels': True})
+	assert api.get(f'/basil/items/{dune}/printlabel')['product'] == 'Dune'

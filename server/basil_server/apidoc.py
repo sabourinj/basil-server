@@ -526,6 +526,11 @@ class FieldLogEntry(Model):
 	note: str | None = None
 
 
+class PeoplePreview(Model):
+	kept: int = Field(description='How many items name someone the field would keep')
+	unmatched: list[str] = Field(description='The names in it that match no one (or more than one), dropped by the change')
+
+
 class FieldLog(Model):
 	fields: list[FieldLogField] = Field(description="The entity's log fields")
 	people: list[FieldLogPerson]

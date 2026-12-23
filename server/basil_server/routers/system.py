@@ -53,6 +53,12 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('field_scan', True),  # userfields.scan_barcode (migration 9012)
 				('field_lookup', True),  # userfields.lookup and /api/basil/lookup (migration 9012)
 				('field_log', True),  # userfields.log and /api/basil/field-log (migration 9024)
+				# custom fields of type "user": the ids of users; /api/basil/userfields/{id}/as-people
+				('user_fields', True),
+				# meal_plan_sections.suggest: a meal period Plan doesn't offer to fill; userentities.print_labels:
+				# a list whose items don't print labels (migration 9027)
+				('meal_suggest', True),
+				('label_switch', True),
 				# item codes and labels for custom entities, /api/basil/items (migration 9015)
 				('item_labels', True),
 				('codes_on_cards', True),  # userentities.codes_on_cards: a list's cards may leave out item codes (migration 9018)

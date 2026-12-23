@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.14
+
+- **People fields.** A custom field can be of type `user`: its value is the ids of one or more of the household's users, comma-separated (`"1,3"`), so an item names who it belongs to by who they are rather than by a name typed in. The server checks that each id is a user, a deleted user is taken out of every such field, and `GET /api/system/info` lists the feature as `user_fields`. It's the groundwork for someday limiting what each person sees.
+- **A field changed into a people field keeps what it held where it can.** Each value is split into names ("Ana, Ben", "Ana and Ben") and each matched to a person by first name, username, last name or full name; a name that matches no one, or more than one, is dropped. `GET /api/basil/userfields/{id}/as-people` says beforehand how many items would keep someone and which names match no one. Changed back to text or a list, the field holds the people's names.
+- **Meal periods can stop being suggested.** `meal_plan_sections.suggest` (migration 9027, feature `meal_suggest`), on by default: turned off, the apps offer no chip to add to that meal when it's open on Plan, and don't pick it for the leftovers and What can I make? cards. For snacks, desserts or the kids' meals, planned now and then.
+- **A custom list can turn label printing off.** `userentities.print_labels` (migration 9027, feature `label_switch`), on by default: turned off, the apps offer no Print label on its items, and `GET /api/basil/items/{id}/printlabel` refuses with a 400.
+
 ## 0.8.13
 
 - **Service accounts.** On the admin page's Users card, each user's Access has a **Service** switch, for a device or integration (a scanner, Home Assistant) rather than a person. A service account signs in and works as before, but isn't listed among the household's people: `GET /api/users` leaves it out (so no app offers it for chores, Act as and the like), as do a Log field's people and the school menu's users. `?include_service=1` lists it too, as the admin page does. Migration 9026 adds `users.service`; `GET`/`PUT /api/admin/users/{id}/modules` read and set `service`.

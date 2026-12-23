@@ -9,7 +9,7 @@ from argon2.exceptions import InvalidHashError, VerificationError
 
 from ..db import Database
 from ..errors import GrocyError, PermissionMissing
-from . import module_access
+from . import module_access, people_field
 
 # PHP's password_hash(PASSWORD_ARGON2ID) defaults: memory 65536 KiB, time 4, threads 1.
 # Hashes are interchangeable with grocy's in both directions.
@@ -200,6 +200,7 @@ class UsersService:
 		# Their keys and sessions could no longer sign anyone in; don't leave them lying around
 		self.db.execute('DELETE FROM api_keys WHERE user_id = ?', [user_id])
 		self.db.execute('DELETE FROM sessions WHERE user_id = ?', [user_id])
+		people_field.forget_user(self.db, user_id)  # nor in any people field
 
 	def set_password(self, user_id: int, password: str):
 		self.db.update('users', user_id, {'password': hash_password(password)})

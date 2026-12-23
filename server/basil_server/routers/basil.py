@@ -74,6 +74,9 @@
 	DELETE /api/basil/field-log/{entry_id}                        -> {"object_id", "total"} (see services/field_log.py).
 	                                                              Without manage on the list, only your own entries
 	                                                              ("manage" in the GET says which)
+	GET  /api/basil/userfields/{field_id}/as-people              {"kept", "unmatched": ["..."]}: what changing the field
+	                                                              into a people field (type "user", feature
+	                                                              "user_fields") would keep (see services/people_field.py)
 	GET  /api/basil/recipes/{id}/steps                            {"steps": ["..."], "saved"}: a recipe's instructions as
 	                                                              steps, for cooking mode (feature "recipe_steps")
 	PUT  /api/basil/recipes/{id}/steps                            {"steps": ["..."]}: saves them, and the recipe's
@@ -94,14 +97,14 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 
 from ..apidoc import (BarcodeHit, ConfigVersion, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
-	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, RecipeFromIdea,
+	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, PeoplePreview, RecipeFromIdea,
 	RecipeMade, RecipeSteps, RecipeStepsChange, SchoolMealKids,
 	SchoolMealKidsChange, SchoolMealShow, SchoolMealShown, Start, Views, doc, query)
 from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import (apikeys, catalogs, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, preferences, recipe_steps,
+from ..services import (apikeys, catalogs, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, recipe_steps,
 	school_menus, userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
@@ -231,6 +234,8 @@ def set_item_code(object_id: int, body: dict = Depends(json_body), ctx: Ctx = De
 def print_item_label(object_id: int, ctx: Ctx = Depends(get_ctx)):
 	code = item_codes.code_of(ctx.db, object_id)
 	row = _item(ctx, object_id, 'view' if code else 'edit')
+	if not (ctx.db.get('userentities', row['userentity_id']) or {}).get('print_labels', 1):
+		raise GrocyError("This list doesn't print labels")  # its Print labels is off (migration 9027)
 	if not code:
 		with ctx.db.transaction():
 			code = item_codes.assign_next(ctx.db, object_id)
@@ -426,6 +431,23 @@ def _log_entity(ctx: Ctx, entity_id, level: str) -> dict:
 def _manages(ctx: Ctx, entity_row: dict) -> bool:
 	"""Whether the caller manages the entity, and so may log, and delete entries, for anyone, not only themselves."""
 	return module_access.at_least(ctx.users.module_level(module_access.entity_module(entity_row['id'])), 'manage')
+
+
+@router.get('/userfields/{field_id}/as-people', **doc(PeoplePreview, tag='Custom fields',
+	summary='What a field changed into a people field would keep', errors=(401, 403, 404)))
+def people_preview(field_id: int, ctx: Ctx = Depends(get_ctx)):
+	"""Each value is split into names and each matched to a user by first name, username, last name or full name;
+	a name that matches no one is dropped when the field's type becomes "user". Asked before saving that change."""
+	f = ctx.db.get('userfields', field_id)
+	if f is None:
+		raise GrocyError('No such field', 404)
+	entity = str(f['entity'])
+	row = ctx.db.one('SELECT id FROM userentities WHERE name = ?', [entity[len('userentity-'):]]) if entity.startswith('userentity-') else None
+	if row:
+		ctx.require_module(module_access.entity_module(row['id']), 'manage')
+	else:
+		ctx.require('ADMIN')
+	return people_field.preview(ctx.db, field_id)
 
 
 @router.get('/field-log/{entity_id}', **doc(FieldLog, tag='Log fields', summary="A custom entity's log fields and their entries",
