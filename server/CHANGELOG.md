@@ -7,6 +7,14 @@
 - **Missing to list adds whole packs.** What a recipe is missing goes on the shopping list rounded up to a whole purchase unit: 0.4 of a loaf is a loaf, and 250 g of flour bought in 1 kg bags is a bag.
 - **Amounts that look like the wrong unit are asked about.** `GET /api/basil/recipes/amount-checks` (`?recipe_id=` for one recipe) lists ingredient rows to check. "piece": a whole number of the stock unit where the product has a unit for one piece (2 Packs of eggs). "bulk": 2 or more Bags or Loaves of a product with no such unit. `POST /api/basil/recipes/amount-checks/{recipe_pos_id}` with `{"action": "fix"}` changes the row as the check says, or with `"keep"` leaves it and stops asking (`recipes_pos.amount_checked`). Needs Edit on Recipes (feature `recipe_amount_checks`, services/recipe_amounts.py).
 
+## 0.8.19
+
+- **A used-up label says so.** Consuming, opening or moving a specific stock entry (a per-unit label's Grocycode, or a picked entry) that's no longer in stock is refused with "That item isn't in stock any more: it was used up or removed", and asking for more than it holds with "That item only has 1 left", as grocy refuses. Before, it booked nothing and Basil Capture said "No transaction was found by the given transaction id".
+- **A done school meal's kids are settled.** `PUT /api/basil/school-meals/{id}/kids` refuses once the meal is done (its time has passed), so who had it can't change afterwards (sabourinj/Basil#7).
+- **The admin page links to each device's own page.** A device's heartbeat may send `admin_url`; otherwise the server notes the home-network address it came from, and Devices shows **Its page** at port 8088 there (Capture's and Bulk's default).
+- **The admin page lists service accounts apart from people**, under their own heading after the household's people, and the Users summary counts each ("2 people · 1 service account").
+- **Home Assistant's certificate folder is `/ssl` on every system**, so a server run on Windows no longer looks for `\ssl` (sabourinj/Basil#5). The TLS tests stop the server the Windows way there.
+
 ## 0.8.18
 
 - **A chore can be paused for a stretch of days**, such as packing school snacks over a holiday break. `chores.paused_from` (none: from now) and `chores.paused_until`, dates, set with `PUT /api/objects/chores/{id}` (Manage on Chores), and taken off by setting both to null (migration 9030, feature `chore_pause`). While a chore is paused, or once its pause has begun, a due date on or before its last day moves to the first one its schedule has after it: the next of its weekdays, its day of the month or of the year, or the day after for the rest. So a school-day chore isn't due or overdue all through the break and picks up again the day school does. `GET /api/chores` says `paused_from`, `paused_until` (until the pause has ended) and `is_paused` (while it's on); grocy's own view is kept as `chores_schedule`.

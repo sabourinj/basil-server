@@ -16,6 +16,7 @@ from basil_server.config import Config
 from basil_server.serving import TLS, tls_from_config
 
 pytestmark = pytest.mark.skipif(shutil.which('openssl') is None, reason='needs the openssl command')
+WINDOWS = sys.platform == 'win32'
 
 
 def make_cert(folder, name):
@@ -84,7 +85,9 @@ def test_serves_http_and_https_together(tmp_path):
 	proc = subprocess.Popen([sys.executable, '-m', 'basil_server', '--data', str(tmp_path / 'data'), 'serve',
 		'--host', '127.0.0.1', '--port', str(http_port), '--https-port', str(https_port),
 		'--ssl-certfile', str(cert), '--ssl-keyfile', str(key)],
-		env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+		env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+		# Windows can't send SIGINT to a child; Ctrl-Break goes to its own process group instead
+		creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0)
 	try:
 		deadline = time.time() + 20
 		while True:
@@ -120,12 +123,21 @@ def test_serves_http_and_https_together(tmp_path):
 				time.sleep(0.3)
 		assert me['https']['names'] == ['renewed.test']
 	finally:
-		proc.send_signal(signal.SIGINT)
+		proc.send_signal(signal.CTRL_BREAK_EVENT if WINDOWS else signal.SIGINT)
 		try:
 			out, _ = proc.communicate(timeout=15)
 		except subprocess.TimeoutExpired:
-			proc.kill()
+			_kill_tree(proc)
 			raise
-	# One Ctrl-C stops both servers cleanly
-	assert proc.returncode == 0, out
-	assert out.count('Application shutdown complete') == 2, out
+	# One Ctrl-C stops both servers cleanly (Windows' Ctrl-Break isn't a clean stop, so just that it stopped)
+	if not WINDOWS:
+		assert proc.returncode == 0, out
+		assert out.count('Application shutdown complete') == 2, out
+
+
+def _kill_tree(proc):
+	"""Stops the server and anything it started, so a failed run leaves nothing behind."""
+	if WINDOWS:
+		subprocess.run(['taskkill', '/F', '/T', '/PID', str(proc.pid)], capture_output=True)
+	proc.kill()
+	proc.communicate()

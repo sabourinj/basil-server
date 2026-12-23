@@ -44,6 +44,7 @@ button, select { padding:.6rem 1rem; border-radius:999px; border:0; }
 button { background:#fff; color:#5D3A50; font-weight:600; cursor:pointer; }
 button.secondary { background:#8E6C88; color:#fff; }
 button.small { padding:.3rem .8rem; font-size:14px; }
+a.button { display:inline-block; padding:.3rem .8rem; font-size:14px; border-radius:999px; background:#8E6C88; color:#fff; font-weight:600; text-decoration:none; }
 button:disabled { opacity:.6; cursor:default; }
 select { flex:1 1 10rem; min-width:0; background:#5D3A50; color:#fff; }
 input { padding:.6rem; border-radius:8px; border:0; flex:1 1 10rem; min-width:0; }
@@ -810,7 +811,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   function summarize(name, text) { $(name + '-sum').textContent = text || ''; }
 
-  function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+  function plural(n, word, many) { return n + ' ' + (n === 1 ? word : many || word + 's'); }
 
   // ---------------------------------------------------------------- views
 
@@ -955,7 +956,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
 
   async function loadKeys(showQrFor) {
     var keys = await api('GET', 'admin/api-keys');
-    summarize('users', plural(Object.keys(keyFolds).length, 'user') + ' \u00b7 ' + plural(keys.length, 'key'));
+    summarize('users', (usersSummary || plural(Object.keys(keyFolds).length, 'user')) + ' \u00b7 ' + plural(keys.length, 'key'));
     openQr = {};
     for (var id in keyFolds) {
       var fold = keyFolds[id];
@@ -1459,6 +1460,14 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     return devices;
   }
 
+  // A device's own web admin page: where it says it is, or else port 8088 (Capture's and Bulk's default) at the
+  // address its heartbeat came from on the home network
+  function devicePage(d) {
+    var st = d.status || {};
+    var url = st.admin_url || (st.address ? 'http://' + (st.address.indexOf(':') >= 0 ? '[' + st.address + ']' : st.address) + ':8088/' : null);
+    return url ? h('a', { class: 'button', href: url, target: '_blank', rel: 'noopener', title: url, text: 'Its page' }) : null;
+  }
+
   // A Bulk panel: no MQTT, no display, and its own two settings (migration 9007)
   function bulkItem(d, users) {
     var st = d.status || {};
@@ -1498,7 +1507,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
       form,
       h('div', { class: 'row' },
         h('button', { class: 'small', text: 'Settings', onclick: function () { form.hidden = !form.hidden; } }),
-        removeButton(d)));
+        devicePage(d), removeButton(d)));
   }
 
   function removeButton(d) {
@@ -1566,7 +1575,7 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
       h('div', { class: 'row' },
         h('button', { class: 'small', text: 'Settings', onclick: function () { form.hidden = !form.hidden; } }),
         h('button', { class: 'small secondary', text: 'Display', onclick: function () { display.hidden = !display.hidden; } }),
-        removeButton(d)));
+        devicePage(d), removeButton(d)));
   }
 
   function stopPairWatch() {
@@ -1795,16 +1804,31 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
     return s;
   }
 
+  var usersSummary = null; // "3 people · 1 service account", for the keys count to follow
   async function loadUsers() {
-    var users = await api('GET', 'users?order=username&include_service=1');
-    // By name as people read it, capitals ignored
-    users.sort(function (x, y) { return fullName(x).localeCompare(fullName(y), undefined, { sensitivity: 'base' }); });
-    summarize('users', plural(users.length, 'user'));
+    // Everyone, and the household's people: the rest are service accounts (devices, integrations)
+    var results = await Promise.all([api('GET', 'users?order=username&include_service=1'), api('GET', 'users?order=username')]);
+    var users = results[0], people = {};
+    results[1].forEach(function (u) { people[u.id] = true; });
+    // People first, then service accounts; each by name as people read it, capitals ignored
+    users.sort(function (x, y) {
+      return (people[y.id] ? 1 : 0) - (people[x.id] ? 1 : 0) ||
+        fullName(x).localeCompare(fullName(y), undefined, { sensitivity: 'base' });
+    });
+    var services = users.filter(function (u) { return !people[u.id]; }).length;
+    usersSummary = plural(users.length - services, 'person', 'people') + (services ? ' \u00b7 ' + plural(services, 'service account') : '');
+    summarize('users', usersSummary);
     $('users-card').hidden = false;
     var list = $('users');
     list.replaceChildren();
     keyFolds = {};
+    var headed = false;
     users.forEach(function (u) {
+      if (!people[u.id] && !headed) {
+        headed = true;
+        list.append(h('h3', { class: 'sub', text: 'Service accounts' }),
+          h('p', { class: 'hint', style: 'margin:0 0 .5rem', text: 'Devices and integrations. They aren\u2019t among the household\u2019s people in the apps.' }));
+      }
       var self = u.id === me.user.id;
       var person = h('div', { class: 'person' + (openUser === u.id ? ' open' : '') });
       var keysChip = h('span', { class: 'chip key-count', hidden: true });
@@ -1992,6 +2016,8 @@ details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset
         a.service, self, async function (on) {
           await save({ service: on });
           drawChips();
+          // It moves between the people and the service accounts
+          loadUsers().catch(function () {});
         }),
       switchRow('Scan only', 'Basil Web and the Android app show Scan and nothing else, and the device can\u2019t switch it off',
         a.scan_only, false, async function (on) {

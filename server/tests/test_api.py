@@ -213,6 +213,15 @@ def test_by_barcode_and_grocycode(api, product):
 	assert [e['best_before_date'] for e in left] == ['2029-01-01']
 	assert left[0]['stock_id'].startswith('x')  # Label per unit
 
+	# Its label again, once that entry is used up: a plain refusal, not a booking of nothing
+	for verb in ('consume', 'open'):
+		err = api.post(f"/stock/products/by-barcode/grcy:p:{pid}:{later['stock_id']}/{verb}", {'amount': 1}, expect=400)
+		assert 'used up or removed' in err['error_message']
+	# Nor more than that entry holds
+	err = api.post(f"/stock/products/by-barcode/grcy:p:{pid}:{left[0]['stock_id']}/consume", {'amount': 2}, expect=400)
+	assert 'only has 1 left' in err['error_message']
+	assert api.get(f'/stock/products/{pid}')['stock_amount'] == 1
+
 
 def test_transfer_and_inventory(api, product):
 	pid = product['id']
