@@ -76,6 +76,9 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('school_meals', True),
 				# /api/basil/recipes/{id}/steps and POST /api/basil/recipes (migration 9023)
 				('recipe_steps', True),
+				# /api/basil/recipes/amount-checks; recipes_pos.amount_checked, and an ingredient that only checks
+				# some is in stock is missing one of its unit whatever the servings (migration 9031)
+				('recipe_amount_checks', True),
 				('act_as', True),  # admins' BASIL-ACT-AS header; /api/admin/me says acting_by
 				('module_access', True),  # /api/basil/me/modules; levels set on the admin page's Users card
 				('user_options', True),  # /api/basil/me: scan_only and ai_allowed (migrations 9008 and 9002)

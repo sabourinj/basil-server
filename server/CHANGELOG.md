@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.20
+
+- **Servings no longer multiply bulk items into packs and bags.** A recipe made from a meal idea put a count with no unit ("2 eggs", "6 nuggets", "2 slices of bread") in the product's stock unit, so it read as 2 packs of eggs, and 4 servings made 8 packs. Cooking it then used up every pack in stock. Now a count goes in the product's unit for one piece: Piece, Item or Each, a unit named for the thing (Egg, Nugget), or its consume unit when that's smaller than the stock unit (a Slice of a Loaf). A product with none of these only checks that some is in stock, showing the count as written. A new product made from a count is made in pieces.
+- **An ingredient that only checks some is in stock wants one of its unit, whatever the servings.** grocy's view had it missing the scaled amount, so "2 slices" of a loaf cooked for 4 put 4 loaves on the shopping list (migration 9031).
+- **Missing to list adds whole packs.** What a recipe is missing goes on the shopping list rounded up to a whole purchase unit: 0.4 of a loaf is a loaf, and 250 g of flour bought in 1 kg bags is a bag.
+- **Amounts that look like the wrong unit are asked about.** `GET /api/basil/recipes/amount-checks` (`?recipe_id=` for one recipe) lists ingredient rows to check. "piece": a whole number of the stock unit where the product has a unit for one piece (2 Packs of eggs). "bulk": 2 or more Bags or Loaves of a product with no such unit. `POST /api/basil/recipes/amount-checks/{recipe_pos_id}` with `{"action": "fix"}` changes the row as the check says, or with `"keep"` leaves it and stops asking (`recipes_pos.amount_checked`). Needs Edit on Recipes (feature `recipe_amount_checks`, services/recipe_amounts.py).
+
 ## 0.8.19
 
 - **A used-up label says so.** Consuming, opening or moving a specific stock entry (a per-unit label's Grocycode, or a picked entry) that's no longer in stock is refused with "That item isn't in stock any more: it was used up or removed", and asking for more than it holds with "That item only has 1 left", as grocy refuses. Before, it booked nothing and Basil Capture said "No transaction was found by the given transaction id".
