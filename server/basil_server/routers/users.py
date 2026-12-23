@@ -25,9 +25,13 @@ def _password(body: dict):
 def get_users(request: Request, ctx: Ctx = Depends(get_ctx)):
 	"""The household's people: service accounts (a device or integration, migration 9026) are left out, so
 	no app offers them as someone to assign, log for or act as. ?include_service=1 lists them too (the
-	admin page's Users)."""
-	ctx.require('USERS_READ')
+	admin page's Users), and needs USERS_READ.
+
+	Anyone signed in can list the people: a People field, a chore's assignee and Chores by person need
+	them, and Basil's module levels never give a user grocy's USERS_READ (sabourinj/Basil#13). users_dto
+	holds only names, never a password or key."""
 	if request.query_params.get('include_service') in ('1', 'true'):
+		ctx.require('USERS_READ')
 		return filtered(ctx.db, 'users_dto', query_list(request.query_params))
 	return filtered(ctx.db, 'users_dto', query_list(request.query_params),
 		'id NOT IN (SELECT id FROM users WHERE service = 1)')

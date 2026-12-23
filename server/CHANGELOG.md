@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.24
+
+- **People fields work for everyone, not just admins.** `GET /api/users` lists the household's people to anyone signed in, as People fields on custom lists, a chore's assignee and Chores by person need. Before, it asked for grocy's `USERS_READ`, which module levels never give, so non-admins got an empty list. `?include_service=1` (service accounts too) and adding, changing or deleting people stay an admin's (sabourinj/Basil#13).
+
 ## 0.8.23
 
 - **Each card on the admin page leads with an icon** of what it's about, in Basil green: Status, Accounts, Intelligence, Product lookup, My Account, Devices, Label printer, School menu, MQTT broker, Database and Import from Grocy. The Database page's Tables and SQL cards have one too.
