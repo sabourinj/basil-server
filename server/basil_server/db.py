@@ -225,10 +225,14 @@ def _php_migration(db: Database, number: int, config):
 		# Basil's own: grocy's tasks go, rows and all; Chores do their job (services/grocy_tasks.py)
 		from .services import grocy_tasks
 		grocy_tasks.migrate_9019(db)
+	elif number == 9030:
+		# Basil's own: a chore can be paused for a stretch of days (services/chores.py)
+		from .services import chores
+		chores.migrate_9030(db)
 
 
-# grocy's PHP migrations, ported, and Basil's own that need Python (9006, 9014, 9016, 9017, 9019)
-PHP_MIGRATIONS = {27, 31, 63, 144, 162, 240, 242, 8888, 9006, 9014, 9016, 9017, 9019}
+# grocy's PHP migrations, ported, and Basil's own that need Python (9006, 9014, 9016, 9017, 9019, 9030)
+PHP_MIGRATIONS = {27, 31, 63, 144, 162, 240, 242, 8888, 9006, 9014, 9016, 9017, 9019, 9030}
 DOALWAYS_MIGRATION_ID = 8888
 
 

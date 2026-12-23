@@ -4,6 +4,11 @@ When a chore is next due comes from grocy's chores_current view (migrations 0167
 it applies the period types (manually, hourly, daily, weekly, monthly, yearly, adaptive),
 period_interval, period_days, period_config (weekdays), start_date, track_date_only,
 rollover and rescheduled_date, so the dates match grocy's exactly.
+
+Basil adds a pause (migration 9030): chores.paused_from and paused_until, dates. While a chore is paused,
+or once its pause has begun, a due date that falls on or before paused_until moves to the first one its
+schedule has after the pause, so a school-day chore isn't due all through a holiday and picks up again the
+day school does. chores_current is grocy's view, renamed chores_schedule, with that applied on top.
 """
 
 from __future__ import annotations
@@ -192,3 +197,80 @@ def migrate_9017(db):
 				db.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('chores', ?)", [seq])
 	finally:
 		db.execute('PRAGMA legacy_alter_table = OFF')
+
+
+# chores_current over grocy's (now chores_schedule), with a pause applied (migration 9030). [s] is the
+# schedule's row, [h] the chore; :until stands for h.paused_until.
+_PAUSE_APPLIES = """(h.paused_until IS NOT NULL AND s.next_estimated_execution_time IS NOT NULL
+	AND DATE(s.next_estimated_execution_time) <= h.paused_until
+	AND (DATE(s.next_estimated_execution_time) >= IFNULL(h.paused_from, '') OR DATE('now', 'localtime') >= IFNULL(h.paused_from, '')))"""
+
+# The first day the chore's schedule has after the pause: the next of its weekdays, its day of the month or of
+# the year; the day after for the rest (daily, hourly, adaptive), at the time of day it had
+_RESUME_DAY = """IFNULL(CASE h.period_type
+	WHEN 'weekly' THEN IFNULL((SELECT MIN(d) FROM (
+		SELECT 'sunday' AS day, DATE(h.paused_until, '+1 day', 'weekday 0') AS d
+		UNION ALL SELECT 'monday', DATE(h.paused_until, '+1 day', 'weekday 1')
+		UNION ALL SELECT 'tuesday', DATE(h.paused_until, '+1 day', 'weekday 2')
+		UNION ALL SELECT 'wednesday', DATE(h.paused_until, '+1 day', 'weekday 3')
+		UNION ALL SELECT 'thursday', DATE(h.paused_until, '+1 day', 'weekday 4')
+		UNION ALL SELECT 'friday', DATE(h.paused_until, '+1 day', 'weekday 5')
+		UNION ALL SELECT 'saturday', DATE(h.paused_until, '+1 day', 'weekday 6')
+	) WHERE INSTR(IFNULL(h.period_config, ''), day) > 0), DATE(h.paused_until, '+1 day'))
+	WHEN 'monthly' THEN CASE
+		WHEN DATE(h.paused_until, 'start of month', '+' || CAST(IFNULL(h.period_days, 1) - 1 AS TEXT) || ' day') > h.paused_until
+		THEN DATE(h.paused_until, 'start of month', '+' || CAST(IFNULL(h.period_days, 1) - 1 AS TEXT) || ' day')
+		ELSE DATE(h.paused_until, 'start of month', '+1 month', '+' || CAST(IFNULL(h.period_days, 1) - 1 AS TEXT) || ' day') END
+	WHEN 'yearly' THEN CASE
+		WHEN STRFTIME('%Y', h.paused_until) || SUBSTR(CAST(h.start_date AS TEXT), 5, 6) > h.paused_until
+		THEN STRFTIME('%Y', h.paused_until) || SUBSTR(CAST(h.start_date AS TEXT), 5, 6)
+		ELSE CAST(CAST(STRFTIME('%Y', h.paused_until) AS INTEGER) + 1 AS TEXT) || SUBSTR(CAST(h.start_date AS TEXT), 5, 6) END
+	ELSE DATE(h.paused_until, '+1 day')
+END, DATE(h.paused_until, '+1 day'))"""
+
+CHORES_CURRENT_9030 = f"""CREATE VIEW chores_current
+AS
+SELECT
+	s.id,
+	s.chore_id,
+	s.chore_name,
+	s.last_tracked_time,
+	CASE WHEN {_PAUSE_APPLIES} THEN ({_RESUME_DAY}) || ' ' || TIME(s.next_estimated_execution_time)
+	ELSE s.next_estimated_execution_time END AS next_estimated_execution_time,
+	s.track_date_only,
+	s.next_execution_assigned_to_user_id,
+	s.is_rescheduled,
+	s.is_reassigned,
+	-- Basil's: the pause, while it hasn't ended, and whether it's on today
+	CASE WHEN h.paused_until >= DATE('now', 'localtime') THEN h.paused_from END AS paused_from,
+	CASE WHEN h.paused_until >= DATE('now', 'localtime') THEN h.paused_until END AS paused_until,
+	CASE WHEN h.paused_until >= DATE('now', 'localtime') AND DATE('now', 'localtime') >= IFNULL(h.paused_from, '')
+		THEN 1 ELSE 0 END AS is_paused
+FROM chores_schedule s
+JOIN chores h ON h.id = s.chore_id"""
+
+
+def migrate_9030(db):
+	"""A chore can be paused for a stretch of days (migration 9030): chores.paused_from (none: from now) and
+	paused_until, dates. grocy's chores_current becomes chores_schedule, read back so it stays as it was, and
+	chores_current is that with the pause applied (CHORES_CURRENT_9030)."""
+	db.execute('ALTER TABLE chores ADD COLUMN paused_from DATE')
+	db.execute('ALTER TABLE chores ADD COLUMN paused_until DATE')
+	# Each is a date, and a pause has an end, on or after its start (triggers: SQLite can't add a CHECK
+	# across columns to a table that exists)
+	for when in ('INSERT', 'UPDATE OF paused_from, paused_until'):
+		db.execute(f"""CREATE TRIGGER chores_pause_{when.split()[0].lower()} BEFORE {when} ON chores
+			BEGIN
+				SELECT RAISE(ABORT, 'paused_from and paused_until must be dates, YYYY-MM-DD')
+					WHERE (NEW.paused_from IS NOT NULL AND NEW.paused_from IS NOT DATE(NEW.paused_from))
+						OR (NEW.paused_until IS NOT NULL AND NEW.paused_until IS NOT DATE(NEW.paused_until));
+				SELECT RAISE(ABORT, 'A pause needs the day it ends') WHERE NEW.paused_from IS NOT NULL AND NEW.paused_until IS NULL;
+				SELECT RAISE(ABORT, 'A pause can''t end before it starts') WHERE NEW.paused_until < NEW.paused_from;
+			END""")
+	sql = db.scalar("SELECT sql FROM sqlite_master WHERE type = 'view' AND name = 'chores_current'")
+	renamed = re.sub(r'^\s*CREATE\s+VIEW\s+chores_current\b', 'CREATE VIEW chores_schedule', sql, count=1, flags=re.IGNORECASE)
+	if renamed == sql:
+		raise RuntimeError('chores_current is not a view this migration knows')
+	db.execute('DROP VIEW chores_current')
+	db.execute(renamed)
+	db.execute(CHORES_CURRENT_9030)

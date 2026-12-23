@@ -352,3 +352,82 @@ def test_migration_9017_keeps_chores_ids_and_triggers(tmp_path, monkeypatch):
 		assert 'ix_chores_performance1' in names and 'cascade_chore_removal' in names and 'chores_9017_old' not in names
 	finally:
 		con.close()
+
+
+# ------------------------------------------------------------------ pauses (migration 9030)
+
+def _day(n=0) -> dt.date:
+	return dt.date.today() + dt.timedelta(days=n)
+
+
+def pause(api: Api, chore_id, until, start=None, expect=204):
+	body = {'paused_from': start and str(start), 'paused_until': until and str(until)}
+	return api.put(f'/objects/chores/{chore_id}', body, expect=expect)
+
+
+def test_a_pause_moves_what_falls_in_it_to_after_it(api):
+	assert 'chore_pause' in api.get('/system/info')['server']['features']
+	# A daily chore, done today: due tomorrow, until a pause from tomorrow for ten days
+	c = chore(api, 'Pack snacks', start_date=f'{_day(-30)} 07:00:00')
+	track(api, c, f'{_day()} 07:05:00')
+	assert due(api, c) == f'{_day(1)} 07:00:00'
+	pause(api, c, _day(10), _day(1))
+	row = current(api, c)
+	assert row['next_estimated_execution_time'] == f'{_day(11)} 07:00:00'
+	assert (row['paused_from'], row['paused_until'], row['is_paused']) == (str(_day(1)), str(_day(10)), 0)
+	# Taken off, it's due as before
+	pause(api, c, None)
+	row = current(api, c)
+	assert row['next_estimated_execution_time'] == f'{_day(1)} 07:00:00'
+	assert (row['paused_from'], row['paused_until'], row['is_paused']) == (None, None, 0)
+
+
+def test_a_pause_from_now_takes_overdue_ones_too(api):
+	c = chore(api, 'Pack snacks', start_date=f'{_day(-30)} 07:00:00')
+	track(api, c, f'{_day(-5)} 07:00:00')  # due four days ago
+	pause(api, c, _day(3))
+	row = current(api, c)
+	assert row['next_estimated_execution_time'] == f'{_day(4)} 07:00:00' and row['is_paused'] == 1
+	# A pause that hasn't started leaves an overdue one overdue
+	pause(api, c, _day(6), _day(2))
+	assert due(api, c) == f'{_day(-4)} 07:00:00'
+
+
+def test_a_pause_that_ended_leaves_the_day_after_it(api):
+	c = chore(api, 'Pack snacks', start_date=f'{_day(-30)} 07:00:00')
+	track(api, c, f'{_day(-10)} 07:00:00')
+	pause(api, c, _day(-2), _day(-8))
+	row = current(api, c)
+	# Not done since: due the day after it ended, and the apps no longer see it
+	assert row['next_estimated_execution_time'] == f'{_day(-1)} 07:00:00'
+	assert (row['paused_from'], row['paused_until'], row['is_paused']) == (None, None, 0)
+
+
+def test_after_a_pause_each_schedule_picks_up_on_its_own_day(api):
+	until = _day(10)
+	# weekly: the first of its weekdays after the pause
+	c = chore(api, 'Bins', period_type='weekly', period_config='monday,thursday', start_date=f'{_day(-30)} 07:00:00')
+	pause(api, c, until, _day(-30))
+	first = min(until + dt.timedelta(days=n) for n in range(1, 8) if (until + dt.timedelta(days=n)).weekday() in (0, 3))
+	assert due(api, c)[:10] == str(first)
+	# monthly: its day of the month, this month or the next
+	c = chore(api, 'Filters', period_type='monthly', period_days=until.day, start_date=f'{_day(-30)} 00:00:00')
+	pause(api, c, until, _day(-30))
+	nxt = (until.replace(day=1) + dt.timedelta(days=32)).replace(day=until.day)
+	assert due(api, c) == f'{nxt} 00:00:00'
+	# yearly: its day of the year, here the one after the pause's end in the year after
+	c = chore(api, 'Gutters', period_type='yearly', start_date=f'{until.replace(year=until.year - 2)} 07:00:00')
+	pause(api, c, until, _day(-30))
+	assert due(api, c) == f'{until.replace(year=until.year + 1)} 07:00:00'
+	# manually: never due, paused or not
+	c = chore(api, 'Defrost', period_type='manually', start_date=None)
+	pause(api, c, until)
+	assert due(api, c) is None
+
+
+def test_a_pause_needs_an_end_after_its_start(api):
+	c = chore(api, 'Pack snacks')
+	pause(api, c, None, _day(1), expect=400)
+	pause(api, c, _day(1), _day(5), expect=400)
+	pause(api, c, 'soon', expect=400)
+	pause(api, c, _day(5), _day(5))

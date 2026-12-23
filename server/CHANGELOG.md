@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.18
+
+- **A chore can be paused for a stretch of days**, such as packing school snacks over a holiday break. `chores.paused_from` (none: from now) and `chores.paused_until`, dates, set with `PUT /api/objects/chores/{id}` (Manage on Chores), and taken off by setting both to null (migration 9030, feature `chore_pause`). While a chore is paused, or once its pause has begun, a due date on or before its last day moves to the first one its schedule has after it: the next of its weekdays, its day of the month or of the year, or the day after for the rest. So a school-day chore isn't due or overdue all through the break and picks up again the day school does. `GET /api/chores` says `paused_from`, `paused_until` (until the pause has ended) and `is_paused` (while it's on); grocy's own view is kept as `chores_schedule`.
+
 ## 0.8.17
 
 - **Dashboards have a level of their own**, like every other module: the admin page's Access lists **Dashboards** with None, View, Edit and Manage. None hides Dashboards in every app and `GET /api/basil/dashboard` refuses with a 403; any other level shows it (they're the same here, since Dashboards only shows figures). Each section on it still needs View on its own module, as before. Everyone starts at Edit, so nothing changes until an admin sets it; `GET /api/basil/me/modules` has `dashboards`.
