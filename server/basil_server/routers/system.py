@@ -77,6 +77,7 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('bulk_items', True),  # /api/basil/bulk: Basil Bulk's products and their stock in one answer
 				('product_review', True),  # /api/basil/products/recent: Recently added (migration 9034)
 				('activity', True),  # /api/basil/activity: what's happened, by module (migration 9035)
+				('chore_log_delete', True),  # POST /api/basil/chores/executions/delete
 				# meal_plan rows' basil_school, /api/basil/school-meals (migrations 9020, 9021)
 				('school_meals', True),
 				# /api/basil/recipes/{id}/steps and POST /api/basil/recipes (migration 9023)

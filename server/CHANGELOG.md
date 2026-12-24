@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.33
+
+- **Chore executions can be removed.** `POST /api/basil/chores/executions/delete` with `{"execution_ids": [...]}` (at most 5000 at a time) takes executions out of the chore log for good, for someone with Manage on chores. Grocy can only undo one, which leaves it in the log and in Activity marked undone; this is for ones that should never have been logged, such as an automation marking a chore done on every sensor report. Ones not in the log are skipped, and each chore's next turn is worked out again. Feature `chore_log_delete`.
+
 ## 0.8.32
 
 - **Activity.** `GET /api/basil/activity` is what's happened across the household, newest first: stock added, used, thrown out, opened, moved, corrected and edited; new products (with whether they still need a look on Recently added, parents left out); items put on shopping lists, and lists made; recipes added, cooked and asked for; meals planned; chores done, skipped and added; each custom entity's items and log entries; and for admins, people added, API keys made, devices paired and sign-ins. Each entry says what happened in words the apps show as they are ("Added Milk", "2 Pieces · Fridge"), when, who and how they were connected ("Basil Capture · Kitchen", "Basil Web"). Someone sees the modules they manage, and an admin everything; someone who manages nothing is refused. `sources` picks which to show, and pages run back in time with `before`. Feature `activity`.

@@ -113,6 +113,22 @@ class ChoresService:
 		self.calculate_next_assignment(chore_id)
 		return log_id
 
+	def delete_executions(self, execution_ids: list[int]) -> int:
+		"""Removes executions from the log for good (a Basil addition: grocy only undoes them), with what Activity
+		noted about who made them; each chore's next turn is worked out again. Ids not in the log are skipped.
+		Returns how many were removed."""
+		chores, removed = set(), 0
+		for i in range(0, len(execution_ids), 500):
+			part = execution_ids[i:i + 500]
+			marks = ','.join('?' * len(part))
+			chores.update(r['chore_id'] for r in self.db.query(f'SELECT DISTINCT chore_id FROM chores_log WHERE id IN ({marks})', part))
+			removed += self.db.execute(f'DELETE FROM chores_log WHERE id IN ({marks})', part).rowcount
+			self.db.execute(f"DELETE FROM basil_activity_origin WHERE source = 'chores_log' AND row_id IN ({marks})", part)
+		for chore_id in chores:
+			if self.db.get('chores', chore_id) is not None:
+				self.calculate_next_assignment(chore_id)
+		return removed
+
 	def undo_execution(self, execution_id: int):
 		row = self.db.one('SELECT * FROM chores_log WHERE id = ? AND undone = 0', [execution_id])
 		if row is None:
