@@ -635,7 +635,9 @@ class RecipeRequest(Model):
 	recipe_id: int
 	count: int = Field(description='How many people asked for it; 0 for none')
 	mine: bool = Field(description='The caller is one of them')
-	by: list[str] = Field(description="Who else asked, by display name, A to Z: everyone but the caller (mine says whether they did)")
+	by: list[str] = Field(description="Who else asked, A to Z: everyone but the caller (mine says whether they did). "
+		"Named as the apps name people elsewhere: first name, with a last initial (Sam K.) when two people share it, "
+		"or the full last name when that clashes too; no first name, the display name")
 
 
 class RecipeRequests(Model):

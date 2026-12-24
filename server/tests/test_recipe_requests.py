@@ -9,6 +9,22 @@ def _user(api, client, name):
 	return uid, Api(client, key)
 
 
+def _person(api, client, username, first, last):
+	api.post('/users', {'username': username, 'password': username * 3, 'first_name': first, 'last_name': last}, expect=204)
+	uid = [u for u in api.get('/users') if u['username'] == username][0]['id']
+	return Api(client, api.post('/admin/api-keys', {'user_id': uid, 'description': 'test'})['api_key'])
+
+
+def test_names_are_first_names_with_a_last_initial_when_shared(api, client):
+	tacos = _recipe(api, 'Tacos')
+	for username, first, last in [('samk', 'Sam', 'Kim'), ('saml', 'Sam', 'Lee'), ('ava', 'Ava', 'Ng')]:
+		_person(api, client, username, first, last).put(f'/basil/recipes/{tacos}/request', expect=200)
+	assert api.get('/basil/recipes/requests')['requests'][0]['by'] == ['Ava', 'Sam K.', 'Sam L.']
+	# Two with the same initial too: their full last names
+	_person(api, client, 'samkent', 'Sam', 'Kent').put(f'/basil/recipes/{tacos}/request', expect=200)
+	assert api.get('/basil/recipes/requests')['requests'][0]['by'] == ['Ava', 'Sam Kent', 'Sam Kim', 'Sam L.']
+
+
 def _recipe(api, name):
 	return api.post('/objects/recipes', {'name': name, 'base_servings': 1, 'type': 'normal'})['created_object_id']
 
