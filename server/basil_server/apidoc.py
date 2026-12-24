@@ -715,6 +715,14 @@ class ProductsReviewed(Model):
 	all: bool | None = Field(None, description='true: every product waiting, in place of product_ids')
 
 
+class ChoreExecutionsDelete(Model):
+	execution_ids: list[int] = Field(description='chores_log ids to remove (at most 5000)')
+
+
+class ChoreExecutionsDeleted(Model):
+	deleted: int = Field(description='How many were in the log and are now gone')
+
+
 class ProductsReviewedResult(Model):
 	reviewed: int = Field(description='How many of them were waiting')
 	count: int = Field(description='How many are still waiting')

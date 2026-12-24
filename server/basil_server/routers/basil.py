@@ -110,6 +110,9 @@
 	                                                              "waiting"}: what's happened across the household, newest
 	                                                              first (feature "activity"; services/activity.py). Each
 	                                                              module's to those who manage it, everything to admins
+	POST /api/basil/chores/executions/delete                      {"execution_ids": [...]} -> {"deleted"}: removes chore
+	                                                              executions from the log for good, where grocy can only
+	                                                              undo them (feature "chore_log_delete"). Needs Manage on chores
 	GET  /api/basil/recipes/requests                              {"requests": [{"recipe_id", "count", "mine", "by"}]}: recipes
 	                                                              people asked for, most wanted first (feature "recipe_requests")
 	PUT  /api/basil/recipes/{id}/request                          asks for it, once each; DELETE takes one's own back. They
@@ -133,13 +136,14 @@ from fastapi.responses import JSONResponse, Response
 from ..apidoc import (BarcodeHit, BulkItems, ConfigVersion, Dashboard, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
 	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, PeoplePreview, RecipeFromIdea,
 	AmountCheckAction, AmountChecks,
-	ProductsReviewed, ProductsReviewedResult, RecentCount, RecentProducts, Activity,
+	ProductsReviewed, ProductsReviewedResult, RecentCount, RecentProducts, Activity, ChoreExecutionsDelete, ChoreExecutionsDeleted,
 	RecipeMade, RecipeRequest, RecipeRequests, RecipeSteps, RecipeStepsChange, SchoolMealKids,
 	SchoolMealKidsChange, SchoolMealShow, SchoolMealShown, Start, Views, doc, query)
 from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
+from ..services.chores import ChoresService
 from ..services import (activity, apikeys, bulk, catalogs, dashboard, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_steps,
 	school_menus, userfields, variable_measure)
 
@@ -572,6 +576,30 @@ def recent_products_reviewed(body: dict = Depends(json_body), ctx: Ctx = Depends
 	with ctx.db.transaction():
 		done = product_review.mark_reviewed(ctx.db, ctx.user_id, ids)
 	return {'reviewed': done, 'count': product_review.count(ctx.db)}
+
+
+# ------------------------------------------------------------------ chore log
+
+CHORE_EXECUTIONS_MAX = 5000
+
+
+@router.post('/chores/executions/delete', **doc(ChoreExecutionsDeleted, body=ChoreExecutionsDelete, tag='Chores',
+	summary='Remove chore executions from the log for good', errors=(400, 401, 403)))
+def chore_executions_delete(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	"""Removes executions from the chore log, say ones an automation logged by mistake: grocy can only undo them,
+	which leaves each in the log, and in Activity, marked undone. Ones not in the log are skipped. The chores'
+	next turns are worked out again. Needs Manage on chores."""
+	ctx.require_module('chores', 'manage')
+	ids = body.get('execution_ids')
+	if not isinstance(ids, list) or not ids:
+		raise GrocyError('Send {"execution_ids": [1, 2]}')
+	if len(ids) > CHORE_EXECUTIONS_MAX:
+		raise GrocyError(f'At most {CHORE_EXECUTIONS_MAX} executions at a time')
+	if not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+		raise GrocyError('execution_ids must be chore execution ids')
+	with ctx.db.transaction():
+		deleted = ChoresService(ctx).delete_executions(sorted(set(ids)))
+	return {'deleted': deleted}
 
 
 # ------------------------------------------------------------------ activity
