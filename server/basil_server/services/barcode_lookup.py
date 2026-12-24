@@ -14,7 +14,7 @@ import httpx
 
 from ..config import VERSION
 from ..errors import GrocyError
-from . import variable_measure
+from . import product_review, variable_measure
 from .files import FilesService
 
 USER_AGENT = f'BasilServer/{VERSION} (grocy-compatible server)'
@@ -125,6 +125,7 @@ def save_found_product(ctx, output: dict, image: tuple[bytes, str] | None, files
 		product['picture_file_name'] = file_name
 
 	product_id = db.insert('products', product)
+	product_review.record(ctx, product_id)
 	db.insert('product_barcodes', {'product_id': product_id, 'barcode': output['__barcode']})
 	if output['qu_id_stock'] != output['qu_id_purchase']:
 		db.insert('quantity_unit_conversions', {

@@ -40,7 +40,7 @@ import httpx
 
 from ..db import Database, migrate, quote_ident
 from .files import VALID_NAME
-from . import equipment_batteries, grocy_tasks, module_access
+from . import equipment_batteries, grocy_tasks, module_access, product_review
 from .users import UsersService, hash_password
 
 log = logging.getLogger('basil_server')
@@ -64,7 +64,7 @@ LEFT_BEHIND_FIELD_ENTITIES = grocy_tasks.GROCY_TABLES
 # Emptied in the new database before the copy: the tables above, the ones filled separately,
 # and grocy's caches, which are rebuilt from the copied data at the end
 CLEARED = TABLES + (
-	'users', 'user_permissions', 'basil_module_access', 'basil_user_preferences', 'basil_entity_views', 'basil_item_codes', 'basil_recipe_steps', 'user_settings', 'userfield_values', 'api_keys', 'sessions',
+	'users', 'user_permissions', 'basil_module_access', 'basil_user_preferences', 'basil_entity_views', 'basil_item_codes', 'basil_recipe_steps', 'basil_product_review', 'user_settings', 'userfield_values', 'api_keys', 'sessions',
 	'cache__quantity_unit_conversions_resolved', 'cache__products_average_price', 'cache__products_last_purchased',
 )
 
@@ -501,6 +501,7 @@ def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: 
 	copied['userfields'] = [f for f in data['userfields']
 		if f.get('entity') not in CONVERTED_FIELD_ENTITIES + LEFT_BEHIND_FIELD_ENTITIES]
 	counts = {table: _copy_rows(db, table, copied[table], notes) for table in TABLES}
+	product_review.backfill(db)  # the products' Recently added rows, which the set-aside trigger would have made
 	if note := grocy_tasks.import_note(len(data.get('tasks') or [])):
 		notes.append(note)
 	converted = _convert_equipment_batteries(db, data, storage, read_manual or (lambda name: None), notes)

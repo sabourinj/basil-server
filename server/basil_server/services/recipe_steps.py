@@ -14,6 +14,7 @@ import html
 import re
 
 from ..errors import GrocyError
+from . import product_review
 
 MAX_STEPS = 100
 MAX_STEP = 4000
@@ -277,8 +278,10 @@ def _new_product(ctx, name: str, unit: dict | None, count: bool = False) -> int:
 		or db.scalar('SELECT id FROM quantity_units WHERE active = 1 ORDER BY id LIMIT 1')
 	if qu is None:
 		raise GrocyError('Add a quantity unit first')
-	return db.insert('products', {'name': name[:1].upper() + name[1:], 'location_id': location, 'qu_id_purchase': qu,
+	product_id = db.insert('products', {'name': name[:1].upper() + name[1:], 'location_id': location, 'qu_id_purchase': qu,
 		'qu_id_stock': qu, 'qu_id_consume': qu, 'qu_id_price': qu})
+	product_review.record(ctx, product_id)
+	return product_id
 
 
 def create_recipe(ctx, body: dict) -> dict:

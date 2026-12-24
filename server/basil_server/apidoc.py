@@ -653,6 +653,40 @@ class RecipeRequest(Model):
 		"or the full last name when that clashes too; no first name, the display name")
 
 
+class RecentProduct(Model):
+	id: int
+	name: str
+	brand: str | None
+	product_group_id: int | None
+	location_id: int
+	picture_file_name: str | None
+	active: bool
+	created: str = Field(description='When it was made, YYYY-MM-DD HH:MM:SS, server time')
+	created_by: int | None = Field(description='users.id of whoever made it; null when the server can\'t tell (made before 0.8.30)')
+	created_by_name: str | None = Field(description='Their name, as the apps name people elsewhere (first name, Sam K. on a clash); null for none')
+	created_via: str | None = Field(description='How they were connected: "Basil Capture · Kitchen", "Basil Bulk · Garage", the name '
+		'of a phone\'s or tool\'s API key, "Basil Web" for a signed-in session; null when the server can\'t tell')
+
+
+class RecentProducts(Model):
+	count: int = Field(description='How many are waiting')
+	items: list[RecentProduct] = Field(description='The products waiting to be looked over, newest first')
+
+
+class RecentCount(Model):
+	count: int = Field(description='How many products are waiting to be looked over')
+
+
+class ProductsReviewed(Model):
+	product_ids: list[int] | None = Field(None, description='The products looked over (at most 1000)')
+	all: bool | None = Field(None, description='true: every product waiting, in place of product_ids')
+
+
+class ProductsReviewedResult(Model):
+	reviewed: int = Field(description='How many of them were waiting')
+	count: int = Field(description='How many are still waiting')
+
+
 class RecipeRequests(Model):
 	requests: list[RecipeRequest] = Field(description='Each requested recipe, most wanted first, then the most recently asked for')
 

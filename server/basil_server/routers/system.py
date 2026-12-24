@@ -75,6 +75,7 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('view_prefs', True),  # /api/basil/me/views: each user's sort and list views (migration 9013)  # /api/basil/me/start: the screen each user's apps open to (migration 9011)
 				('device_pairing', True),  # /api/basil/devices (migration 9004)
 				('bulk_items', True),  # /api/basil/bulk: Basil Bulk's products and their stock in one answer
+				('product_review', True),  # /api/basil/products/recent: Recently added (migration 9034)
 				# meal_plan rows' basil_school, /api/basil/school-meals (migrations 9020, 9021)
 				('school_meals', True),
 				# /api/basil/recipes/{id}/steps and POST /api/basil/recipes (migration 9023)

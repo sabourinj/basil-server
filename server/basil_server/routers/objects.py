@@ -10,7 +10,7 @@ from ..db import quote_ident
 from ..deps import get_ctx, json_body
 from ..errors import GrocyError, NotFound
 from ..query import filtered, query_list
-from ..services import field_log, field_lookup, item_codes, module_access, people_field, school_menus, userfields, variable_measure
+from ..services import field_log, field_lookup, item_codes, module_access, people_field, product_review, school_menus, userfields, variable_measure
 from ..services.stock import StockService
 
 router = APIRouter()
@@ -213,6 +213,8 @@ def add_object(entity: str, body: dict = Depends(json_body), ctx: Ctx = Depends(
 		if entity == 'userfields':
 			field_log.check_type(body)
 		new_id = ctx.db.insert(entity, body)
+		if entity == 'products':
+			product_review.record(ctx, new_id)  # Recently added says who made it
 		_auto_add_missing(ctx, entity)
 		if entity == 'userobjects':
 			# An entity with a code prefix numbers its new items
