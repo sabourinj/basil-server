@@ -64,7 +64,7 @@ LEFT_BEHIND_FIELD_ENTITIES = grocy_tasks.GROCY_TABLES
 # Emptied in the new database before the copy: the tables above, the ones filled separately,
 # and grocy's caches, which are rebuilt from the copied data at the end
 CLEARED = TABLES + (
-	'users', 'user_permissions', 'basil_module_access', 'basil_user_preferences', 'basil_entity_views', 'basil_item_codes', 'basil_recipe_steps', 'basil_product_review', 'user_settings', 'userfield_values', 'api_keys', 'sessions',
+	'users', 'user_permissions', 'basil_module_access', 'basil_user_preferences', 'basil_entity_views', 'basil_item_codes', 'basil_recipe_steps', 'basil_product_review', 'basil_activity_origin', 'user_settings', 'userfield_values', 'api_keys', 'sessions',
 	'cache__quantity_unit_conversions_resolved', 'cache__products_average_price', 'cache__products_last_purchased',
 )
 

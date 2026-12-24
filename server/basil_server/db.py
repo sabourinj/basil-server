@@ -63,6 +63,14 @@ def _ceil(value):
 	return math.ceil(float(value))
 
 
+# The tables Activity reads that don't say who added a row or how they were connected: Database.insert notes
+# both for them in basil_activity_origin (migration 9035), when the request's Ctx has set Database.origin
+ORIGIN_TABLES = frozenset({
+	'stock_log', 'chores_log', 'chores', 'shopping_list', 'shopping_lists', 'meal_plan', 'recipes',
+	'basil_recipe_requests', 'userobjects', 'basil_field_log', 'users', 'api_keys', 'basil_devices',
+})
+
+
 class Database:
 	"""One connection, used by one request at a time."""
 
@@ -75,6 +83,7 @@ class Database:
 		self._user_setting = user_setting
 		self.conn.create_function('grocy_user_setting', 1, self._grocy_user_setting)
 		self._tx_depth = 0
+		self.origin = None  # set by a request's Ctx: gives (user_id, via) for the rows it adds (ORIGIN_TABLES)
 
 	def set_user_setting_resolver(self, resolver):
 		self._user_setting = resolver
@@ -143,11 +152,25 @@ class Database:
 	def insert(self, table: str, data: dict) -> int:
 		if not data:
 			cur = self.conn.execute(f'INSERT INTO {quote_ident(table)} DEFAULT VALUES')
+			self.note_origin(table, cur.lastrowid)
 			return cur.lastrowid
 		cols = ', '.join(quote_ident(k) for k in data)
 		marks = ', '.join('?' for _ in data)
 		cur = self.conn.execute(f'INSERT INTO {quote_ident(table)} ({cols}) VALUES ({marks})', [self._value(v) for v in data.values()])
-		return cur.lastrowid
+		row_id = cur.lastrowid
+		self.note_origin(table, row_id)
+		return row_id
+
+	def note_origin(self, table: str, row_id) -> None:
+		"""Notes who added a row and how they were connected, for Activity, when the table is one it reads."""
+		if self.origin is None or table not in ORIGIN_TABLES or row_id is None:
+			return
+		user_id, via = self.origin()
+		try:
+			self.conn.execute('INSERT OR REPLACE INTO basil_activity_origin (source, row_id, user_id, via) VALUES (?, ?, ?, ?)',
+				[table, row_id, user_id, via])
+		except sqlite3.OperationalError:  # before migration 9035
+			pass
 
 	def update(self, table: str, row_id, data: dict, key: str = 'id'):
 		if not data:

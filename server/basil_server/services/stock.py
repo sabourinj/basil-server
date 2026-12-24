@@ -849,6 +849,7 @@ class StockService:
 		name = 'Copy of ' + self.db.get('shopping_lists', list_id)['name']
 		cur = self.db.execute('INSERT INTO shopping_lists (name, description) SELECT ?, description FROM shopping_lists WHERE id = ?', [name, list_id])
 		new_id = cur.lastrowid
+		self.db.note_origin('shopping_lists', new_id)
 		self.db.execute('''INSERT INTO shopping_list (shopping_list_id, product_id, note, amount, done, qu_id)
 			SELECT ?, product_id, note, amount, done, qu_id FROM shopping_list WHERE shopping_list_id = ?''', [new_id, list_id])
 		return new_id

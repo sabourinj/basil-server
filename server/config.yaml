@@ -1,5 +1,5 @@
 name: Basil Server
-version: "0.8.31"
+version: "0.8.32"
 slug: basil_server
 description: Keeps everything for the Basil apps - your stock, lists, meal plan and users - on your own server
 url: https://github.com/sabourinj/basil-server

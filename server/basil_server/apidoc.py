@@ -673,6 +673,39 @@ class RecentProducts(Model):
 	items: list[RecentProduct] = Field(description='The products waiting to be looked over, newest first')
 
 
+# ---------------------------------------------------------------- /api/basil/activity
+
+class ActivitySource(Model):
+	id: str = Field(description='products, stock, shopping, recipes, meal_plan, chores, entity:{id} for a custom entity, admin')
+	label: str = Field(description='As the apps show it: "New products", "Stock", a custom entity\'s caption, "Admin"')
+
+
+class ActivityItem(Model):
+	id: str = Field(description='Unique across sources, e.g. "stock_log:812"; with at, it orders entries sharing a moment')
+	source: str = Field(description='Which source it belongs to (ActivitySource.id)')
+	at: str = Field(description='When, YYYY-MM-DD HH:MM:SS, server time')
+	text: str = Field(description='What happened, as the apps show it: "Added Milk", "Did Take out the trash", "Signed in"')
+	detail: str | None = Field(description='A second line: "2 Pieces · Fridge", "For Fri, Dec 26 · Dinner"; null for none')
+	user_id: int | None = Field(description="users.id of who did it; null when the server can't tell")
+	user_name: str | None = Field(description='Their name, as the apps name people elsewhere; null for none')
+	via: str | None = Field(description='How they were connected: "Basil Capture · Kitchen", "Basil Web", an API key\'s name; '
+		"null when the server can't tell (rows from before 0.8.32, other than new products)")
+	undone: bool = Field(description='It was undone afterwards (a stock change or a chore)')
+	needs_review: bool | None = Field(None, description='New products only: still waiting on Recently added to be looked over')
+	product_id: int | None = Field(None, description='The product it concerns, where there is one')
+	recipe_id: int | None = Field(None, description='The recipe it concerns, where there is one')
+	object_id: int | str | None = Field(None, description="The custom entity item it concerns, for an entity's entries")
+
+
+class Activity(Model):
+	sources: list[ActivitySource] = Field(description='The sources the caller may see: the modules they manage (all, for an admin), '
+		'and Admin for an admin')
+	items: list[ActivityItem] = Field(description='Newest first')
+	next: str | None = Field(description='Pass as before for the page after this one; null on the last page')
+	waiting: int | None = Field(description='How many new products wait to be looked over (Recently added), for a caller with '
+		'Manage on stock; null for anyone else')
+
+
 class RecentCount(Model):
 	count: int = Field(description='How many products are waiting to be looked over')
 

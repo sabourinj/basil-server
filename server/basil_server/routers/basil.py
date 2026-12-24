@@ -105,6 +105,11 @@
 	GET  /api/basil/products/recent/count                         {"count"}: how many are waiting, for the menu
 	POST /api/basil/products/recent/reviewed                      {"product_ids": [...]} or {"all": true} -> {"reviewed",
 	                                                              "count"}: takes them off the list, for everyone
+	GET  /api/basil/activity?sources=&before=&limit=              {"sources", "items": [{"id", "source", "at", "text", "detail",
+	                                                              "user_id", "user_name", "via", "undone", ...}], "next",
+	                                                              "waiting"}: what's happened across the household, newest
+	                                                              first (feature "activity"; services/activity.py). Each
+	                                                              module's to those who manage it, everything to admins
 	GET  /api/basil/recipes/requests                              {"requests": [{"recipe_id", "count", "mine", "by"}]}: recipes
 	                                                              people asked for, most wanted first (feature "recipe_requests")
 	PUT  /api/basil/recipes/{id}/request                          asks for it, once each; DELETE takes one's own back. They
@@ -128,14 +133,14 @@ from fastapi.responses import JSONResponse, Response
 from ..apidoc import (BarcodeHit, BulkItems, ConfigVersion, Dashboard, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
 	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, PeoplePreview, RecipeFromIdea,
 	AmountCheckAction, AmountChecks,
-	ProductsReviewed, ProductsReviewedResult, RecentCount, RecentProducts,
+	ProductsReviewed, ProductsReviewedResult, RecentCount, RecentProducts, Activity,
 	RecipeMade, RecipeRequest, RecipeRequests, RecipeSteps, RecipeStepsChange, SchoolMealKids,
 	SchoolMealKidsChange, SchoolMealShow, SchoolMealShown, Start, Views, doc, query)
 from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import (apikeys, bulk, catalogs, dashboard, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_steps,
+from ..services import (activity, apikeys, bulk, catalogs, dashboard, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_steps,
 	school_menus, userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
@@ -567,6 +572,21 @@ def recent_products_reviewed(body: dict = Depends(json_body), ctx: Ctx = Depends
 	with ctx.db.transaction():
 		done = product_review.mark_reviewed(ctx.db, ctx.user_id, ids)
 	return {'reviewed': done, 'count': product_review.count(ctx.db)}
+
+
+# ------------------------------------------------------------------ activity
+
+@router.get('/activity', **doc(Activity, tag='Activity', summary="What's happened across the household, newest first", errors=(400, 401, 403),
+	params=[query('sources', 'Comma-separated source ids to show (Activity.sources); all of the caller\'s without'),
+		query('before', 'The next an earlier page gave, for the page after it'),
+		query('limit', 'Entries a page, 1 to 200; 100 without', {'type': 'integer'})]))
+def activity_feed(request: Request, ctx: Ctx = Depends(get_ctx)):
+	"""Activity: stock changes, new products, shopping, recipes, the meal plan, chores, custom entities' items and
+	logs, and for admins people, keys, devices and sign-ins, each with who did it and how they were connected.
+	Someone sees the modules they manage; an admin sees everything. Refused (403) for someone who manages nothing."""
+	q = request.query_params
+	wanted, cursor, limit = activity.clean_query(q.get('sources'), q.get('before'), q.get('limit'))
+	return activity.feed(ctx, wanted, cursor, limit)
 
 
 # ------------------------------------------------------------------ recipe requests
