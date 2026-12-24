@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.28
+
+- **A shopping list note can have a product group and a store.** `shopping_list.product_group_id` and `shopping_location_id` (migration 9033) say where a note (no product) files and which store it comes from, as a product's own would; a product's row goes by its product's. Deleting the group or store leaves the note filed under nothing. Feature `shopping_note_details`.
+
 ## 0.8.27
 
 - **Recipe requests name people as the apps do elsewhere.** `by` gives each person's first name, with their last initial (Sam K.) when two of the household's people share it, or the full last name when that clashes too, as Chores and People fields name them. Before, it gave display names (first and last).
