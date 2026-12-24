@@ -1,7 +1,7 @@
 name: Basil Server
 version: "0.8.26"
 slug: basil_server
-description: A grocy-compatible API server for Basil, with a page for API keys and users
+description: Keeps everything for the Basil apps - your stock, lists, meal plan and users - on your own server
 url: https://github.com/sabourinj/basil-server
 arch:
   - aarch64
