@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.41
+
+- **AI assistants can use Basil.** `/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server (Streamable HTTP, stateless, tools only) that Claude Code, Claude Desktop and other MCP clients connect to with an API key, sent as `Authorization: Bearer <key>` or `GROCY-API-KEY`. Its 19 tools read stock, what's expiring, the shopping lists, the meal plan, recipes, chores and Activity, and use and add stock (and undo it), put things on a list and check them off, plan meals and mark them done, put a recipe's missing ingredients on the list, and check off chores. They take names: part of one to read, a whole name or an id to change anything, and a name that fits several products lists them with their ids. Changes go through the same code as the grocy routes the apps call, as the key's user with their module levels, so Activity shows them as that person's, connected through the key's name. Feature `mcp`. Claude on the web and phones needs OAuth, which this doesn't have yet.
+
 ## 0.8.40
 
 - **Mine is called Edit Own.** The admin page's Users card names the level Edit Own, and every row lines up its None, View, Edit Own, Edit and Manage in the same columns; a module without the level, and Set all, shows N/A in that column. The API still sends and takes `mine`.

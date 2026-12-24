@@ -368,6 +368,62 @@ Under Home Assistant, requests that arrive through ingress (from the Supervisor'
 `X-Ingress-Path` header, and only when `SUPERVISOR_TOKEN` is set) are let in as the Home Assistant user's
 namesake in basil-server if there is one, or the first user.
 
+## AI assistants (MCP)
+
+`/mcp` offers the household to an AI assistant such as Claude, over the
+[Model Context Protocol](https://modelcontextprotocol.io): ask it what's expiring, to use two eggs, to put a
+recipe's missing ingredients on the list or plan dinner for Friday. It's the protocol's Streamable HTTP
+transport, stateless and tools only.
+
+It signs in with an API key, as the apps do: `Authorization: Bearer <key>` (or the `GROCY-API-KEY` header).
+Make the assistant a key of its own, named for it ("Claude"), for the person it acts as. Everything it does is
+theirs, with their module levels from the admin page's Users card: someone with View on Stock can ask what's in stock but not use
+any. Activity shows its changes as that person's, connected through that key, and revoking the key cuts it off.
+Outside your own network, use HTTPS: the key travels with every request.
+
+**Claude Code**:
+
+```bash
+claude mcp add --transport http basil https://basil.example.org:9443/mcp --header "Authorization: Bearer <key>"
+```
+
+**Claude Desktop** reaches servers that take a key in a header through `mcp-remote`, in
+`claude_desktop_config.json`:
+
+```json
+{"mcpServers": {"basil": {"command": "npx", "args": ["mcp-remote", "https://basil.example.org:9443/mcp",
+  "--header", "Authorization: Bearer <key>"]}}}
+```
+
+Claude on the web and on phones adds servers as connectors, which sign in with OAuth rather than a key, so
+they can't use `/mcp` yet.
+
+The tools take names as people say them. Those that read take part of a name ("milk"); those that change
+things want a whole name or an id, so "egg" never means Eggplant, and when a name fits several they're listed
+with their ids to pick from. Amounts are in each product's stock unit.
+
+| Tool | |
+|---|---|
+| `find_products` | Products by part of a name, brand or a barcode, with their stock and unit |
+| `get_stock` | What's in stock, where, how much is opened and the soonest due date; one location or all |
+| `get_expiring` | Due within some days, overdue, expired, and below minimum stock |
+| `use_stock` | Take an amount out of stock, used or thrown out → a `transaction_id` |
+| `add_stock` | Put an amount into stock, with a best-before date, location and price → a `transaction_id` |
+| `undo_stock_change` | Take back a stock change by its `transaction_id` |
+| `get_shopping_list` | Each list's items, with ids, amounts and whether they're checked off |
+| `add_to_shopping_list` | A product, its amount added to any already there, or a note |
+| `check_off_shopping_items` | Check items off, or back on, by id |
+| `remove_from_shopping_list` | Take items off a list, by id |
+| `get_meal_plan` | What's planned, by day and meal section, school meals included |
+| `plan_meal` | A recipe, product or note on a day, in a meal section |
+| `set_meal_done` | Mark a planned meal eaten, which settles requests for its recipe |
+| `find_recipes` | Recipes by name, with whether each can be made from stock |
+| `get_recipe` | A recipe's ingredients, whether each is in stock, and its steps |
+| `add_missing_ingredients_to_shopping_list` | A recipe's missing ingredients on the shopping list |
+| `get_chores` | When each chore is due, whose turn it is and when it was last done |
+| `complete_chore` | Check a chore off now, or skip this turn |
+| `get_recent_activity` | What's happened lately, as the apps' Activity shows it (needs Manage on a module) |
+
 ## Configuration
 
 Settings use grocy's names. Set them as environment variables with grocy's `GROCY_` prefix (the same as grocy's

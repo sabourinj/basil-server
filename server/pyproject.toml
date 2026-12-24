@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "basil-server"
-version = "0.8.40"
+version = "0.8.41"
 description = "A grocy-compatible REST API server with a small admin page, without grocy's web UI"
 requires-python = ">=3.11"
 license = { text = "MIT" }
