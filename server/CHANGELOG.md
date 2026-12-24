@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.40
+
+- **Mine is called Edit Own.** The admin page's Users card names the level Edit Own, and every row lines up its None, View, Edit Own, Edit and Manage in the same columns; a module without the level, and Set all, shows N/A in that column. The API still sends and takes `mine`.
+
 ## 0.8.39
 
 - **Mine, a module level between View and Edit**, on Chores and the custom lists. On Chores, someone with Mine sees every chore, checks off (now or at a time) the ones assigned to them, as themselves, and undoes their own check-offs; skipping and setting chores up are refused. On a list, they change the items one of its people fields names them on (their fields, label codes and log entries) but not who those fields name, and add or delete nothing; on a list without a people field Mine is View. The admin page's Users card offers it on those rows. `/api/system/info` lists `access_mine`; `/api/basil/me/modules?mine=1` says `mine`, and without `?mine=1` it says `view`, since apps from before don't know the level. Migration 9038 rebuilds `basil_module_access` to allow it, keeping every row. grocy has no such level, so Import from Grocy gives nobody Mine: imported users keep the levels their grocy permissions give.
