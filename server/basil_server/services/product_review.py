@@ -45,9 +45,15 @@ def record(ctx, product_id) -> None:
 		[ctx.user_id, via(ctx), product_id])
 
 
+# A parent product (no_own_stock) is a heading over its children, made to group them, never scanned or
+# bought itself: there's nothing to look over, so it never waits. One made a parent later drops off, and
+# comes back, if still not looked over, should it stop being one
+WAITS = 'r.reviewed IS NULL AND COALESCE(p.no_own_stock, 0) = 0'
+
+
 def count(db: Database) -> int:
 	return db.scalar('SELECT COUNT(*) FROM basil_product_review r JOIN products p ON p.id = r.product_id '
-		'WHERE r.reviewed IS NULL') or 0
+		f'WHERE {WAITS}') or 0
 
 
 def waiting(db: Database) -> list[dict]:
@@ -55,7 +61,7 @@ def waiting(db: Database) -> list[dict]:
 	rows = db.query('''SELECT p.id, p.name, p.brand, p.product_group_id, p.location_id, p.picture_file_name, p.active,
 			r.created, r.created_by, r.created_via
 		FROM basil_product_review r JOIN products p ON p.id = r.product_id
-		WHERE r.reviewed IS NULL
+		WHERE ''' + WAITS + '''
 		ORDER BY r.created DESC, p.id DESC''')
 	names = _names(db) if any(r['created_by'] for r in rows) else {}
 	for r in rows:

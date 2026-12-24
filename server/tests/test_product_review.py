@@ -108,3 +108,17 @@ def test_the_backlog_is_the_last_30_days(api, config, product):
 	# Milk was made just now; the 31-day-old flour counts as looked over; nobody's name on any of them
 	assert [i['id'] for i in got] == [product['id'], recent]
 	assert all(i['created_by'] is None and i['created_via'] is None for i in got)
+
+
+def test_parent_products_dont_wait(api, product):
+	api.post('/basil/products/recent/reviewed', {'all': True})
+	parent = _product(api, product, 'Cheese', no_own_stock=1)
+	child = _product(api, product, 'Cheddar', parent_product_id=parent)
+	got = api.get('/basil/products/recent')
+	assert [i['id'] for i in got['items']] == [child] and got['count'] == 1
+	assert api.get('/basil/products/recent/count') == {'count': 1}
+	# Made a parent later, it drops off; no longer one, it's back, still not looked over
+	api.put(f'/objects/products/{child}', {'no_own_stock': 1})
+	assert _ids(api) == [] and api.get('/basil/products/recent/count') == {'count': 0}
+	api.put(f'/objects/products/{child}', {'no_own_stock': 0})
+	assert _ids(api) == [child]
