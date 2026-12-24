@@ -102,6 +102,7 @@ class RecipesService:
 			SELECT ?, description, picture_file_name, base_servings, desired_servings, not_check_shoppinglist, type, product_id
 			FROM recipes WHERE id = ?''', [name, recipe_id])
 		new_id = cur.lastrowid
+		db.note_origin('recipes', new_id)
 		p = {'new': new_id, 'old': recipe_id}
 		db.execute('''INSERT INTO recipes_pos (recipe_id, product_id, amount, note, qu_id, only_check_single_unit_in_stock, ingredient_group, not_check_stock_fulfillment, variable_amount, price_factor)
 			SELECT :new, product_id, amount, note, qu_id, only_check_single_unit_in_stock, ingredient_group, not_check_stock_fulfillment, variable_amount, price_factor

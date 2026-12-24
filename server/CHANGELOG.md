@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.32
+
+- **Activity.** `GET /api/basil/activity` is what's happened across the household, newest first: stock added, used, thrown out, opened, moved, corrected and edited; new products (with whether they still need a look on Recently added, parents left out); items put on shopping lists, and lists made; recipes added, cooked and asked for; meals planned; chores done, skipped and added; each custom entity's items and log entries; and for admins, people added, API keys made, devices paired and sign-ins. Each entry says what happened in words the apps show as they are ("Added Milk", "2 Pieces · Fridge"), when, who and how they were connected ("Basil Capture · Kitchen", "Basil Web"). Someone sees the modules they manage, and an admin everything; someone who manages nothing is refused. `sources` picks which to show, and pages run back in time with `before`. Feature `activity`.
+- **Who added it, and how.** Migration 9035 adds `basil_activity_origin`: from now on the server notes who added each row Activity reads, and how they were connected, so Activity can say it. Rows from before show who only where the table itself kept it (stock and chores).
+
 ## 0.8.31
 
 - **Recently added leaves out parent products.** A product with `no_own_stock` set (a parent, a heading over its children) no longer waits to be looked over: `GET /api/basil/products/recent` and its count both skip it, so the list and the menu's number agree. One made a parent later drops off; should it stop being one before anyone looked it over, it's back. Nothing changes for the apps: they show what the server sends.
