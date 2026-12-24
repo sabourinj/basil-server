@@ -219,6 +219,9 @@ def _consume(product_id: int, body: dict, ctx: Ctx):
 		tid = StockService(ctx).consume_product(product_id, body['amount'], body.get('spoiled', False), ttype, entry,
 			recipe_id, _num_or_none(body, 'location_id', allow_empty=False), None,
 			php_bool(body.get('allow_subproduct_substitution', False)), php_bool(body.get('exact_amount', False)))
+		# A leftover eaten (not thrown out): the meal it was planned for is done
+		if ttype == TRANSACTION_TYPE_CONSUME and not php_bool(body.get('spoiled', False)):
+			StockService(ctx).planned_leftover_eaten(product_id)
 	return _transactions(ctx, tid)
 
 

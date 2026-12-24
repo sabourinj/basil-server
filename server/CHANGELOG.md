@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.34
+
+- **A planned leftover is done once it's eaten.** The apps plan a leftover as a note linked to its product (the note's `product_id`). Consuming a leftover product, by its id or by scanning its label, marks the first meal it's planned for that is today or earlier and not done yet as done. Throwing it out (`spoiled`) doesn't. A leftover put on the plan as a product counts too. The note keeps its name once the leftover is all eaten and deleted.
+
 ## 0.8.33
 
 - **Chore executions can be removed.** `POST /api/basil/chores/executions/delete` with `{"execution_ids": [...]}` (at most 5000 at a time) takes executions out of the chore log for good, for someone with Manage on chores. Grocy can only undo one, which leaves it in the log and in Activity marked undone; this is for ones that should never have been logged, such as an automation marking a chore done on every sensor report. Ones not in the log are skipped, and each chore's next turn is worked out again. Feature `chore_log_delete`.
