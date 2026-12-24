@@ -16,6 +16,7 @@ class Ctx:
 	user: dict
 	auth: str = 'key'  # how the caller signed in: key, session, ingress or disabled
 	acting_by: dict | None = None  # the admin acting as `user` (BASIL-ACT-AS), if one is
+	key: str | None = field(default=None, repr=False)  # the API key it signed in with, if it did
 	users: UsersService = field(init=False)
 
 	def __post_init__(self):

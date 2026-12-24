@@ -84,7 +84,8 @@ def get_ctx(request: Request):
 			if target is None:
 				raise GrocyError('The user to act as does not exist', 400)
 			acting_by, user = user, target
-		ctx = Ctx(db=db, config=config, user=user, auth=method, acting_by=acting_by)
+		key = (request.headers.get(API_KEY_HEADER) or request.query_params.get(API_KEY_HEADER)) if method == 'key' else None
+		ctx = Ctx(db=db, config=config, user=user, auth=method, acting_by=acting_by, key=key)
 		_check_module_read(ctx, request)
 		yield ctx
 	finally:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..db import Database, uniqid
 from ..errors import GrocyError
-from . import labels, variable_measure
+from . import labels, product_review, variable_measure
 from .common import EPSILON, days_from_today, now, php_bool, today
 
 TRANSACTION_TYPE_CONSUME = 'consume'
@@ -753,6 +753,7 @@ class StockService:
 			'auto_reprint_stock_label, quick_open_amount, qu_id_price, disable_open, default_purchase_price_type')
 		cur = db.execute(f'INSERT INTO products (name, {cols}) SELECT ?, {cols} FROM products WHERE id = ?', [name, product_id])
 		new_id = cur.lastrowid
+		product_review.record(self.ctx, new_id)
 
 		# Drop conversions the products triggers may have created, then copy the product's own
 		db.execute('DELETE FROM quantity_unit_conversions WHERE product_id = ?', [new_id])

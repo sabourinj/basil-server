@@ -96,6 +96,15 @@
 	                                                              "amount", "unit", "stock_item", "from", "note"}]}: a new
 	                                                              recipe from a meal idea, its ingredients matched to
 	                                                              products -> {"created_object_id", "ingredients"}
+	GET  /api/basil/products/recent                               {"count", "items": [{"id", "name", "brand", "product_group_id",
+	                                                              "location_id", "picture_file_name", "active", "created",
+	                                                              "created_by", "created_by_name", "created_via"}]}: Recently
+	                                                              added, the products made since they were last looked over,
+	                                                              newest first (feature "product_review"; migration 9034,
+	                                                              services/product_review.py). Needs Manage on stock
+	GET  /api/basil/products/recent/count                         {"count"}: how many are waiting, for the menu
+	POST /api/basil/products/recent/reviewed                      {"product_ids": [...]} or {"all": true} -> {"reviewed",
+	                                                              "count"}: takes them off the list, for everyone
 	GET  /api/basil/recipes/requests                              {"requests": [{"recipe_id", "count", "mine", "by"}]}: recipes
 	                                                              people asked for, most wanted first (feature "recipe_requests")
 	PUT  /api/basil/recipes/{id}/request                          asks for it, once each; DELETE takes one's own back. They
@@ -119,13 +128,14 @@ from fastapi.responses import JSONResponse, Response
 from ..apidoc import (BarcodeHit, BulkItems, ConfigVersion, Dashboard, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
 	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, PeoplePreview, RecipeFromIdea,
 	AmountCheckAction, AmountChecks,
+	ProductsReviewed, ProductsReviewedResult, RecentCount, RecentProducts,
 	RecipeMade, RecipeRequest, RecipeRequests, RecipeSteps, RecipeStepsChange, SchoolMealKids,
 	SchoolMealKidsChange, SchoolMealShow, SchoolMealShown, Start, Views, doc, query)
 from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import (apikeys, bulk, catalogs, dashboard, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, recipe_amounts, recipe_requests, recipe_steps,
+from ..services import (apikeys, bulk, catalogs, dashboard, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_steps,
 	school_menus, userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
@@ -526,6 +536,37 @@ def get_dashboard(days: str = '30', to: str | None = None, ctx: Ctx = Depends(ge
 	the caller can't view is left out, so the answer is never refused for that."""
 	ctx.require_module('dashboards', 'view')
 	return dashboard.dashboard(ctx, days, to)
+
+
+# ------------------------------------------------------------------ recently added products
+
+@router.get('/products/recent', **doc(RecentProducts, tag='Recently added', summary='Products made since they were last looked over', errors=(401, 403)))
+def recent_products(ctx: Ctx = Depends(get_ctx)):
+	"""Recently added: the products waiting to be looked over, newest first, with when they were made, who made
+	them and how they were connected, and the fields the list can fix (name, brand, group, location, picture).
+	Needs Manage on stock (admins have it)."""
+	ctx.require_module('stock', 'manage')
+	items = product_review.waiting(ctx.db)
+	return {'count': len(items), 'items': items}
+
+
+@router.get('/products/recent/count', **doc(RecentCount, tag='Recently added', summary='How many products are waiting to be looked over', errors=(401, 403)))
+def recent_products_count(ctx: Ctx = Depends(get_ctx)):
+	"""The number the apps' menus show beside Recently added. Needs Manage on stock."""
+	ctx.require_module('stock', 'manage')
+	return {'count': product_review.count(ctx.db)}
+
+
+@router.post('/products/recent/reviewed', **doc(ProductsReviewedResult, body=ProductsReviewed, tag='Recently added',
+	summary='Mark products looked over', errors=(400, 401, 403)))
+def recent_products_reviewed(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	"""Takes products off Recently added, for everyone: {"product_ids": [...]} (the ones dismissed, or the one
+	whose fix was just saved), or {"all": true}. Ones already looked over, or gone, are skipped. Needs Manage on stock."""
+	ctx.require_module('stock', 'manage')
+	ids = product_review.clean_ids(body)
+	with ctx.db.transaction():
+		done = product_review.mark_reviewed(ctx.db, ctx.user_id, ids)
+	return {'reviewed': done, 'count': product_review.count(ctx.db)}
 
 
 # ------------------------------------------------------------------ recipe requests

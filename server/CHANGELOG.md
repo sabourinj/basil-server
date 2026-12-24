@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.30
+
+- **Recently added.** Every new product waits on a list until someone with Manage on stock (or an admin) has looked it over, so bad data from scans, AI and Basil Bulk gets noticed, and so does what the rest of the household added. `GET /api/basil/products/recent` gives the products waiting, newest first, with when each was made, who made it and how they were connected (`created_via`: "Basil Capture · Kitchen", "Basil Bulk · Garage", a phone's key name, "Basil Web"). `GET /api/basil/products/recent/count` is the number for the menu. `POST /api/basil/products/recent/reviewed` with `{"product_ids": [...]}` or `{"all": true}` takes them off the list for everyone. Migration 9034 adds `basil_product_review`, filled by a trigger however a product is made; products made in the 30 days before it wait for review, older ones count as looked over, and Import from Grocy does the same. Feature `product_review`.
+
 ## 0.8.29
 
 - **Basil Bulk reads its whole list in one request.** `GET /api/basil/bulk` gives the active products marked Bulk, by name, each with its stock amount, stock unit (singular and plural) and minimum stock: a few KB in place of paging through every product and then asking about each bulk one. Needs View on stock; a paired panel's own key works. Feature `bulk_items`.
