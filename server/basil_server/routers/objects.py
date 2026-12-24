@@ -10,7 +10,8 @@ from ..db import quote_ident
 from ..deps import get_ctx, json_body
 from ..errors import GrocyError, NotFound
 from ..query import filtered, query_list
-from ..services import field_log, field_lookup, item_codes, module_access, people_field, product_review, school_menus, userfields, variable_measure
+from ..services import field_log, field_lookup, item_codes, leftover_pictures, module_access, people_field, product_review, school_menus, userfields, variable_measure
+from ..services.files import FilesService
 from ..services.stock import StockService
 
 router = APIRouter()
@@ -274,6 +275,9 @@ def delete_object(entity: str, object_id: str, ctx: Ctx = Depends(get_ctx)):
 			ctx.require('ADMIN')
 		if entity == 'meal_plan':
 			school_menus.hide(ctx.db, row['id'])  # a deleted school meal is hidden for its day
+		if entity == 'products':
+			# A leftover eaten and gone: the meals it was planned for keep its picture
+			leftover_pictures.keep_for_planned_meals(ctx.db, FilesService(ctx.config.storage_path), row)
 		if entity == 'userobjects':
 			e = ctx.db.get('userentities', row.get('userentity_id'))
 			if e:
