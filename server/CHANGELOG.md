@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.31
+
+- **Recently added leaves out parent products.** A product with `no_own_stock` set (a parent, a heading over its children) no longer waits to be looked over: `GET /api/basil/products/recent` and its count both skip it, so the list and the menu's number agree. One made a parent later drops off; should it stop being one before anyone looked it over, it's back. Nothing changes for the apps: they show what the server sends.
+
 ## 0.8.30
 
 - **Recently added.** Every new product waits on a list until someone with Manage on stock (or an admin) has looked it over, so bad data from scans, AI and Basil Bulk gets noticed, and so does what the rest of the household added. `GET /api/basil/products/recent` gives the products waiting, newest first, with when each was made, who made it and how they were connected (`created_via`: "Basil Capture · Kitchen", "Basil Bulk · Garage", a phone's key name, "Basil Web"). `GET /api/basil/products/recent/count` is the number for the menu. `POST /api/basil/products/recent/reviewed` with `{"product_ids": [...]}` or `{"all": true}` takes them off the list for everyone. Migration 9034 adds `basil_product_review`, filled by a trigger however a product is made; products made in the 30 days before it wait for review, older ones count as looked over, and Import from Grocy does the same. Feature `product_review`.
