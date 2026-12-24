@@ -175,7 +175,7 @@ def set_levels(db, user_id: int, changes: dict[str, str]):
 		if access not in LEVELS:
 			raise ValueError(f'{access} is not one of none, view, mine, edit or manage')
 		if access == 'mine' and not takes_mine(module):
-			raise ValueError('Only Chores and custom entities have Mine')
+			raise ValueError('Only Chores and custom entities have Edit Own')
 	for module, access in changes.items():
 		db.execute('DELETE FROM basil_module_access WHERE user_id = ? AND module = ?', [user_id, module])
 		if access != DEFAULT:

@@ -356,8 +356,8 @@ class ModuleLevel(Model):
 	key: str = Field(description='A module, or entity:<id>')
 	name: str
 	access: Level
-	takes_mine: bool = Field(description='Whether it has the Mine level: Chores and custom entities')
-	people_fields: int | None = Field(None, description="A custom entity's people fields; with none, Mine there is View")
+	takes_mine: bool = Field(description='Whether it has the Edit Own level (mine): Chores and custom entities')
+	people_fields: int | None = Field(None, description="A custom entity's people fields; with none, Edit Own there is View")
 
 
 class UserModules(Model):
