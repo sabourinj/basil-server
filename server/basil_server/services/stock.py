@@ -387,6 +387,24 @@ class StockService:
 		self._auto_add_missing()
 		return transaction_id
 
+	def planned_leftover_eaten(self, product_id: int) -> int | None:
+		"""A leftover scanned out: the first meal it's planned for, today or before and not done yet, is done.
+		The apps plan a leftover as a note linked to its product (product_id), so it keeps its name once the
+		leftover is all eaten and its product deleted; a leftover put on the plan as a product counts too.
+		Returns the meal plan entry marked done, if any."""
+		row = self.db.one(
+			"""SELECT mp.id FROM meal_plan mp
+			JOIN products p ON p.id = mp.product_id
+			LEFT JOIN meal_plan_sections s ON s.id = mp.section_id
+			WHERE mp.product_id = ? AND p.leftover = 1 AND mp.type IN ('note', 'product')
+				AND COALESCE(mp.done, 0) = 0 AND mp.day <= ?
+			ORDER BY mp.day, COALESCE(s.sort_number, 0), mp.id
+			LIMIT 1""", [product_id, today()])
+		if row is None:
+			return None
+		self.db.update('meal_plan', row['id'], {'done': 1})
+		return row['id']
+
 	# ------------------------------------------------------------------ edit
 
 	def edit_stock_entry(self, stock_row_id: int, amount: float, best_before_date, location_id, shopping_location_id,
