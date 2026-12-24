@@ -289,7 +289,7 @@ details.fold > summary::-webkit-details-marker { display:none; }
 details.fold > summary h2 { margin:0; }
 details.fold > summary .sum { flex:1; display:flex; gap:.35rem; justify-content:flex-end; align-items:center;
   flex-wrap:wrap; min-width:0; }
-/* A folded card says whether it's set up (blue) or not yet (amber); Accounts counts instead */
+/* A folded card says whether it's set up (blue) or not yet (amber); Accounts counts, Database says its last backup */
 .chip.set { background:#2B3F55; color:#B3D4F5; font-weight:600; }
 .chip.unset { background:#4A3A22; color:#FFD59A; font-weight:600; }
 .chip.count { background:#2B3F55; color:#B3D4F5; }
@@ -804,6 +804,15 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
     return value.slice(0, 16);
   }
 
+  // A date as people say it: "Dec 22", with the year when it isn't this one
+  function day(value) {
+    var d = new Date(String(value).replace(' ', 'T'));
+    if (isNaN(d)) return when(value);
+    var opts = { month: 'short', day: 'numeric' };
+    if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+    return d.toLocaleDateString(undefined, opts);
+  }
+
   function userLabel(u) {
     var name = [u.first_name, u.last_name].filter(Boolean).join(' ');
     return name ? u.username + ' (' + name + ')' : u.username;
@@ -886,7 +895,6 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
     $('app').hidden = false;
     $('default-pw').hidden = !me.default_password;
     if (me.default_password) openFold('account-card');
-    summarize('account', !me.default_password, me.default_password ? 'Still on the default password' : 'Signed in as ' + me.user.username);
     $('whoami').textContent = userLabel(me.user) + (me.is_admin ? ' · admin' : '') +
       (me.auth === 'ingress' ? ' · through Home Assistant' : '');
     // Through Home Assistant there is no session of ours to end
@@ -2146,8 +2154,10 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
         : 'Last backup ' + when(st.at) + ' failed: ' + (st.message || 'see the server log');
     }
     var set = backups.settings, cloud = backups.cloud;
-    // The database is there either way: it counts as set up once it backs itself up
-    summarize('db', set.schedule !== 'off', set.schedule === 'off' ? 'No automatic backups' : 'Backs up automatically');
+    // The database is always there, so its chip says when it was last backed up
+    $('db-sum').replaceChildren(!st ? h('span', { class: 'chip count none', text: 'No backups yet' })
+      : st.ok ? h('span', { class: 'chip count', text: 'Last backup ' + day(st.at), title: when(st.at) })
+      : h('span', { class: 'chip unset', text: 'Last backup failed', title: day(st.at) }));
     $('bk-schedule').value = set.schedule;
     $('bk-at').value = set.at;
     $('bk-keep').value = set.keep;

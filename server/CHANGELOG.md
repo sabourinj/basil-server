@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.27
+
+- **Recipe requests name people as the apps do elsewhere.** `by` gives each person's first name, with their last initial (Sam K.) when two of the household's people share it, or the full last name when that clashes too, as Chores and People fields name them. Before, it gave display names (first and last).
+- **Admin page: My Account has no chip, and Database shows its last backup** ("Last backup Dec 23", amber if it failed, "No backups yet" before the first), instead of Configured or Not configured.
+
 ## 0.8.26
 
 - **The admin page's folded cards say whether they're set up.** Each one shows a chip, Configured in blue or Not configured in amber, in place of its summary line; hover it for the detail (the key in use, the broker, the lookup sources). My Account counts as configured once the default password is changed, and Database once automatic backups are on. Accounts shows a chip each for people, service accounts and keys.
