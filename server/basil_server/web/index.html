@@ -46,7 +46,10 @@ button.secondary { background:#8E6C88; color:#fff; }
 button.small { padding:.3rem .8rem; font-size:14px; }
 a.button { display:inline-block; padding:.3rem .8rem; font-size:14px; border-radius:999px; background:#8E6C88; color:#fff; font-weight:600; text-decoration:none; }
 button:disabled { opacity:.6; cursor:default; }
-select { flex:1 1 10rem; min-width:0; background:#5D3A50; color:#fff; }
+/* Our own arrow: the browser's ignores the padding and crowds the pill's rounded end */
+select { flex:1 1 10rem; min-width:0; color:#fff; cursor:pointer; appearance:none; -webkit-appearance:none;
+  padding-right:2.4rem;
+  background:#5D3A50 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 1rem center / .75rem; }
 input { padding:.6rem; border-radius:8px; border:0; flex:1 1 10rem; min-width:0; }
 .check { display:flex; align-items:center; gap:.5rem; cursor:pointer; }
 .school-line { display:flex; gap:.5rem 1rem; flex-wrap:wrap; align-items:center; flex-basis:100%; }
@@ -97,7 +100,8 @@ code { font-size:.9em; }
   align-items:center; }
 .access .head { grid-column:1 / -1; color:#D3D3D3; font-size:13px; text-transform:uppercase;
   letter-spacing:.03em; margin-top:.5rem; }
-.access select { flex:none; padding:.35rem .8rem; font-size:14px; }
+.access select { flex:none; padding:.35rem 2rem .35rem .8rem; font-size:14px;
+  background-position:right .75rem center; background-size:.65rem; }
 .access select.none { color:#FFB4A9; }
 .access select.view { color:#FFD59A; }
 .qr { margin:.5rem 0; }

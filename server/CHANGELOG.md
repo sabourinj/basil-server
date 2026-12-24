@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.35
+
+- **Tidier menus on the admin page.** The dropdowns draw their own arrow, set in from the rounded end, instead of the browser's, which ignored the padding and sat jammed against the edge.
+
 ## 0.8.34
 
 - **A planned leftover is done once it's eaten.** The apps plan a leftover as a note linked to its product (the note's `product_id`). Consuming a leftover product, by its id or by scanning its label, marks the first meal it's planned for that is today or earlier and not done yet as done. Throwing it out (`spoiled`) doesn't. A leftover put on the plan as a product counts too. The note keeps its name once the leftover is all eaten and deleted.
