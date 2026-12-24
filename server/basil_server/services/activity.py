@@ -108,8 +108,10 @@ def _stock(db: Database, upto: str, n: int, locations: dict) -> list[dict]:
 	rows = db.query('''SELECT MIN(l.id) AS row_id, MAX(l.row_created_timestamp) AS at, l.transaction_type AS type,
 			l.product_id, SUM(l.amount) AS amount, MAX(l.spoiled) AS spoiled, MAX(l.undone) AS undone,
 			MAX(l.user_id) AS user_id, MAX(l.location_id) AS location_id,
-			p.name AS product, qu.name AS unit, qu.name_plural AS units
-		FROM stock_log l LEFT JOIN products p ON p.id = l.product_id LEFT JOIN quantity_units qu ON qu.id = p.qu_id_stock
+			COALESCE(p.name, d.name) AS product, qu.name AS unit, qu.name_plural AS units
+		FROM stock_log l LEFT JOIN products p ON p.id = l.product_id
+			LEFT JOIN basil_removed_products d ON d.id = l.product_id AND p.id IS NULL  -- e.g. a leftover, once eaten (9036)
+			LEFT JOIN quantity_units qu ON qu.id = COALESCE(p.qu_id_stock, d.qu_id_stock)
 		WHERE l.recipe_id IS NULL AND l.transaction_type NOT IN ('transfer_from', 'stock-edit-old')
 			AND l.row_created_timestamp <= ?
 		GROUP BY COALESCE(l.transaction_id, 'row' || l.id), l.transaction_type, l.product_id
@@ -199,9 +201,10 @@ def _recipes(db: Database, upto: str, n: int) -> list[dict]:
 
 def _meal_plan(db: Database, upto: str, n: int) -> list[dict]:
 	out = []
-	for r in db.query('''SELECT m.id, m.row_created_timestamp AS at, m.day, m.type, m.note, r.name AS recipe, p.name AS product,
-			s.name AS section
+	for r in db.query('''SELECT m.id, m.row_created_timestamp AS at, m.day, m.type, m.note, r.name AS recipe,
+			COALESCE(p.name, d.name) AS product, s.name AS section
 		FROM meal_plan m LEFT JOIN recipes r ON r.id = m.recipe_id LEFT JOIN products p ON p.id = m.product_id
+			LEFT JOIN basil_removed_products d ON d.id = m.product_id AND p.id IS NULL
 			LEFT JOIN meal_plan_sections s ON s.id = m.section_id
 		WHERE m.row_created_timestamp <= ? ORDER BY m.row_created_timestamp DESC, m.id DESC LIMIT ?''', [upto, n]):
 		what = {'recipe': r['recipe'], 'product': r['product']}.get(r['type']) or (r['note'] or '').strip() or 'a meal'

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.37
+
+- **A leftover's history outlives it.** The apps delete a leftover once it's all eaten, and grocy's delete took the leftover's stock log with it: Activity lost its "Added" and "Used" lines, and the dashboard stopped counting it as finished or thrown out. A leftover's stock log now stays (any other product's goes as before), and Activity and the dashboard still name it. Undoing one of its bookings says the product was deleted. Migration 9036 keeps a deleted product's name, unit, group and picture in `basil_removed_products`.
+- **A planned leftover keeps its picture once the leftover is gone.** Deleting a leftover with a picture copies it into the Picture field of the meals it was planned for (notes linked to it, or named after it) that have no picture of their own.
+
 ## 0.8.36
 
 - **The API description is valid OpenAPI again.** `GET /api/basil/dashboard` listed `days` and `to` twice, and `GET /api/basil/recipes/amount-checks` listed `recipe_id` twice, which OpenAPI forbids, so tools that check the document refused it. Each is listed once now, with its description.

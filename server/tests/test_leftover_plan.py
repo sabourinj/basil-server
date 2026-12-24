@@ -68,3 +68,49 @@ def test_a_leftover_planned_as_a_product_is_done_too(api, product):
 	meal = _plan(api, pid, dt.date.today().isoformat(), type_='product')
 	api.post(f'/stock/products/{pid}/consume', {'amount': 1})
 	assert _done(api, meal) == 1
+
+
+def test_once_a_leftover_is_eaten_and_deleted_its_meals_keep_its_picture_and_its_name_stays(api, client, product):
+	import base64, io, json
+	from PIL import Image
+	b64 = lambda s: base64.b64encode(s.encode()).decode()
+	today = dt.date.today().isoformat()
+	pid = _leftover(api, product, amount=1)
+	img = io.BytesIO()
+	Image.new('RGB', (64, 64), 'purple').save(img, format='JPEG')
+	assert client.put(f"/api/files/productpictures/{b64('basil-box.jpg')}", content=img.getvalue(),
+		headers={'GROCY-API-KEY': api.key, 'Content-Type': 'application/octet-stream'}).status_code == 204
+	api.put(f'/objects/products/{pid}', {'picture_file_name': 'basil-box.jpg'})
+	api.post('/objects/userfields', {'entity': 'meal_plan', 'name': 'picture', 'caption': 'Picture', 'type': 'file'})
+	linked = _plan(api, pid, today)
+	by_name = api.post('/objects/meal_plan', {'day': today, 'type': 'note', 'note': ' leftover chili '})['created_object_id']
+	other = api.post('/objects/meal_plan', {'day': today, 'type': 'note', 'note': 'Pizza night'})['created_object_id']
+
+	# Eaten, then deleted as the apps do
+	api.post(f'/stock/products/{pid}/consume', {'amount': 1})
+	api.delete(f'/objects/products/{pid}', expect=204)
+
+	for meal in (linked, by_name):
+		pic = api.get(f'/userfields/meal_plan/{meal}')['picture']
+		assert pic
+		res = client.get(f'/api/files/userfiles/{pic}?force_serve_as=picture', headers={'GROCY-API-KEY': api.key})
+		assert res.status_code == 200 and res.headers['content-type'] == 'image/jpeg'
+	assert not api.get(f'/userfields/meal_plan/{other}').get('picture')
+
+	# Activity and the dashboard still name it
+	texts = [i['text'] for i in api.get('/basil/activity?sources=stock')['items']]
+	assert 'Used Leftover Chili' in texts and 'Added Leftover Chili' in texts
+	assert not any('deleted' in t for t in texts)
+	board = json.dumps(api.get('/basil/dashboard?days=30'))
+	assert 'A product' not in board
+	# Its log stays, but there's nothing to put back
+	log = api.get(f'/objects/stock_log?query[]=product_id={pid}')
+	assert {r['transaction_type'] for r in log} >= {'purchase', 'consume'}
+	consume = [r for r in log if r['transaction_type'] == 'consume'][0]
+	assert 'deleted' in api.post(f"/stock/bookings/{consume['id']}/undo", expect=400)['error_message']
+
+
+def test_another_products_log_still_goes_with_it(api, product):
+	api.post(f"/stock/products/{product['id']}/add", {'amount': 1})
+	api.delete(f"/objects/products/{product['id']}", expect=204)
+	assert api.get(f"/objects/stock_log?query[]=product_id={product['id']}") == []

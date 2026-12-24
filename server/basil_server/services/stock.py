@@ -640,6 +640,9 @@ class StockService:
 		log = db.one('SELECT * FROM stock_log WHERE id = ? AND undone = 0', [booking_id])
 		if log is None:
 			raise GrocyError('Booking does not exist or was already undone')
+		# A leftover's log outlives it (migration 9036): nothing to put back once it's deleted
+		if db.get('products', log['product_id']) is None:
+			raise GrocyError("This can't be undone: the product was deleted")
 
 		# Undo all correlated bookings first, newest first
 		if not skip_correlated and log.get('correlation_id'):

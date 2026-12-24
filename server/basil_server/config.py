@@ -11,7 +11,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 
-VERSION = '0.8.36'
+VERSION = '0.8.37'
 # What /api/system/info reports as grocy_version. Clients use it to check compatibility,
 # so it names the grocy release whose API this server follows.
 GROCY_API_VERSION = {'Version': '4.7.1', 'ReleaseDate': '2026-09-04'}

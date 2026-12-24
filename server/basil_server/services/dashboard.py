@@ -111,16 +111,19 @@ def _breakdown(counts: dict, top: int = TOP, rest: str | None = 'Everything else
 
 def _purchases(db: Database, start: str, end: str) -> list[dict]:
 	return db.query('''SELECT l.product_id, l.amount, l.price, COALESCE(l.purchased_date, date(l.row_created_timestamp)) AS day,
-			p.name AS product, g.name AS grp
-		FROM stock_log l LEFT JOIN products p ON p.id = l.product_id LEFT JOIN product_groups g ON g.id = p.product_group_id
+			COALESCE(p.name, d.name) AS product, g.name AS grp
+		FROM stock_log l LEFT JOIN products p ON p.id = l.product_id
+			LEFT JOIN basil_removed_products d ON d.id = l.product_id AND p.id IS NULL  -- e.g. a leftover, once eaten (9036)
+			LEFT JOIN product_groups g ON g.id = COALESCE(p.product_group_id, d.product_group_id)
 		WHERE l.transaction_type = 'purchase' AND l.undone = 0
 			AND COALESCE(l.purchased_date, date(l.row_created_timestamp)) BETWEEN ? AND ?''', [start, end])
 
 
 def _consumes(db: Database, start: str, end: str) -> list[dict]:
 	return db.query('''SELECT l.stock_id, l.product_id, l.amount, l.price, l.spoiled, l.best_before_date,
-			COALESCE(l.used_date, date(l.row_created_timestamp)) AS day, p.name AS product
+			COALESCE(l.used_date, date(l.row_created_timestamp)) AS day, COALESCE(p.name, d.name) AS product
 		FROM stock_log l LEFT JOIN products p ON p.id = l.product_id
+			LEFT JOIN basil_removed_products d ON d.id = l.product_id AND p.id IS NULL
 		WHERE l.transaction_type = 'consume' AND l.undone = 0
 			AND COALESCE(l.used_date, date(l.row_created_timestamp)) BETWEEN ? AND ?''', [start, end])
 
