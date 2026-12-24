@@ -1104,6 +1104,8 @@ def build_spec(app) -> dict:
 		if path.startswith(BASIL_PREFIXES):
 			for op in item.values():
 				op.get('responses', {}).pop('422', None)  # FastAPI's; this server answers 400 (Error)
+				if 'parameters' in op:
+					op['parameters'] = _one_each(op['parameters'])
 			out['paths'][path[len('/api'):]] = item
 	schemas = out['components']['schemas']
 	for name, schema in generated.get('components', {}).get('schemas', {}).items():
@@ -1143,6 +1145,16 @@ def build_spec(app) -> dict:
 	described = [t for t in out.get('tags', []) if t['name'] in used]
 	out['tags'] = described + [{'name': t} for t in used if t not in {d['name'] for d in described}]
 	return out
+
+
+def _one_each(params: list[dict]) -> list[dict]:
+	"""A route's parameters, one per name and place. FastAPI lists the ones it reads from the function's
+	arguments, then adds doc()'s params after them; where both name one, doc()'s says more, so it wins, in
+	the place the first one had. OpenAPI forbids the same parameter twice."""
+	kept: dict = {}
+	for p in params:
+		kept[(p.get('name'), p.get('in'))] = p
+	return list(kept.values())
 
 
 def _entity_enums(schemas: dict):

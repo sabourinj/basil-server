@@ -41,6 +41,18 @@ def test_system(api):
 	assert api.get('/openapi/specification')['openapi']
 
 
+def test_description_names_each_parameter_once(api):
+	"""A route that reads a query parameter as an argument and also describes it in doc() (the dashboard's
+	days) lists it once, with doc()'s description: OpenAPI forbids the same parameter twice."""
+	spec = api.get('/openapi/specification')
+	for path, item in spec['paths'].items():
+		for method, op in item.items():
+			names = [(p['name'], p['in']) for p in op.get('parameters', []) if 'name' in p]
+			assert len(names) == len(set(names)), f'{method.upper()} {path} repeats a parameter: {names}'
+	days = [p for p in spec['paths']['/basil/dashboard']['get']['parameters'] if p['name'] == 'days']
+	assert days[0]['description'].startswith('How many days')
+
+
 def test_not_implemented_parts_answer_501(api):
 	assert api.get('/calendar/ical', expect=501)
 	api.get('/batteries', expect=404)  # Not grocy's batteries at all: custom entities and chores (migration 9014)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.36
+
+- **The API description is valid OpenAPI again.** `GET /api/basil/dashboard` listed `days` and `to` twice, and `GET /api/basil/recipes/amount-checks` listed `recipe_id` twice, which OpenAPI forbids, so tools that check the document refused it. Each is listed once now, with its description.
+
 ## 0.8.35
 
 - **Tidier menus on the admin page.** The dropdowns draw their own arrow, set in from the rounded end, instead of the browser's, which ignored the padding and sat jammed against the edge.
