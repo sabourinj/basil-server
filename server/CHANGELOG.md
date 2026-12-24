@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.25
+
+- **Recipe requests.** Anyone who can see the recipes can ask for one to be made, once each: `PUT /api/basil/recipes/{id}/request` asks, `DELETE` takes back one's own, and `GET /api/basil/recipes/requests` lists the requested recipes, most wanted first, with how many asked, who else did, and whether the caller did. A recipe's requests stay until one of its meal plan entries is marked done, however it's marked (a trigger clears them, migration 9032); deleting the recipe or the person takes theirs along. Feature `recipe_requests`.
+
 ## 0.8.24
 
 - **People fields work for everyone, not just admins.** `GET /api/users` lists the household's people to anyone signed in, as People fields on custom lists, a chore's assignee and Chores by person need. Before, it asked for grocy's `USERS_READ`, which module levels never give, so non-admins got an empty list. `?include_service=1` (service accounts too) and adding, changing or deleting people stay an admin's (sabourinj/Basil#13).

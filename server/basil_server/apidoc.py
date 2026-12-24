@@ -631,6 +631,17 @@ class RecipeStepsChange(Model):
 	steps: list[str] = Field(description='In order; blank ones are dropped, [] clears them')
 
 
+class RecipeRequest(Model):
+	recipe_id: int
+	count: int = Field(description='How many people asked for it; 0 for none')
+	mine: bool = Field(description='The caller is one of them')
+	by: list[str] = Field(description="Who else asked, by display name, A to Z: everyone but the caller (mine says whether they did)")
+
+
+class RecipeRequests(Model):
+	requests: list[RecipeRequest] = Field(description='Each requested recipe, most wanted first, then the most recently asked for')
+
+
 class IdeaIngredient(Model):
 	name: str = Field(description='The ingredient, e.g. "spinach"')
 	amount: float | str | None = Field(None, description='How much, e.g. 200, "1 1/2"; text like "a pinch" is shown as written')

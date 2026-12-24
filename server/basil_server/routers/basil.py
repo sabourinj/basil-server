@@ -92,6 +92,10 @@
 	                                                              "amount", "unit", "stock_item", "from", "note"}]}: a new
 	                                                              recipe from a meal idea, its ingredients matched to
 	                                                              products -> {"created_object_id", "ingredients"}
+	GET  /api/basil/recipes/requests                              {"requests": [{"recipe_id", "count", "mine", "by"}]}: recipes
+	                                                              people asked for, most wanted first (feature "recipe_requests")
+	PUT  /api/basil/recipes/{id}/request                          asks for it, once each; DELETE takes one's own back. They
+	                                                              clear when it's marked done on the meal plan (migration 9032)
 	GET  /api/basil/recipes/amount-checks?recipe_id=              {"checks": [...]}: ingredient amounts that look like the
 	                                                              wrong unit (2 eggs stored as 2 packs), a recipe's or
 	                                                              every recipe's (feature "recipe_amount_checks"; see
@@ -111,13 +115,13 @@ from fastapi.responses import JSONResponse, Response
 from ..apidoc import (BarcodeHit, ConfigVersion, Dashboard, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
 	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, PeoplePreview, RecipeFromIdea,
 	AmountCheckAction, AmountChecks,
-	RecipeMade, RecipeSteps, RecipeStepsChange, SchoolMealKids,
+	RecipeMade, RecipeRequest, RecipeRequests, RecipeSteps, RecipeStepsChange, SchoolMealKids,
 	SchoolMealKidsChange, SchoolMealShow, SchoolMealShown, Start, Views, doc, query)
 from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import (apikeys, catalogs, dashboard, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, recipe_amounts, recipe_steps,
+from ..services import (apikeys, catalogs, dashboard, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, recipe_amounts, recipe_requests, recipe_steps,
 	school_menus, userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
@@ -512,6 +516,33 @@ def get_dashboard(days: str = '30', to: str | None = None, ctx: Ctx = Depends(ge
 	the caller can't view is left out, so the answer is never refused for that."""
 	ctx.require_module('dashboards', 'view')
 	return dashboard.dashboard(ctx, days, to)
+
+
+# ------------------------------------------------------------------ recipe requests
+
+@router.get('/recipes/requests', **doc(RecipeRequests, tag='Recipes', summary='Recipes people asked for, most wanted first', errors=(401, 403)))
+def recipe_requests_get(ctx: Ctx = Depends(get_ctx)):
+	"""Each recipe someone asked to have made, with how many asked, who, and whether the caller did. A
+	recipe's requests clear when one of its meal plan entries is marked done. Needs View on Recipes."""
+	ctx.require_module('recipes', 'view')
+	return recipe_requests.requests(ctx.db, ctx.user_id)
+
+
+@router.put('/recipes/{recipe_id}/request', **doc(RecipeRequest, tag='Recipes', summary='Ask for a recipe to be made', errors=(401, 403, 404)))
+def recipe_request_put(recipe_id: int, ctx: Ctx = Depends(get_ctx)):
+	"""Adds the caller's request, once: asking again changes nothing. It stays until the recipe is marked done
+	on the meal plan. Needs View on Recipes."""
+	ctx.require_module('recipes', 'view')
+	with ctx.db.transaction():
+		return recipe_requests.request(ctx.db, recipe_id, ctx.user_id)
+
+
+@router.delete('/recipes/{recipe_id}/request', **doc(RecipeRequest, tag='Recipes', summary="Take back one's own request", errors=(401, 403, 404)))
+def recipe_request_delete(recipe_id: int, ctx: Ctx = Depends(get_ctx)):
+	"""Removes the caller's request for it; anyone else's stay. Needs View on Recipes."""
+	ctx.require_module('recipes', 'view')
+	with ctx.db.transaction():
+		return recipe_requests.withdraw(ctx.db, recipe_id, ctx.user_id)
 
 
 # ------------------------------------------------------------------ recipe steps
