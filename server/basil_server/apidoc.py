@@ -195,6 +195,19 @@ class ConfigVersion(Model):
 	config_version: int
 
 
+class BulkItem(Model):
+	id: int
+	name: str
+	amount: float = Field(description="Stock in the product's stock unit; 0 for none")
+	min_stock_amount: float = Field(description='0: no minimum set')
+	unit: str | None = Field(description="The stock unit's name")
+	unit_plural: str | None = Field(description="Its plural, or the name when it has none")
+
+
+class BulkItems(Model):
+	items: list[BulkItem]
+
+
 # ---------------------------------------------------------------- /api/basil: lookups and items
 
 class BarcodeHit(Model):
