@@ -25,6 +25,10 @@
 	                                                              "version"}, no key: pair a device ("capture", the
 	                                                              default, or "bulk") with a code from the admin page;
 	                                                              returns its API key and config (feature "device_pairing")
+	GET  /api/basil/bulk                                          {"items": [{"id", "name", "amount", "min_stock_amount", "unit",
+	                                                              "unit_plural"}]}: the active products marked Bulk, by name,
+	                                                              with their stock, for Basil Bulk (feature "bulk_items";
+	                                                              see services/bulk.py). Needs View on stock
 	GET  /api/basil/devices/me/config                             the calling device's settings and MQTT broker
 	POST /api/basil/devices/me/heartbeat                          {"version", "scanner_connected", "queue_depth",
 	                                                              "last_scan", "last_result", "uptime_sec", "item_count",
@@ -112,7 +116,7 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 
-from ..apidoc import (BarcodeHit, ConfigVersion, Dashboard, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
+from ..apidoc import (BarcodeHit, BulkItems, ConfigVersion, Dashboard, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
 	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, PeoplePreview, RecipeFromIdea,
 	AmountCheckAction, AmountChecks,
 	RecipeMade, RecipeRequest, RecipeRequests, RecipeSteps, RecipeStepsChange, SchoolMealKids,
@@ -121,7 +125,7 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import (apikeys, catalogs, dashboard, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, recipe_amounts, recipe_requests, recipe_steps,
+from ..services import (apikeys, bulk, catalogs, dashboard, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, recipe_amounts, recipe_requests, recipe_steps,
 	school_menus, userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
@@ -159,6 +163,12 @@ def _this_device(request: Request, ctx: Ctx) -> dict:
 	if device is None:
 		raise GrocyError("This API key doesn't belong to a paired device", 404)
 	return device
+
+
+@router.get('/bulk', **doc(BulkItems, tag='Devices', summary='The products marked Bulk, with their stock, for Basil Bulk', errors=(401, 403)))
+def bulk_items(ctx: Ctx = Depends(get_ctx)):
+	ctx.require_module('stock', 'view')
+	return {'items': bulk.items(ctx.db)}
 
 
 @router.get('/devices/me/config', **doc(DeviceConfig, tag='Devices', summary="The calling device's settings and MQTT broker", errors=(401, 404)))

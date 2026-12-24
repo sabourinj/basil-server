@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.29
+
+- **Basil Bulk reads its whole list in one request.** `GET /api/basil/bulk` gives the active products marked Bulk, by name, each with its stock amount, stock unit (singular and plural) and minimum stock: a few KB in place of paging through every product and then asking about each bulk one. Needs View on stock; a paired panel's own key works. Feature `bulk_items`.
+- `/api/system/info` reports this version again: it had stayed at 0.8.24 since that release.
+
 ## 0.8.28
 
 - **A shopping list note can have a product group and a store.** `shopping_list.product_group_id` and `shopping_location_id` (migration 9033) say where a note (no product) files and which store it comes from, as a product's own would; a product's row goes by its product's. Deleting the group or store leaves the note filed under nothing. Feature `shopping_note_details`.
