@@ -287,8 +287,13 @@ details.fold > summary { display:flex; align-items:center; gap:.6rem; cursor:poi
   margin:-1rem -1.25rem; padding:1rem 1.25rem; border-radius:12px; user-select:none; }
 details.fold > summary::-webkit-details-marker { display:none; }
 details.fold > summary h2 { margin:0; }
-details.fold > summary .sum { color:#D3D3D3; font-size:14px; flex:1; text-align:right; white-space:nowrap;
-  overflow:hidden; text-overflow:ellipsis; }
+details.fold > summary .sum { flex:1; display:flex; gap:.35rem; justify-content:flex-end; align-items:center;
+  flex-wrap:wrap; min-width:0; }
+/* A folded card says whether it's set up (blue) or not yet (amber); Accounts counts instead */
+.chip.set { background:#2B3F55; color:#B3D4F5; font-weight:600; }
+.chip.unset { background:#4A3A22; color:#FFD59A; font-weight:600; }
+.chip.count { background:#2B3F55; color:#B3D4F5; }
+.chip.count.none { background:none; color:#D3D3D3; box-shadow:inset 0 0 0 1px #5D3A50; }
 details.fold > summary::after { content:''; flex:none; width:.5rem; height:.5rem; margin:0 .2rem 0 .1rem;
   border-right:2px solid #D3D3D3; border-bottom:2px solid #D3D3D3; transform:translateY(-25%) rotate(45deg);
   transition:transform .15s; }
@@ -833,7 +838,21 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
 
   function openFold(id) { $(id).open = true; }
 
-  function summarize(name, text) { $(name + '-sum').textContent = text || ''; }
+  // A folded card's chip: Configured or Not configured, with the detail on hover
+  function summarize(name, on, detail) {
+    $(name + '-sum').replaceChildren(h('span', { class: 'chip ' + (on ? 'set' : 'unset'),
+      text: on ? 'Configured' : 'Not configured', title: detail || '' }));
+  }
+  // Accounts: a chip each for people, service accounts and keys
+  var accountCounts = { people: null, services: null, keys: null };
+  function summarizeAccounts() {
+    var c = accountCounts;
+    $('users-sum').replaceChildren.apply($('users-sum'), [
+      [c.people, 'person', 'people'], [c.services, 'service account'], [c.keys, 'key']
+    ].filter(function (x) { return x[0] != null; }).map(function (x) {
+      return h('span', { class: 'chip count' + (x[0] ? '' : ' none'), text: plural(x[0], x[1], x[2]) });
+    }));
+  }
 
   function plural(n, word, many) { return n + ' ' + (n === 1 ? word : many || word + 's'); }
 
@@ -867,7 +886,7 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
     $('app').hidden = false;
     $('default-pw').hidden = !me.default_password;
     if (me.default_password) openFold('account-card');
-    summarize('account', me.user.username);
+    summarize('account', !me.default_password, me.default_password ? 'Still on the default password' : 'Signed in as ' + me.user.username);
     $('whoami').textContent = userLabel(me.user) + (me.is_admin ? ' · admin' : '') +
       (me.auth === 'ingress' ? ' · through Home Assistant' : '');
     // Through Home Assistant there is no session of ours to end
@@ -980,7 +999,8 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
 
   async function loadKeys(showQrFor) {
     var keys = await api('GET', 'admin/api-keys');
-    summarize('users', (usersSummary || plural(Object.keys(keyFolds).length, 'user')) + ' \u00b7 ' + plural(keys.length, 'key'));
+    accountCounts.keys = keys.length;
+    summarizeAccounts();
     openQr = {};
     for (var id in keyFolds) {
       var fold = keyFolds[id];
@@ -1093,7 +1113,7 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
         h('label', { class: 'check' }, box, ' ' + p.name), handle);
     }));
     var on = providers.filter(function (p) { return p.on; });
-    summarize('lookup', on.length ? on.map(function (p) { return p.name; }).join(', ') : 'Added by hand');
+    summarize('lookup', on.length, on.length ? on.map(function (p) { return p.name; }).join(', ') : 'Products are added by hand');
   }
 
   // Saves the order and switches, then shows what the server kept; shows the old ones again if it fails
@@ -1179,7 +1199,7 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
 
   function showPrinter(p) {
     p = p || {};
-    summarize('printer', p.webhook || 'None');
+    summarize('printer', !!p.webhook, p.webhook || '');
     $('printer-url').value = p.source === 'admin' ? p.webhook : '';
     $('printer-url').placeholder = p.suggested || 'http://192.168.1.10:8000/print';
     // Under Home Assistant: one click fills in the brotherql_grocylabels add-on's address
@@ -1268,7 +1288,7 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
     schools = schoolInfo.schools || [];
     schoolServices = schoolInfo.services || [];
     if (schoolAt > schools.length) schoolAt = schools.length;
-    summarize('school', schools.length ? schools.map(schoolName).join(', ') : 'None');
+    summarize('school', schools.length, schools.map(schoolName).join(', '));
     await showSchool();
   }
 
@@ -1415,7 +1435,7 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
 
   async function loadMqtt() {
     broker = (await api('GET', 'admin/mqtt')).broker;
-    summarize('mqtt', broker ? broker.host + ':' + broker.port : 'None');
+    summarize('mqtt', !!broker, broker ? broker.host + ':' + broker.port : '');
     $('mqtt-host').value = broker ? broker.host : '';
     $('mqtt-port').value = broker ? broker.port : '';
     $('mqtt-user').value = broker && broker.username || '';
@@ -1478,7 +1498,7 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
     shoppingLists = results[2];
     var devices = results[0], users = results[1];
     var online = devices.filter(function (d) { return d.online; }).length;
-    summarize('devices', devices.length ? plural(devices.length, 'device') + ' · ' + online + ' online' : 'None');
+    summarize('devices', devices.length, devices.length ? plural(devices.length, 'device') + ' · ' + online + ' online' : '');
     var list = $('devices');
     list.replaceChildren();
     if (!devices.length) list.append(h('p', { class: 'hint', style: 'margin:0', text: 'No devices yet.' }));
@@ -1655,7 +1675,7 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
 
   async function loadGemini() {
     gemini = await api('GET', 'admin/gemini');
-    summarize('ai', gemini.configured ? 'Key ' + gemini.hint + ' in use' : 'No key');
+    summarize('ai', gemini.configured, gemini.configured ? 'Key ' + gemini.hint + ' in use' : '');
     $('ai-remove-row').hidden = gemini.source !== 'settings';
     $('ai-key').placeholder = gemini.configured ? 'Replace the key (' + gemini.hint + ')'
       : 'Gemini API key, from aistudio.google.com';
@@ -1836,7 +1856,6 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
     return s;
   }
 
-  var usersSummary = null; // "3 people · 1 service account", for the keys count to follow
   async function loadUsers() {
     // Everyone, and the household's people: the rest are service accounts (devices, integrations)
     var results = await Promise.all([api('GET', 'users?order=username&include_service=1'), api('GET', 'users?order=username')]);
@@ -1848,8 +1867,9 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
         fullName(x).localeCompare(fullName(y), undefined, { sensitivity: 'base' });
     });
     var services = users.filter(function (u) { return !people[u.id]; }).length;
-    usersSummary = plural(users.length - services, 'person', 'people') + (services ? ' \u00b7 ' + plural(services, 'service account') : '');
-    summarize('users', usersSummary);
+    accountCounts.people = users.length - services;
+    accountCounts.services = services;
+    summarizeAccounts();
     $('users-card').hidden = false;
     var list = $('users');
     list.replaceChildren();
@@ -2089,7 +2109,6 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
       dl.append(h('dt', { text: label }), h.apply(null, ['dd', {}].concat(Array.prototype.slice.call(arguments, 1))));
     };
     var d = m.database;
-    summarize('db', bytes(d.size));
     add('Database', bytes(d.size) + (d.free ? ' (' + bytes(d.free) + ' unused)' : ''),
       h('div', { class: 'meta', text: 'Last changed ' + d.changed }));
     var groups = Object.keys(m.storage.groups).filter(function (g) { return m.storage.groups[g].files; })
@@ -2127,6 +2146,8 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
         : 'Last backup ' + when(st.at) + ' failed: ' + (st.message || 'see the server log');
     }
     var set = backups.settings, cloud = backups.cloud;
+    // The database is there either way: it counts as set up once it backs itself up
+    summarize('db', set.schedule !== 'off', set.schedule === 'off' ? 'No automatic backups' : 'Backs up automatically');
     $('bk-schedule').value = set.schedule;
     $('bk-at').value = set.at;
     $('bk-keep').value = set.keep;

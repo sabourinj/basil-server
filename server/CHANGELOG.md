@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.26
+
+- **The admin page's folded cards say whether they're set up.** Each one shows a chip, Configured in blue or Not configured in amber, in place of its summary line; hover it for the detail (the key in use, the broker, the lookup sources). My Account counts as configured once the default password is changed, and Database once automatic backups are on. Accounts shows a chip each for people, service accounts and keys.
+
 ## 0.8.25
 
 - **Recipe requests.** Anyone who can see the recipes can ask for one to be made, once each: `PUT /api/basil/recipes/{id}/request` asks, `DELETE` takes back one's own, and `GET /api/basil/recipes/requests` lists the requested recipes, most wanted first, with how many asked, who else did, and whether the caller did. A recipe's requests stay until one of its meal plan entries is marked done, however it's marked (a trigger clears them, migration 9032); deleting the recipe or the person takes theirs along. Feature `recipe_requests`.
