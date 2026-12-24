@@ -243,6 +243,7 @@ button.link { background:none; color:#fff; padding:0; font-weight:600; text-deco
 .levels button { background:none; color:#D3D3D3; font-weight:600; font-size:12.5px; padding:.22rem .62rem; }
 .levels button.on[data-l=none] { background:#5B2E2E; color:#FFB4A9; }
 .levels button.on[data-l=view] { background:#55431F; color:#FFD59A; }
+.levels button.on[data-l=mine] { background:#3F4A24; color:#D7E3A0; }
 .levels button.on[data-l=edit] { background:#2E4A31; color:#A5D6A7; }
 .levels button.on[data-l=manage] { background:#A5D6A7; color:#422939; }
 .admin-note { font-size:14px; color:#D3D3D3; background:#32202D; border-radius:10px; padding:.6rem .8rem; }
@@ -1979,8 +1980,9 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
 
   // Each module's level for a user: None hides it in every app, View can't change it, Edit uses it day
   // to day, Manage also sets it up (products and locations, the lists, chore definitions, a custom
-  // entity's fields). Admins can do everything. (services/module_access.py)
-  var LEVELS = [['none', 'None'], ['view', 'View'], ['edit', 'Edit'], ['manage', 'Manage']];
+  // entity's fields). Admins can do everything. Mine, on Chores and the lists only, is View plus what's
+  // theirs: the chores assigned to them, the items a people field names them on. (services/module_access.py)
+  var LEVELS = [['none', 'None'], ['view', 'View'], ['mine', 'Mine'], ['edit', 'Edit'], ['manage', 'Manage']];
 
   // Material's auto_awesome: the same sparkles Basil Web and the Android app use for AI
   var SPARKLES = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 ' +
@@ -2007,12 +2009,14 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
     return h('div', { class: 'switch-row' }, h('div', { class: 'text' }, title, h('small', { text: sub })), sw);
   }
 
-  // None, View, Edit or Manage as one pill; [pick] saves the level clicked
-  function levelPill(label, current, pick) {
+  // None, View, Edit or Manage as one pill, with Mine where the module has it; [pick] saves the level clicked
+  function levelPill(label, current, pick, mine, mineTitle) {
     var pill = h('span', { class: 'levels', role: 'radiogroup', 'aria-label': label });
     LEVELS.forEach(function (l) {
+      if (l[0] === 'mine' && !mine) return;
       var b = h('button', { type: 'button', role: 'radio', 'data-l': l[0], text: l[1],
         'aria-checked': String(l[0] === current), class: l[0] === current ? 'on' : '' });
+      if (l[0] === 'mine' && mineTitle) b.title = mineTitle;
       b.addEventListener('click', action(async function () { await pick(l[0]); }));
       pill.append(b);
     });
@@ -2031,8 +2035,7 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
       }
       chips.replaceChildren(self ? h('span', { class: 'chip', text: 'you' }) : '',
         a.is_admin ? h('span', { class: 'chip admin', text: 'Admin' }) : '',
-        a.scan_only ? h('span', { class: 'chip scan', text: 'Scan only' }) : '',
-        a.service ? h('span', { class: 'chip', text: 'Service' }) : '', ai || '');
+        a.scan_only ? h('span', { class: 'chip scan', text: 'Scan only' }) : '', ai || '');
     };
     var drawAccess = function () {
       if (a.is_admin) {
@@ -2056,15 +2059,19 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
           listsHead = true;
           grid.append(h('div', { class: 'sub', text: 'Custom lists' }));
         }
+        var mineTitle = m.key === 'chores' ? 'Can check off the chores assigned to them'
+          : m.people_fields === 0 ? 'This list has no people field, so Mine is the same as View here'
+          : 'Can change the items a people field names them on';
         grid.append(h('span', { text: m.name }), levelPill(m.name + ' access', m.access, async function (level) {
           var body = { modules: {} };
           body.modules[m.key] = level;
           await save(body);
           drawAccess();
-        }));
+        }, m.takes_mine, mineTitle));
       });
       access.replaceChildren(grid, h('p', { class: 'legend' },
         h('b', { text: 'None' }), ' hides it in every app \u00b7 ', h('b', { text: 'View' }), ' can look \u00b7 ',
+        h('b', { text: 'Mine' }), ' (Chores and lists) can also check off their own chores and change the items that name them \u00b7 ',
         h('b', { text: 'Edit' }), ' uses it day to day \u00b7 ', h('b', { text: 'Manage' }),
         ' also sets it up: products and locations, the shopping lists, chores, a list\u2019s fields'));
     };

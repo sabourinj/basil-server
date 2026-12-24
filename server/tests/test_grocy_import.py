@@ -287,6 +287,13 @@ def test_import_from_grocy(grocy, client, config):
 	kim = {m['key']: m['access'] for m in admin.get(f"/admin/users/{users['kim']}/modules")['modules']}
 	assert kim['shopping_list'] == 'edit' and kim['stock'] == 'view' and kim[f"entity:{api.get('/objects/userentities')[0]['id']}"] == 'view'
 	assert admin.get(f"/admin/users/{users['admin']}/modules")['is_admin'] is True
+	# grocy has no Mine (migration 9038): nobody comes out with it, and the rebuilt table takes it afterwards
+	assert 'mine' not in kim.values()
+	levels = lambda: sqlite3.connect(config.db_path).execute('SELECT module, access FROM basil_module_access').fetchall()
+	assert 'mine' not in {a for _, a in levels()}
+	pets = f"entity:{api.get('/objects/userentities')[0]['id']}"
+	admin.put(f"/admin/users/{users['kim']}/modules", {'modules': {'chores': 'mine', pets: 'mine'}}, expect=200)
+	assert {m for m, a in levels() if a == 'mine'} == {'chores', pets}
 	assert admin.get('/user/settings/stock_due_soon_days')['value'] in (3, '3')
 
 	# The data from before is in the backup

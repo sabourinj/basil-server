@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.39
+
+- **Mine, a module level between View and Edit**, on Chores and the custom lists. On Chores, someone with Mine sees every chore, checks off (now or at a time) the ones assigned to them, as themselves, and undoes their own check-offs; skipping and setting chores up are refused. On a list, they change the items one of its people fields names them on (their fields, label codes and log entries) but not who those fields name, and add or delete nothing; on a list without a people field Mine is View. The admin page's Users card offers it on those rows. `/api/system/info` lists `access_mine`; `/api/basil/me/modules?mine=1` says `mine`, and without `?mine=1` it says `view`, since apps from before don't know the level. Migration 9038 rebuilds `basil_module_access` to allow it, keeping every row. grocy has no such level, so Import from Grocy gives nobody Mine: imported users keep the levels their grocy permissions give.
+- **The admin page's users lose their Service chip.** Service accounts have their own heading now, so the chip said nothing new.
+
 ## 0.8.38
 
 - **Products may share a name.** Two brands' "Black Cherry Yogurt" can both be products now; their barcodes (and brands) tell them apart. grocy kept product names unique, and so did basil-server until now. Migration 9037 rebuilds `products` without that rule, keeping every product's id, barcodes, triggers and the next id, as 9017 did for chores. `/api/system/info` lists `duplicate_names` so the apps stop refusing a name that's taken; on grocy they still do. A barcode lookup whose catalog name another product already has now creates the product instead of failing. Grocy's import brings unique names, so it has nothing to fill.

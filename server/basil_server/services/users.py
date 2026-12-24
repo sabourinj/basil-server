@@ -144,8 +144,18 @@ class UsersService:
 			if name is None and module.startswith('entity:'):
 				e = self.db.get('userentities', module.split(':', 1)[1])
 				name = (e.get('caption') or e.get('name')) if e else 'that custom entity'
-			doing = {'view': 'see', 'edit': 'change', 'manage': 'set up'}.get(level, 'use')
+			doing = {'view': 'see', 'mine': 'change', 'edit': 'change', 'manage': 'set up'}.get(level, 'use')
 			raise GrocyError(f"You don't have access to {doing} {name or module}", 403)
+
+	def require_item(self, row: dict):
+		"""Refuses with a 403 unless the user may change this custom entity item (a userobjects row): Edit on its
+		entity, or Mine there and a people field names them on it (services/module_access.py)."""
+		module = module_access.entity_module(row.get('userentity_id'))
+		if self.module_level(module) == 'mine':
+			if module_access.names_user(self.db, row, self.user_id):
+				return
+			raise GrocyError("You can only change your own items here: ones that name you", 403)
+		self.require_module(module, 'edit')
 
 	def require(self, permission: str):
 		if not self.has_permission(permission):

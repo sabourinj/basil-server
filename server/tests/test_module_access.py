@@ -138,7 +138,7 @@ def test_the_admin_switch(api, client):
 	# ...but another admin can, and the levels from before come back
 	_set(api, uid, stock='view')
 	assert api.put(f'/admin/users/{uid}/modules', {'is_admin': False}, expect=200)['is_admin'] is False
-	assert api.get(f'/admin/users/{uid}/modules')['modules'][0] == {'key': 'stock', 'name': 'Stock', 'access': 'view'}
+	assert api.get(f'/admin/users/{uid}/modules')['modules'][0] == {'key': 'stock', 'name': 'Stock', 'access': 'view', 'takes_mine': False}
 	sam.get('/admin/api-keys')  # their own keys, still
 
 	# Bad input changes nothing

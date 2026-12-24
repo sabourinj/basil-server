@@ -37,8 +37,10 @@
 	(see services/devices.py)
 	GET  /api/basil/me                                            {"scan_only", "ai_allowed"}: what an admin set for
 	                                                              the caller that the apps follow (feature "user_options")
-	GET  /api/basil/me/modules                                    the caller's level for each module, "none",
-	                                                              "view", "edit" or "manage", with the server's
+	GET  /api/basil/me/modules[?mine=1]                           the caller's level for each module, "none",
+	                                                              "view", "edit" or "manage" (and "mine", on Chores
+	                                                              and custom entities, only with ?mine=1: feature
+	                                                              "access_mine"; "view" without), with the server's
 	                                                              feature flags applied: {"stock": "edit",
 	                                                              "entity:3": "none", ...} (feature "module_access";
 	                                                              see services/module_access.py)
@@ -247,7 +249,10 @@ def _item(ctx: Ctx, object_id, level: str) -> dict:
 	row = ctx.db.get('userobjects', object_id)
 	if row is None:
 		raise GrocyError('Item not found', 404)
-	ctx.require_module(module_access.entity_module(row['userentity_id']), level)
+	if level == 'edit':
+		ctx.users.require_item(row)  # Edit on its entity, or Mine and the item names the caller
+	else:
+		ctx.require_module(module_access.entity_module(row['userentity_id']), level)
 	return row
 
 
@@ -403,15 +408,17 @@ def set_my_views(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 		return preferences.views(ctx.db, ctx.user_id)
 
 
-@router.get('/me/modules', **doc(Modules, tag='Me', summary="The caller's level for each module and custom entity", errors=(401,)))
-def my_modules(ctx: Ctx = Depends(get_ctx)):
+@router.get('/me/modules', **doc(Modules, tag='Me', summary="The caller's level for each module and custom entity", errors=(401,),
+	params=[query('mine', '1 to be told Mine as "mine" (feature access_mine); it is "view" without, for apps that predate it')]))
+def my_modules(request: Request, ctx: Ctx = Depends(get_ctx)):
 	"""What the caller may do in each module, for an app to show or hide it. A module the server has
 	switched off (a grocy feature flag) is "none" for everyone."""
 	flags = {m[0]: m[2] for m in module_access.MODULES}
+	mine = request.query_params.get('mine') in ('1', 'true')
 	out = {}
 	for key, _ in module_access.all_modules(ctx.db):
 		flag = flags.get(key)
-		out[key] = 'none' if flag and not ctx.config[flag] else ctx.users.module_level(key)
+		out[key] = 'none' if flag and not ctx.config[flag] else module_access.reported(ctx.users.module_level(key), mine)
 	return out
 
 
@@ -474,6 +481,16 @@ def _log_entity(ctx: Ctx, entity_id, level: str) -> dict:
 	return row
 
 
+def _mine_item(ctx: Ctx, entity_row: dict, object_id):
+	"""With Mine on the entity (services/module_access.py), only the items that name the caller are theirs to log on."""
+	if ctx.users.module_level(module_access.entity_module(entity_row['id'])) != 'mine':
+		return
+	item = ctx.db.get('userobjects', object_id)
+	if item is None or item.get('userentity_id') != entity_row['id']:
+		raise GrocyError('Item not found', 404)
+	ctx.users.require_item(item)
+
+
 def _manages(ctx: Ctx, entity_row: dict) -> bool:
 	"""Whether the caller manages the entity, and so may log, and delete entries, for anyone, not only themselves."""
 	return module_access.at_least(ctx.users.module_level(module_access.entity_module(entity_row['id'])), 'manage')
@@ -511,12 +528,13 @@ def add_field_log(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	"""The field's value becomes the total of its entries. Without amount, the field's step is logged; without
 	user_id, it's the caller's, and null logs it as no one's. Only someone who manages the list logs for someone else."""
 	f = field_log.field(ctx.db, body.get('field_id'))
-	row = _log_entity(ctx, field_log.entity_id(ctx.db, f), 'edit')
+	row = _log_entity(ctx, field_log.entity_id(ctx.db, f), 'mine')
 	if body.get('user_id', ctx.user_id) != ctx.user_id and not _manages(ctx, row):
 		raise GrocyError('You can only log for yourself here: ask someone who manages this list', 403)
 	object_id = body.get('object_id')
 	if isinstance(object_id, bool) or not isinstance(object_id, int):
 		raise GrocyError('Give object_id: the item')
+	_mine_item(ctx, row, object_id)
 	with ctx.db.transaction():
 		return field_log.add(ctx.db, f, object_id, body, ctx.user_id)
 
@@ -527,9 +545,10 @@ def delete_field_log(entry_id: int, ctx: Ctx = Depends(get_ctx)):
 	r = ctx.db.get('basil_field_log', entry_id)
 	if r is None:
 		raise GrocyError('No such entry', 404)
-	row = _log_entity(ctx, field_log.entity_id(ctx.db, field_log.field(ctx.db, r['field_id'])), 'edit')
+	row = _log_entity(ctx, field_log.entity_id(ctx.db, field_log.field(ctx.db, r['field_id'])), 'mine')
 	if r['user_id'] != ctx.user_id and not _manages(ctx, row):
 		raise GrocyError("You can only delete your own entries here: ask someone who manages this list", 403)
+	_mine_item(ctx, row, r['object_id'])
 	with ctx.db.transaction():
 		return field_log.remove(ctx.db, entry_id)[1]
 

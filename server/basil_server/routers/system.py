@@ -90,6 +90,8 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('recipe_requests', True),
 				('act_as', True),  # admins' BASIL-ACT-AS header; /api/admin/me says acting_by
 				('module_access', True),  # /api/basil/me/modules; levels set on the admin page's Users card
+				# Mine, between View and Edit, on Chores and custom entities; /api/basil/me/modules?mine=1 (migration 9038)
+				('access_mine', True),
 				('user_options', True),  # /api/basil/me: scan_only and ai_allowed (migrations 9008 and 9002)
 			) if on
 		]},

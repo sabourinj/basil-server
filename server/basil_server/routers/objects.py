@@ -55,6 +55,12 @@ def _edit_permission(ctx: Ctx, entity: str, deleting: bool = False, body: dict |
 		if level:
 			ctx.require_module(known[0], level)
 	elif entity == 'userobjects':
+		if object_id is not None and body is None and not deleting:
+			# Changing an item: Edit on its entity, or Mine and the item names the user
+			row = ctx.db.get('userobjects', object_id)
+			if row:
+				ctx.users.require_item(row)
+				return
 		module = _userobject_module(ctx, body, object_id)
 		if module:
 			ctx.require_module(module, 'edit')
@@ -298,11 +304,30 @@ def get_userfields(entity: str, object_id: str, ctx: Ctx = Depends(get_ctx)):
 	return userfields.get_values(ctx.db, entity, object_id)
 
 
+def _mine_userfields(ctx: Ctx, module: str, object_id, body: dict):
+	"""Mine on a custom entity (services/module_access.py): the item must name the caller, and who its people
+	fields name stays as it is. Sending them unchanged is fine: the apps save every field at once."""
+	row = ctx.db.get('userobjects', object_id)
+	if row is None or module_access.entity_module(row.get('userentity_id')) != module:
+		raise GrocyError("You can only change your own items here: ones that name you", 403)
+	ctx.users.require_item(row)
+	for f in module_access.people_fields(ctx.db, row['userentity_id']):
+		if f['name'] not in body:
+			continue
+		now_ = ctx.db.one('SELECT value FROM userfield_values WHERE field_id = ? AND object_id = ?', [f['id'], str(object_id)])
+		before = set(people_field.ids_of(now_['value'] if now_ else None))
+		after = set(people_field.ids_of(people_field.clean(ctx.db, body[f['name']])))
+		if before != after:
+			raise GrocyError('Only someone who can edit this list changes who an item names', 403)
+
+
 @router.put('/userfields/{entity}/{object_id}', status_code=204)
 def set_userfields(entity: str, object_id: str, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	# A custom field's value is part of the thing it's on: Edit on that module
 	module = _entity_of_userfields(ctx, entity)
-	if module:
+	if module and module.startswith('entity:') and ctx.users.module_level(module) == 'mine':
+		_mine_userfields(ctx, module, object_id, body)
+	elif module:
 		ctx.require_module(module, 'edit')
 	else:
 		ctx.require('MASTER_DATA_EDIT')

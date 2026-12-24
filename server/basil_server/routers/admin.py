@@ -248,6 +248,14 @@ def set_ai_allowed(user_id: int, body: dict = Depends(json_body), ctx: Ctx = Dep
 	return Response(status_code=204)
 
 
+def _module_row(ctx: Ctx, key: str, name: str, access: str) -> dict:
+	row = {'key': key, 'name': name, 'access': access, 'takes_mine': module_access.takes_mine(key)}
+	if key.startswith('entity:'):
+		# Mine on an entity without a people field is View: the admin page says so
+		row['people_fields'] = len(module_access.people_fields(ctx.db, key.split(':', 1)[1]))
+	return row
+
+
 def _user_modules(ctx: Ctx, user_id: int) -> dict:
 	is_admin = ctx.users.is_admin(user_id)
 	have = module_access.levels(ctx.db, user_id)
@@ -259,7 +267,7 @@ def _user_modules(ctx: Ctx, user_id: int) -> dict:
 		'scan_only': bool(ctx.db.scalar('SELECT scan_only FROM users WHERE id = ?', [user_id])),
 		# A device or integration, not a person (migration 9026)
 		'service': bool(ctx.db.scalar('SELECT service FROM users WHERE id = ?', [user_id])),
-		'modules': [{'key': key, 'name': name, 'access': 'manage' if is_admin else have[key]}
+		'modules': [_module_row(ctx, key, name, 'manage' if is_admin else have[key])
 			for key, name in module_access.all_modules(ctx.db) if key not in off],
 	}
 

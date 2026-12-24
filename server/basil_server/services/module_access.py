@@ -1,9 +1,15 @@
-"""Per-user module access: None, View, Edit or Manage for each module (table basil_module_access,
-migration 9006). Basil's own design, not grocy's: grocy limits actions, never reading, and has no
+"""Per-user module access: None, View, Mine, Edit or Manage for each module (table basil_module_access,
+migrations 9006 and 9038). Basil's own design, not grocy's: grocy limits actions, never reading, and has no
 per-entity rights.
 
 * None hides the module: the server refuses its reads and writes, and the apps leave it out.
-* View reads it. Edit uses it day to day: consumes, ticks, executes, adds an item to a custom entity.
+* View reads it.
+* Mine (Chores and custom entities only, migration 9038) is View plus what's the user's own: on Chores, checking
+  off (now or at a time) a chore assigned to them and undoing their own check-offs, never skipping; on a custom
+  entity, changing the items one of its people fields (type "user") names them on, though not who those fields
+  name, and logging on them. No adding or deleting items. On an entity without a people field it's View.
+  /api/basil/me/modules says "view" for it unless asked with ?mine=1, as apps before it knew no such level.
+* Edit uses it day to day: consumes, ticks, executes, adds an item to a custom entity.
 * Manage sets it up as well: products and locations, the shopping lists themselves, chore
   definitions, meal plan sections, a custom entity's fields.
 
@@ -22,7 +28,7 @@ from them (sync_from_grocy).
 
 from __future__ import annotations
 
-LEVELS = ('none', 'view', 'edit', 'manage')
+LEVELS = ('none', 'view', 'mine', 'edit', 'manage')
 DEFAULT = 'edit'
 
 # The modules, in the order the admin page lists them, and the server feature flag each needs (None: always on)
@@ -101,6 +107,34 @@ READ_PATHS = (
 )
 
 
+def takes_mine(module: str) -> bool:
+	"""Whether a module has the Mine level: Chores and the custom entities."""
+	return module == 'chores' or module.startswith('entity:')
+
+
+def reported(level: str, mine: bool) -> str:
+	"""A level as /api/basil/me/modules gives it: Mine is "view" to an app that didn't ask for it."""
+	return 'view' if level == 'mine' and not mine else level
+
+
+def people_fields(db, entity_id) -> list[dict]:
+	"""A custom entity's people fields (type "user"): who an item is."""
+	e = db.get('userentities', entity_id)
+	if not e:
+		return []
+	return db.query("SELECT id, name FROM userfields WHERE entity = ? AND type = 'user'", ['userentity-' + e['name']])
+
+
+def names_user(db, row: dict, user_id: int) -> bool:
+	"""Whether one of its entity's people fields names the user on this item (a userobjects row)."""
+	from .people_field import ids_of
+	for f in people_fields(db, row.get('userentity_id')):
+		v = db.one('SELECT value FROM userfield_values WHERE field_id = ? AND object_id = ?', [f['id'], str(row['id'])])
+		if v and user_id in ids_of(v['value']):
+			return True
+	return False
+
+
 def rank(level: str) -> int:
 	return LEVELS.index(level) if level in LEVELS else LEVELS.index(DEFAULT)
 
@@ -139,7 +173,9 @@ def set_levels(db, user_id: int, changes: dict[str, str]):
 		if module not in known:
 			raise ValueError(f'There is no module {module}')
 		if access not in LEVELS:
-			raise ValueError(f'{access} is not one of none, view, edit or manage')
+			raise ValueError(f'{access} is not one of none, view, mine, edit or manage')
+		if access == 'mine' and not takes_mine(module):
+			raise ValueError('Only Chores and custom entities have Mine')
 	for module, access in changes.items():
 		db.execute('DELETE FROM basil_module_access WHERE user_id = ? AND module = ?', [user_id, module])
 		if access != DEFAULT:

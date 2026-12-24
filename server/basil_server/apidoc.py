@@ -94,7 +94,7 @@ def query(name: str, description: str, schema: dict | None = None, required: boo
 		'schema': schema or {'type': 'string'}}
 
 
-Level = Literal['none', 'view', 'edit', 'manage']
+Level = Literal['none', 'view', 'mine', 'edit', 'manage']
 
 
 # ---------------------------------------------------------------- /api/basil/me
@@ -356,6 +356,8 @@ class ModuleLevel(Model):
 	key: str = Field(description='A module, or entity:<id>')
 	name: str
 	access: Level
+	takes_mine: bool = Field(description='Whether it has the Mine level: Chores and custom entities')
+	people_fields: int | None = Field(None, description="A custom entity's people fields; with none, Mine there is View")
 
 
 class UserModules(Model):
