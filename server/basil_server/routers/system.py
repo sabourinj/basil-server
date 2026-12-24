@@ -66,6 +66,8 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('dashboards', True),
 				# chores.paused_from and paused_until: a chore paused for a stretch of days (migration 9030)
 				('chore_pause', True),
+				# shopping_list.product_group_id and shopping_location_id: a note's group and store (migration 9033)
+				('shopping_note_details', True),
 				# store labels (deli, meat counter): by-barcode finds another package of the same item, and
 				# catalogs aren't asked about them (services/variable_measure.py)
 				('variable_measure', True),
