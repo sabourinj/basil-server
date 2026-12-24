@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.38
+
+- **Products may share a name.** Two brands' "Black Cherry Yogurt" can both be products now; their barcodes (and brands) tell them apart. grocy kept product names unique, and so did basil-server until now. Migration 9037 rebuilds `products` without that rule, keeping every product's id, barcodes, triggers and the next id, as 9017 did for chores. `/api/system/info` lists `duplicate_names` so the apps stop refusing a name that's taken; on grocy they still do. A barcode lookup whose catalog name another product already has now creates the product instead of failing. Grocy's import brings unique names, so it has nothing to fill.
+
 ## 0.8.37
 
 - **A leftover's history outlives it.** The apps delete a leftover once it's all eaten, and grocy's delete took the leftover's stock log with it: Activity lost its "Added" and "Used" lines, and the dashboard stopped counting it as finished or thrown out. A leftover's stock log now stays (any other product's goes as before), and Activity and the dashboard still name it. Undoing one of its bookings says the product was deleted. Migration 9036 keeps a deleted product's name, unit, group and picture in `basil_removed_products`.

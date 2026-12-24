@@ -48,6 +48,7 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				# products.parent_product and .bulk, product_groups.expiration_strategy and
 				# product_barcodes.auto_print_label (migration 9009)
 				('product_fields', True),
+				('duplicate_names', True),  # products may share a name; barcodes tell them apart (migration 9037)
 				('key_names', True),  # PUT /api/basil/me/key, PUT /api/admin/api-keys/{id}
 				('nav_order', True),  # /api/basil/me/nav: each user's menu order (migration 9010)
 				('field_scan', True),  # userfields.scan_barcode (migration 9012)

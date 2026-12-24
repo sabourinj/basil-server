@@ -198,6 +198,38 @@ class Database:
 
 # ---------------------------------------------------------------------- migrations
 
+def drop_name_unique(db: 'Database', table: str, migration: int):
+	"""Rebuilds [table] from its own definition minus grocy's UNIQUE on name, keeping its rows, ids and next
+	id, and its triggers and indexes as they were (read back, so a database from a newer grocy keeps its own).
+	SQLite can't drop a constraint. Views and other tables' triggers name [table], and keep doing so: the
+	rename runs with legacy_alter_table on, as grocy's own table rebuilds do. Migrations 9017 and 9037."""
+	sql = db.scalar("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", [table])
+	if not sql:
+		return
+	rebuilt = re.sub(r'(\bname\s+TEXT\s+NOT\s+NULL)\s+UNIQUE\b', r'\1', sql, count=1, flags=re.IGNORECASE)
+	if rebuilt == sql:
+		return  # Already without it
+	old = f'{table}_{migration}_old'
+	extras = [r['sql'] for r in db.query(
+		"SELECT sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('trigger', 'index') AND sql IS NOT NULL", [table])]
+	columns = ', '.join(quote_ident(r['name']) for r in db.query(f'PRAGMA table_info({quote_ident(table)})'))
+	seq = db.scalar('SELECT seq FROM sqlite_sequence WHERE name = ?', [table])
+	db.execute('PRAGMA legacy_alter_table = ON')
+	try:
+		db.execute(f'ALTER TABLE {quote_ident(table)} RENAME TO {quote_ident(old)}')
+		db.execute(rebuilt)
+		db.execute(f'INSERT INTO {quote_ident(table)} ({columns}) SELECT {columns} FROM {quote_ident(old)}')
+		db.execute(f'DROP TABLE {quote_ident(old)}')
+		for statement in extras:
+			db.execute(statement)
+		if seq is not None:
+			db.execute('UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = ?', [seq, table])
+			if db.scalar('SELECT COUNT(*) FROM sqlite_sequence WHERE name = ?', [table]) == 0:
+				db.execute('INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)', [table, seq])
+	finally:
+		db.execute('PRAGMA legacy_alter_table = OFF')
+
+
 def _php_migration(db: Database, number: int, config):
 	"""Ports of grocy's migrations that are PHP rather than SQL."""
 	if number == 27:
@@ -252,10 +284,14 @@ def _php_migration(db: Database, number: int, config):
 		# Basil's own: a chore can be paused for a stretch of days (services/chores.py)
 		from .services import chores
 		chores.migrate_9030(db)
+	elif number == 9037:
+		# Basil's own: products may share a name, such as two brands' "Black Cherry Yogurt"; their barcodes
+		# tell them apart. Grocy's import brings unique names, so it has nothing to fill.
+		drop_name_unique(db, 'products', 9037)
 
 
-# grocy's PHP migrations, ported, and Basil's own that need Python (9006, 9014, 9016, 9017, 9019, 9030)
-PHP_MIGRATIONS = {27, 31, 63, 144, 162, 240, 242, 8888, 9006, 9014, 9016, 9017, 9019, 9030}
+# grocy's PHP migrations, ported, and Basil's own that need Python (9006, 9014, 9016, 9017, 9019, 9030, 9037)
+PHP_MIGRATIONS = {27, 31, 63, 144, 162, 240, 242, 8888, 9006, 9014, 9016, 9017, 9019, 9030, 9037}
 DOALWAYS_MIGRATION_ID = 8888
 
 

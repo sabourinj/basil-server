@@ -113,10 +113,9 @@ def fetch_image(url: str) -> tuple[bytes, str] | None:
 
 
 def save_found_product(ctx, output: dict, image: tuple[bytes, str] | None, files: FilesService) -> dict:
+	# A name another product has is fine (migration 9037): two brands' "Black Cherry Yogurt", told apart
+	# by their barcodes
 	db = ctx.db
-	if db.one('SELECT 1 FROM products WHERE name = ?', [output['name']]):
-		raise GrocyError(f'Product "{output["name"]}" already exists')
-
 	product = {k: v for k, v in output.items() if not k.startswith('__')}
 	if image:
 		file_name = f"{output['__barcode']}.{image[1]}"

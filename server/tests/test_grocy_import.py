@@ -477,3 +477,18 @@ def test_import_leaves_tasks_behind(grocy, client, config):
 	assert sorted(own) == sorted(p['permission_id'] for p in kept)
 	keys = {r['key'] for r in rows(config.db_path, 'user_settings')}
 	assert not keys & {'tasks_due_soon_days', 'calendar_color_tasks'}
+
+
+def test_imported_products_may_share_a_name_afterwards(grocy, client, config):
+	"""grocy's names are unique, so migration 9037 has nothing to fill; once imported, a second product may
+	take an imported product's name, and the imported one keeps its id and barcodes."""
+	client.app.state.grocy_http_client = GrocyWithEquipment(grocy['client'])
+	admin = session_api(client)
+	admin.post('/admin/grocy-import', {'url': 'http://grocy.test', 'api_key': grocy['key']}, expect=202)
+	job = wait_for(admin)
+	assert job['state'] == 'done', job['error']
+	first = rows(config.db_path, 'products')[0]
+	twin = admin.post('/objects/products', {'name': first['name'], 'location_id': first['location_id'],
+		'qu_id_purchase': first['qu_id_stock'], 'qu_id_stock': first['qu_id_stock']})['created_object_id']
+	assert int(twin) != first['id']
+	assert [p['id'] for p in rows(config.db_path, 'products') if p['name'] == first['name']] == [first['id'], int(twin)]
