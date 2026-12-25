@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from .config import VERSION, Config
 from .db import Database, migrate
 from .errors import GrocyError
-from .routers import admin, admin_backups, admin_db, basil, chores, files, objects, recipes, stock, system, users, web
+from .routers import admin, admin_backups, admin_db, basil, chores, files, mcp, objects, recipes, stock, system, users, web
 from .services import apikeys
 
 log = logging.getLogger('basil_server')
@@ -67,6 +67,7 @@ def create_app(config: Config | None = None, run_bootstrap: bool = True) -> Fast
 	for method, path in NOT_IMPLEMENTED:
 		api.add_api_route(path, _not_implemented, methods=[method], include_in_schema=False)
 	app.include_router(api)
+	app.include_router(mcp.router)  # /mcp, for AI assistants
 	app.include_router(web.router)
 
 	@app.middleware('http')
