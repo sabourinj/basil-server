@@ -40,7 +40,7 @@ import httpx
 
 from ..db import Database, migrate, quote_ident
 from .files import VALID_NAME
-from . import equipment_batteries, grocy_tasks, module_access, product_review
+from . import equipment_batteries, grocy_tasks, meal_fields, module_access, product_review
 from .users import UsersService, hash_password
 
 log = logging.getLogger('basil_server')
@@ -316,11 +316,10 @@ def _files(data: dict) -> list[tuple[str, str, str]]:
 		def take(entity, values):
 			for name, value in (values or {}).items():
 				if value and (entity, name) in file_fields:
-					try:
-						decoded = base64.b64decode(value + '=' * (-len(value) % 4)).decode()
-					except ValueError:
-						continue
-					found[('userfiles', decoded)] = value
+					# The stored name, before any "_" and the name to download it as
+					decoded = meal_fields.userfile_name(value)
+					if decoded:
+						found[('userfiles', decoded)] = value
 		for table in TABLES + CONVERTED + ('users',):
 			for row in data[table]:
 				take(table, row.get('userfields'))
@@ -410,6 +409,8 @@ NATIVE_FIELDS = {
 	'bulk': ('products', 'bulk', 'bulk', ('checkbox',)),
 	'expiration_strategy': ('product_groups', 'expiration_strategy', 'expiration strategy', None),
 	'auto_print_label': ('product_barcodes', 'auto_print_label', 'auto print label', ('checkbox',)),
+	# A meal plan entry's (migration 9039, services/meal_fields.py)
+	**{column: ('meal_plan', *rule) for column, rule in meal_fields.FIELDS.items()},
 }
 TRUE_VALUES = ('1', 'true', 'yes', 'on')
 EXPIRATION_STRATEGIES = ('not_required', 'ai_estimate', 'user_entry')
@@ -429,6 +430,8 @@ def native_field(userfields: list, column: str) -> str | None:
 
 def native_value(column: str, raw) -> object:
 	"""A custom field's value as the column holds it, or None to leave the column's default."""
+	if column in meal_fields.FIELDS:
+		return meal_fields.column_value(column, raw)
 	value = str(raw or '').strip()
 	if column in TEXT_COLUMNS:
 		return value or None
@@ -440,7 +443,7 @@ def native_value(column: str, raw) -> object:
 
 
 def _fill_native_fields(db: Database, data: dict, notes: list) -> int:
-	"""Fills basil-server's own columns (migrations 9003 and 9009) from grocy's custom fields.
+	"""Fills basil-server's own columns (migrations 9003, 9009 and 9039) from grocy's custom fields.
 
 	grocy has none of these columns. The custom fields and their values are copied as well, so
 	nothing grocy had is lost.
@@ -457,8 +460,9 @@ def _fill_native_fields(db: Database, data: dict, notes: list) -> int:
 				db.execute(f'UPDATE {quote_ident(table)} SET {quote_ident(column)} = ? WHERE id = ?', [value, row['id']])
 				count += 1
 		if count:
-			noun = {'products': 'product', 'product_groups': 'product group', 'product_barcodes': 'barcode'}[table]
-			notes.append(f"{column.replace('_', ' ').capitalize()}: {count} {noun}{'s' if count != 1 else ''} "
+			noun = {'products': ('product', 'products'), 'product_groups': ('product group', 'product groups'),
+				'product_barcodes': ('barcode', 'barcodes'), 'meal_plan': ('meal plan entry', 'meal plan entries')}[table]
+			notes.append(f"{column.replace('_', ' ').capitalize()}: {count} {noun[count != 1]} "
 				f"set from grocy's custom field {field}, which was copied too.")
 		filled += count
 	return filled

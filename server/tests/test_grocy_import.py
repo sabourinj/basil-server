@@ -78,6 +78,16 @@ def grocy(tmp_path, monkeypatch):
 	recipe = api.post('/objects/recipes', {'name': 'Pancakes', 'base_servings': 2})['created_object_id']
 	api.post('/objects/recipes_pos', {'recipe_id': recipe, 'product_id': milk, 'amount': 1})
 	api.post('/objects/meal_plan', {'day': '2026-12-20', 'type': 'recipe', 'recipe_id': recipe, 'recipe_servings': 2})
+	# A meal idea as the apps plan one on grocy: its steps, AI flag and picture in custom fields
+	api.post('/objects/userfields', {'entity': 'meal_plan', 'name': 'instructions', 'caption': 'Instructions',
+		'type': 'text-multi-line'})
+	api.post('/objects/userfields', {'entity': 'meal_plan', 'name': 'ai_generated', 'caption': 'AI Generated', 'type': 'checkbox'})
+	api.post('/objects/userfields', {'entity': 'meal_plan', 'name': 'picture', 'caption': 'Picture', 'type': 'image'})
+	stored = base64.b64encode(b'basil-0a1b2c3d4e5f.jpg').decode()
+	api.put(f'/files/userfiles/{stored}', headers={'Content-Type': 'image/png'}, content=PNG)
+	idea = api.post('/objects/meal_plan', {'day': '2026-12-21', 'type': 'note', 'note': 'Chili night'})['created_object_id']
+	api.put(f'/userfields/meal_plan/{idea}', {'instructions': 'Brown the beef.\nSimmer.', 'ai_generated': '1',
+		'picture': stored + '_' + base64.b64encode(b'Chili night.jpg').decode()})
 
 	# Custom entities: one with fields (a text one and a picture), one with fields but a row
 	# that has no values set, and one with no fields at all
@@ -193,7 +203,7 @@ def test_import_from_grocy(grocy, client, config):
 	assert job['state'] == 'running'
 	job = wait_for(admin)
 	assert job['state'] == 'done', job['error']
-	assert job['summary']['counts']['files'] == 3
+	assert job['summary']['counts']['files'] == 4  # the meal idea's picture is the 4th
 
 	# Every copied table matches grocy's row for row, ids included: no inverse conversions or
 	# meal plan recipes added on the way by grocy's triggers
@@ -246,7 +256,14 @@ def test_import_from_grocy(grocy, client, config):
 	assert client.get('/api/files/userfiles/' + base64.b64encode(b'label.pdf').decode(),
 		headers={'GROCY-API-KEY': own_key}).content == b'%PDF-1.4 label'
 	assert api.get('/recipes/fulfillment')
-	assert len(api.get('/objects/meal_plan')) == 1
+	assert len(api.get('/objects/meal_plan')) == 2
+	# grocy has no meal plan columns: its custom fields fill basil-server's (migration 9039), picture file and all
+	idea = next(m for m in api.get('/objects/meal_plan') if m['type'] == 'note')
+	assert (idea['instructions'], idea['ai_generated'], idea['picture_file_name']) == \
+		('Brown the beef.\nSimmer.', 1, 'basil-0a1b2c3d4e5f.jpg')
+	assert client.get('/api/files/userfiles/' + base64.b64encode(b'basil-0a1b2c3d4e5f.jpg').decode(),
+		headers={'GROCY-API-KEY': own_key}).content == PNG
+	assert any("Picture file name: 1 meal plan entry set from grocy's custom field picture" in n for n in job['notes'])
 
 	# Custom entities: the entities, their rows, the rows' values and a picture in one of them. grocy had no
 	# equipment or batteries, so there's no custom entity or chore for them either
