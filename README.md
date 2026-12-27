@@ -364,6 +364,12 @@ The update that adds them (migration 9003) copies in what those custom fields al
 does the same with grocy's: a text field named or captioned Brand, and checkboxes named or captioned Leftover and
 Do Not Buy. The custom fields themselves are kept as they were.
 
+Meal plan entries have three more: `instructions` (text), `ai_generated` (0 or 1) and `picture_file_name` (a file in
+the `userfiles` group, served at `/api/files/userfiles/<base64 name>`), through `/api/objects/meal_plan`.
+`/api/system/info` lists `meal_fields`, and Basil's apps then plan a meal idea's steps, picture and AI mark in them
+and make no meal plan custom fields; on grocy they keep using the Instructions, AI Generated and Picture custom
+fields. Migration 9039 and Import from Grocy copy those fields' values in, the same way, and leave the fields be.
+
 Under Home Assistant, requests that arrive through ingress (from the Supervisor's proxy at `172.30.32.2`, with an
 `X-Ingress-Path` header, and only when `SUPERVISOR_TOKEN` is set) are let in as the Home Assistant user's
 namesake in basil-server if there is one, or the first user.

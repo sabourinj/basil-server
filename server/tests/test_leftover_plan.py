@@ -81,7 +81,6 @@ def test_once_a_leftover_is_eaten_and_deleted_its_meals_keep_its_picture_and_its
 	assert client.put(f"/api/files/productpictures/{b64('basil-box.jpg')}", content=img.getvalue(),
 		headers={'GROCY-API-KEY': api.key, 'Content-Type': 'application/octet-stream'}).status_code == 204
 	api.put(f'/objects/products/{pid}', {'picture_file_name': 'basil-box.jpg'})
-	api.post('/objects/userfields', {'entity': 'meal_plan', 'name': 'picture', 'caption': 'Picture', 'type': 'file'})
 	linked = _plan(api, pid, today)
 	by_name = api.post('/objects/meal_plan', {'day': today, 'type': 'note', 'note': ' leftover chili '})['created_object_id']
 	other = api.post('/objects/meal_plan', {'day': today, 'type': 'note', 'note': 'Pizza night'})['created_object_id']
@@ -91,11 +90,11 @@ def test_once_a_leftover_is_eaten_and_deleted_its_meals_keep_its_picture_and_its
 	api.delete(f'/objects/products/{pid}', expect=204)
 
 	for meal in (linked, by_name):
-		pic = api.get(f'/userfields/meal_plan/{meal}')['picture']
-		assert pic
-		res = client.get(f'/api/files/userfiles/{pic}?force_serve_as=picture', headers={'GROCY-API-KEY': api.key})
+		pic = api.get(f'/objects/meal_plan/{meal}')['picture_file_name']
+		assert pic == 'basil-box.jpg'
+		res = client.get(f'/api/files/userfiles/{b64(pic)}?force_serve_as=picture', headers={'GROCY-API-KEY': api.key})
 		assert res.status_code == 200 and res.headers['content-type'] == 'image/jpeg'
-	assert not api.get(f'/userfields/meal_plan/{other}').get('picture')
+	assert not api.get(f'/objects/meal_plan/{other}')['picture_file_name']
 
 	# Activity and the dashboard still name it
 	texts = [i['text'] for i in api.get('/basil/activity?sources=stock')['items']]

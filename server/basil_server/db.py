@@ -288,10 +288,15 @@ def _php_migration(db: Database, number: int, config):
 		# Basil's own: products may share a name, such as two brands' "Black Cherry Yogurt"; their barcodes
 		# tell them apart. Grocy's import brings unique names, so it has nothing to fill.
 		drop_name_unique(db, 'products', 9037)
+	elif number == 9039:
+		# Basil's own: a meal plan entry's Instructions, AI Generated and Picture become columns, copied from the
+		# custom fields the apps kept them in (services/meal_fields.py)
+		from .services import meal_fields
+		meal_fields.migrate_9039(db)
 
 
-# grocy's PHP migrations, ported, and Basil's own that need Python (9006, 9014, 9016, 9017, 9019, 9030, 9037)
-PHP_MIGRATIONS = {27, 31, 63, 144, 162, 240, 242, 8888, 9006, 9014, 9016, 9017, 9019, 9030, 9037}
+# grocy's PHP migrations, ported, and Basil's own that need Python (9006, 9014, 9016, 9017, 9019, 9030, 9037, 9039)
+PHP_MIGRATIONS = {27, 31, 63, 144, 162, 240, 242, 8888, 9006, 9014, 9016, 9017, 9019, 9030, 9037, 9039}
 DOALWAYS_MIGRATION_ID = 8888
 
 
