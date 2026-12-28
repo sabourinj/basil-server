@@ -76,6 +76,12 @@ def test_new_products_say_whether_they_need_a_look_and_parents_dont_show(api, pr
 	assert api.get('/basil/activity?sources=products')['items'][0]['needs_review'] is False
 
 
+def test_a_leftover_shows_as_created_but_never_needs_a_look(api, product):
+	leftover = _product(api, product, 'Lasagna', leftover=1)
+	got = {i['product_id']: i for i in api.get('/basil/activity?sources=products')['items']}
+	assert got[leftover]['text'] == 'Created Lasagna' and got[leftover]['needs_review'] is False
+
+
 def test_pages_run_back_without_gaps(api, product):
 	for n in range(5):
 		api.post(f'/stock/products/{product["id"]}/add', {'amount': n + 1})

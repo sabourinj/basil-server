@@ -122,3 +122,14 @@ def test_parent_products_dont_wait(api, product):
 	assert _ids(api) == [] and api.get('/basil/products/recent/count') == {'count': 0}
 	api.put(f'/objects/products/{child}', {'no_own_stock': 0})
 	assert _ids(api) == [child]
+
+
+def test_leftovers_dont_wait(api, product):
+	api.post('/basil/products/recent/reviewed', {'all': True})
+	leftover = _product(api, product, 'Lasagna', leftover=1)
+	bought = _product(api, product, 'Ricotta')
+	assert _ids(api) == [bought] and api.get('/basil/products/recent/count') == {'count': 1}
+	# Marked a leftover after it was made, it drops off too
+	api.put(f'/objects/products/{bought}', {'leftover': 1})
+	assert _ids(api) == [] and api.get('/basil/products/recent/count') == {'count': 0}
+	assert leftover

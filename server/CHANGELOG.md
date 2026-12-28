@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.44
+
+- **Leftovers don't wait to be looked over.** A leftover is made from a meal, named after it and deleted once it's eaten, so Recently added (`/api/basil/products/recent` and its count) leaves it out, as it does parent products, and Activity shows it as created without To review. One marked a leftover later drops off too.
+
 ## 0.8.43
 
 - **Stock's view follows the person**, as Plan's days and each custom list's view do: `/api/basil/me/views` has `stock_view`, `list`, `grid` or `tiles` (null for the apps' default, grid), saved with a PUT like the others. Migration 9040 adds `basil_user_preferences.stock_view`. The apps show Stock as rows, cards or tiles from Basil Web 0.5.123.

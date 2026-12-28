@@ -47,8 +47,9 @@ def record(ctx, product_id) -> None:
 
 # A parent product (no_own_stock) is a heading over its children, made to group them, never scanned or
 # bought itself: there's nothing to look over, so it never waits. One made a parent later drops off, and
-# comes back, if still not looked over, should it stop being one
-WAITS = 'r.reviewed IS NULL AND COALESCE(p.no_own_stock, 0) = 0'
+# comes back, if still not looked over, should it stop being one.
+# A leftover is made from a meal, named after it and deleted once it's eaten: nothing to look over either
+WAITS = 'r.reviewed IS NULL AND COALESCE(p.no_own_stock, 0) = 0 AND COALESCE(p.leftover, 0) = 0'
 
 
 def count(db: Database) -> int:
