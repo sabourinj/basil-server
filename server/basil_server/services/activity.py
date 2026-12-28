@@ -6,6 +6,7 @@ Sources, and who sees each: someone sees a module's entries when they manage it 
 and an admin sees them all, as well as the admin ones (people, keys, devices, sign-ins).
 
 	products   New products, made however (basil_product_review), never a parent; needs_review while waiting
+	           (never for a leftover, made from a meal)
 	stock      stock_log: added, used, thrown out, opened, moved, corrected, edited, made; one entry a transaction
 	shopping   items put on a shopping list, and lists made
 	recipes    recipes added, cooked (stock_log with a recipe), asked for (basil_recipe_requests)
@@ -145,7 +146,7 @@ def _stock(db: Database, upto: str, n: int, locations: dict) -> list[dict]:
 
 def _products(db: Database, upto: str, n: int, groups: dict) -> list[dict]:
 	rows = db.query('''SELECT r.product_id, r.created AS at, r.created_by, r.created_via, r.reviewed, p.name, p.brand,
-			p.product_group_id
+			p.product_group_id, p.leftover
 		FROM basil_product_review r JOIN products p ON p.id = r.product_id
 		WHERE COALESCE(p.no_own_stock, 0) = 0 AND r.created <= ?
 		ORDER BY r.created DESC, r.product_id DESC LIMIT ?''', [upto, n])
@@ -153,7 +154,7 @@ def _products(db: Database, upto: str, n: int, groups: dict) -> list[dict]:
 	for r in rows:
 		e = _entry('products', f'product:{r["product_id"]}', r['at'], f'Created {r["name"]}',
 			_join(r['brand'], groups.get(r['product_group_id'])), r['created_by'], product_id=r['product_id'],
-			needs_review=r['reviewed'] is None)
+			needs_review=r['reviewed'] is None and not r['leftover'])
 		e['via'] = r['created_via']
 		out.append(e)
 	return out
