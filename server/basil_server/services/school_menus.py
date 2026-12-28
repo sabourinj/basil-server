@@ -82,7 +82,8 @@ def _now() -> dt.datetime:
 
 def schools(config) -> list[dict]:
 	"""Each school whose menu goes in the meal plan: {"service", "school", "building", "meals": {block name:
-	section id}, "show_types", "source", "users": [the user ids who eat there]}. Before 0.8.8 there was one,
+	section id}, "show_types", "source", "users": [the user ids who eat there], "users_off": [those of them
+	whose school meals come untagged]}. Before 0.8.8 there was one,
 	"school_menu"; it's read the same way."""
 	saved = config.server_settings()
 	raw = saved.get('school_menus')
@@ -96,11 +97,15 @@ def _school(raw: dict) -> dict:
 	show = raw.get('show_types')
 	service = raw.get('service') if raw.get('service') in SERVICES else 'mealviewer'
 	users = raw.get('users') if isinstance(raw.get('users'), list) else []
+	users = [int(u) for u in users if str(u).lstrip('-').isdigit()]
+	off = raw.get('users_off') if isinstance(raw.get('users_off'), list) else []
 	return {'service': service, 'school': str(raw['school']), 'building': raw.get('building') or None,
 		'meals': {str(k): int(v) for k, v in meals.items() if v},
 		'show_types': [str(t).upper() for t in show] if isinstance(show, list) else None,
 		'source': raw.get('source') if isinstance(raw.get('source'), dict) else None,
-		'users': [int(u) for u in users if str(u).lstrip('-').isdigit()]}
+		'users': users,
+		# Those of them who don't have the school's meals unless someone tags them: they usually bring their own
+		'users_off': [int(u) for u in off if str(u).lstrip('-').isdigit() and int(u) in users]}
 
 
 def settings(config) -> dict | None:
@@ -211,6 +216,13 @@ def clean(db: Database, body: dict, known: list[dict] | None = None) -> dict | N
 		if not db.scalar('SELECT 1 FROM users WHERE id = ?', [u]):
 			raise GrocyError(f'users: there is no user {u}')
 	out['users'] = sorted(set(users))
+	# Who doesn't have the school's meals by default (sabourinj/Basil#25): some of its users
+	off = body.get('users_off') or []
+	if not isinstance(off, list) or any(isinstance(u, bool) or not isinstance(u, int) for u in off):
+		raise GrocyError('users_off: a list of user ids')
+	if any(u not in out['users'] for u in off):
+		raise GrocyError("users_off: only the school's own users")
+	out['users_off'] = sorted(set(off))
 	return out
 
 
@@ -410,17 +422,18 @@ def mark(db: Database, rows: list[dict], now_at: dt.datetime | None = None, conf
 	settle(db, mine, now_at)
 
 
-def _users_by_section(config) -> dict:
-	"""{section id: [the user ids of the school whose menu goes there]}."""
+def _school_by_section(config) -> dict:
+	"""{section id: (the school's user ids, the set of them having its meals unless untagged)}."""
 	out = {}
 	for s in (schools(config) if config is not None else []):
+		default = set(s['users']) - set(s.get('users_off') or [])
 		for section in s['meals'].values():
-			out[section] = s['users']
+			out[section] = (s['users'], default)
 	return out
 
 
 def _kids(db: Database, rows: list[dict], config):
-	by_section = _users_by_section(config)
+	by_section = _school_by_section(config)
 	# People only: a service account (a device, migration 9026) never has a school meal
 	names = {u['id']: (u['first_name'] or '').strip() or u['username']
 		for u in db.query('SELECT id, username, first_name FROM users WHERE service = 0')}
@@ -428,18 +441,35 @@ def _kids(db: Database, rows: list[dict], config):
 		'SELECT meal_plan_id, users FROM basil_school_menus WHERE meal_plan_id IN (%s)' % ','.join('?' * len(rows)),
 		[r['id'] for r in rows])}
 	for row in rows:
-		school = [u for u in by_section.get(row.get('section_id'), []) if u in names]
-		having = _having(saved.get(row['id']), school)
+		users, default = by_section.get(row.get('section_id'), ([], set()))
+		school = [u for u in users if u in names]
+		having = _having(saved.get(row['id']), school, default)
 		row['basil_school_kids'] = [{'id': u, 'name': names[u], 'on': u in having} for u in school]
 
 
-def _having(saved: str | None, school: list[int]) -> set:
+def _having(saved: str | None, school: list[int], default: set) -> set:
+	"""Who has a school meal: as tagged on it, else the school's default (its users but users_off)."""
 	if saved is None:
-		return set(school)
+		return default & set(school)
 	try:
 		return {int(u) for u in json.loads(saved)}
 	except (ValueError, TypeError):
-		return set(school)
+		return default & set(school)
+
+
+def keep_past_kids(db: Database, config):
+	"""Before the schools' settings change: a done school meal that follows its school's default (users NULL)
+	is given who had it by that default, so a new default, or new users, don't rewrite who had it."""
+	by_section = _school_by_section(config)
+	rows = db.query('''SELECT m.id, m.section_id, m.day, m.done FROM basil_school_menus s
+		JOIN meal_plan m ON m.id = s.meal_plan_id WHERE s.users IS NULL''')
+	if not rows:
+		return
+	settle(db, rows)
+	for row in rows:
+		if _done(row):
+			_, default = by_section.get(row.get('section_id'), ([], set()))
+			db.execute('UPDATE basil_school_menus SET users = ? WHERE meal_plan_id = ?', [json.dumps(sorted(default)), row['id']])
 
 
 def set_kids(db: Database, config, entry_id: int, kids: list[int]) -> list[dict]:
@@ -451,10 +481,11 @@ def set_kids(db: Database, config, entry_id: int, kids: list[int]) -> list[dict]
 	settle(db, [row])
 	if _done(row):
 		raise GrocyError("That meal is done, so who had it can't change")
-	school = _users_by_section(config).get(row.get('section_id'), [])
+	school, default = _school_by_section(config).get(row.get('section_id'), ([], set()))
 	if any(k not in school for k in kids):
 		raise GrocyError("Only the school's own users can have its meals")
-	value = None if set(kids) == set(school) else json.dumps(sorted(set(kids)))
+	# The default isn't kept, so the meal follows it should the default change
+	value = None if set(kids) == default else json.dumps(sorted(set(kids)))
 	db.execute('UPDATE basil_school_menus SET users = ? WHERE meal_plan_id = ?', [value, entry_id])
 	mark(db, [row], config=config)
 	return row['basil_school_kids']

@@ -423,6 +423,8 @@ class SchoolMenuSettings(Model):
 	show_types: list[str] | None = Field(description="The item types that go in the note; null: every type that isn't a side")
 	source: dict[str, Any] | None = Field(None, description='The ids the service needs, found when the settings were saved')
 	users: list[int] = Field([], description="Who eats there (users.id): the school's meals come tagged with them")
+	users_off: list[int] = Field([], description="Those of users who don't have the school's meals by default (they bring "
+		"their own): its meals come with them untagged")
 
 
 class SchoolMenuService(Model):
@@ -464,6 +466,7 @@ class SchoolMenuChange(Model):
 	schools: list[dict[str, Any]] | None = Field(None, description='Each school, with the fields below; [] clears them. '
 		'Left out: the fields below are the one school')
 	users: list[int] | None = Field(None, description='Who eats there (users.id)')
+	users_off: list[int] | None = Field(None, description="Those of users whose school meals come untagged: they usually bring their own")
 	service: str | None = Field(None, description='mealviewer (the default), nutrislice, schoolcafe, healthepro or ical')
 	school: str | None = Field(None, description="MealViewer name or page address, the menu page's address, SchoolCafé's district, "
 		"or a calendar link; empty clears everything")

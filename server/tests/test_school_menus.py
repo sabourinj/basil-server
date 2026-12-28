@@ -107,7 +107,7 @@ def test_a_school_week_goes_in_kids_lunch(api, admin, meals, mealviewer):
 		'meals': {'Lunch': meals['Kids Lunch'], 'Breakfast': None}})
 	got = admin.get('/admin/school-menu')
 	assert got['settings'] == {'service': 'mealviewer', 'school': 'ExampleElementary', 'building': None,
-		'meals': {'Lunch': meals['Kids Lunch']}, 'show_types': None, 'source': None, 'users': []}
+		'meals': {'Lunch': meals['Kids Lunch']}, 'show_types': None, 'source': None, 'users': [], 'users_off': []}
 	assert {m['name'] for m in got['meals']} >= {'Breakfast', 'Lunch', 'Kids Lunch'}
 
 	r = admin.post('/admin/school-menu/sync')
@@ -334,6 +334,22 @@ def test_several_schools_each_with_their_kids(api, admin, meals, mealviewer, mon
 	assert 'done' in api.put(f"/basil/school-meals/{tue['id']}/kids", {'kids': []}, expect=400)['error_message']
 	assert api.get(f"/objects/meal_plan/{tue['id']}")['basil_school_kids'][0]['on'] is True
 
+	# Sam usually brings lunch (sabourinj/Basil#25): untagged unless someone tags them, and only the school's own
+	admin.put('/admin/school-menu', {'schools': [{**both[0], 'users_off': [alex]}, both[1]]}, expect=400)
+	admin.put('/admin/school-menu', {'schools': [{**both[0], 'users_off': [sam]}, both[1]]})
+	assert admin.get('/admin/school-menu')['schools'][0]['users_off'] == [sam]
+	# Tuesday's lunch, done before the change, still says Sam had it
+	assert api.get(f"/objects/meal_plan/{tue['id']}")['basil_school_kids'][0]['on'] is True
+	rows = {(m['day'][:10], m['section_id']): m for m in api.get('/objects/meal_plan')}
+	assert rows[('2030-03-06', meals['Kids Lunch'])]['basil_school_kids'] == [{'id': sam, 'name': 'Sam', 'on': False}]
+	assert rows[('2030-03-04', teen)]['basil_school_kids'][0]['on'] is True  # Alex's school is as it was
+	# Monday was saved as the default then, so it follows the new one
+	assert rows[('2030-03-04', meals['Kids Lunch'])]['basil_school_kids'][0]['on'] is False
+	wed = rows[('2030-03-06', meals['Kids Lunch'])]
+	assert api.put(f"/basil/school-meals/{wed['id']}/kids", {'kids': [sam]}, expect=200)['kids'][0]['on'] is True
+	api.put(f"/basil/school-meals/{wed['id']}/kids", {'kids': []}, expect=200)
+	admin.put('/admin/school-menu', {'schools': both})
+	assert api.get(f"/objects/meal_plan/{wed['id']}")['basil_school_kids'][0]['on'] is True  # back to the default
 	# One school can't be read: the other still syncs, and the status says which
 	middle['error'] = GrocyError("Couldn't reach MealViewer: down", 502)
 	r = admin.post('/admin/school-menu/sync')
