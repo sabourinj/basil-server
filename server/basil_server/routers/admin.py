@@ -421,6 +421,7 @@ def school_menu(ctx: Ctx = Depends(get_ctx)):
 def save_school_menu(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	s = school_menus.clean_all(ctx.db, body, ctx.config)
+	school_menus.keep_past_kids(ctx.db, ctx.config)
 	ctx.config.save_server_settings({'school_menus': s, 'school_menu': None, **({} if s else {'school_menu_status': None})})
 	if s:
 		school_menus.wake()

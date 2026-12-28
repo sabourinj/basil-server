@@ -59,6 +59,8 @@ input { padding:.6rem; border-radius:8px; border:0; flex:1 1 10rem; min-width:0;
 .school-tabs button { padding:.35rem .9rem; font-size:14px; background:#5D3A50; color:#D3D3D3; font-weight:500; }
 .school-tabs button.on { background:#fff; color:#5D3A50; font-weight:600; }
 .school-users { display:flex; gap:.4rem 1rem; flex-wrap:wrap; }
+.school-user { display:inline-flex; gap:.4rem; align-items:center; }
+.school-user select { font-size:13px; padding:.15rem .3rem; }
 .types { flex-basis:100%; margin:.25rem 0 0; padding:.5rem .75rem .75rem; border:1px solid var(--line, #ddd); border-radius:.6rem; }
 .types legend { padding:0 .3rem; font-weight:600; }
 .types .hint { margin:.1rem 0 .5rem; }
@@ -505,8 +507,8 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
       </div>
       <div class="school-line" id="school-users-line"><span style="white-space:nowrap">Who eats here</span>
         <span class="school-users" id="school-users"></span></div>
-      <p class="hint" style="flex-basis:100%;margin:0">Their names show on each of the school's meals in Basil; untag
-        one on a day they bring lunch from home.</p>
+      <p class="hint" style="flex-basis:100%;margin:0">Their names show on each of the school's meals in Basil, tagged
+        unless they usually bring lunch; tag or untag one on a day that's different.</p>
       <fieldset id="school-types" class="types" hidden><legend>Show in the plan</legend>
         <p class="hint">Menus list everything served, sides and all, and each district names its own kinds of
           item. Tick the kinds that are the meal itself; the rest stay out of the plan.</p>
@@ -1339,10 +1341,17 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
     var users = $('school-users');
     users.innerHTML = '';
     var mine = school ? school.users || [] : [];
+    var off = school ? school.users_off || [] : [];
     (r.users || []).forEach(function (u) {
       var box = h('input', { type: 'checkbox', value: String(u.id) });
       box.checked = mine.indexOf(u.id) >= 0;
-      users.append(h('label', { class: 'check' }, box, h('span', { text: u.name })));
+      // Whether their school meals come tagged with them, or untagged for one who usually brings their own
+      var usual = h('select', { 'aria-label': 'School meals by default for ' + u.name, 'data-user': String(u.id) });
+      usual.append(h('option', { value: 'on', text: 'has school lunch' }), h('option', { value: 'off', text: 'brings lunch' }));
+      usual.value = off.indexOf(u.id) >= 0 ? 'off' : 'on';
+      usual.hidden = !box.checked;
+      box.addEventListener('change', function () { usual.hidden = !box.checked; });
+      users.append(h('span', { class: 'school-user' }, h('label', { class: 'check' }, box, h('span', { text: u.name })), usual));
     });
     $('school-sync').hidden = $('school-clear').hidden = !school;
     $('school-status').textContent = school ? schoolStatus(r.status) : '';
@@ -1391,6 +1400,8 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
       meals: { Lunch: id('school-lunch'), Breakfast: id('school-breakfast') },
       users: Array.prototype.filter.call($('school-users').querySelectorAll('input'), function (b) { return b.checked; })
         .map(function (b) { return parseInt(b.value, 10); }) };
+    body.users_off = Array.prototype.filter.call($('school-users').querySelectorAll('select'), function (sel) { return sel.value === 'off'; })
+      .map(function (sel) { return parseInt(sel.dataset.user, 10); }).filter(function (u) { return body.users.indexOf(u) >= 0; });
     // Ticks not read again: as they were saved
     if (school && school.show_types && schoolKey() === [school.service, school.school, school.building || ''].join('|')) body.show_types = school.show_types;
     // The ticks, when they're for this school
@@ -1409,7 +1420,7 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
   // Every school as saved, with the open one as the form has it (or without it)
   function schoolList(open) {
     var list = schools.map(function (s) {
-      return { service: s.service, school: s.school, building: s.building, meals: s.meals, show_types: s.show_types, users: s.users };
+      return { service: s.service, school: s.school, building: s.building, meals: s.meals, show_types: s.show_types, users: s.users, users_off: s.users_off || [] };
     });
     if (open) list[schoolAt] = open; else list.splice(schoolAt, 1);
     return list;

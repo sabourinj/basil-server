@@ -54,6 +54,9 @@ def test_mine_checks_off_only_your_own_chores(api, client):
 	assert at['tracked_time'].startswith('2026-02-01')
 	other = api.post(f'/chores/{theirs}/execute', {'done_by': bea})
 	sam.post(f'/chores/executions/{other["id"]}/undo', expect=403)
+	# Nor can they reshuffle whose turn it is (sabourinj/Basil#21)
+	sam.post('/chores/executions/calculate-next-assignments', {'chore_id': mine}, expect=403)
+	sam.post('/chores/executions/calculate-next-assignments', {}, expect=403)
 	# Setting chores up is still Manage's
 	sam.put(f'/objects/chores/{mine}', {'name': 'Pots'}, expect=403)
 	sam.post('/objects/chores', {'name': 'New', 'period_type': 'daily'}, expect=403)

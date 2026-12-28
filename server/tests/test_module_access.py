@@ -60,6 +60,15 @@ def test_none_view_edit_manage(api, client, product):
 	sam.post('/objects/locations', {'name': 'Garage'})
 
 
+def test_reshuffling_chore_turns_needs_edit(api, client):
+	"""sabourinj/Basil#21: View on Chores can't recalculate whose turn it is; Edit can"""
+	uid, sam = _user(api, client)
+	_set(api, uid, chores='view')
+	sam.post('/chores/executions/calculate-next-assignments', {}, expect=403)
+	_set(api, uid, chores='edit')
+	sam.post('/chores/executions/calculate-next-assignments', {}, expect=204)
+
+
 def test_shopping_list_levels(api, client, product):
 	uid, sam = _user(api, client)
 	_set(api, uid, shopping_list='view')

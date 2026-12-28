@@ -29,6 +29,8 @@ def current_chores(request: Request, ctx: Ctx = Depends(get_ctx)):
 # Before /chores/{chore_id} routes so "executions" isn't read as a chore id
 @router.post('/chores/executions/calculate-next-assignments', status_code=204)
 def calculate_next_assignments(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	# Changes whose turn it is, so it needs Edit on Chores, as checking one off does (not View or Mine)
+	ctx.require('CHORE_TRACK_EXECUTION')
 	chore_id = body.get('chore_id')
 	chore_id = int(float(chore_id)) if not empty(chore_id) and is_numeric(chore_id) else None
 	with ctx.db.transaction():
