@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.43
+
+- **Stock's view follows the person**, as Plan's days and each custom list's view do: `/api/basil/me/views` has `stock_view`, `list`, `grid` or `tiles` (null for the apps' default, grid), saved with a PUT like the others. Migration 9040 adds `basil_user_preferences.stock_view`. The apps show Stock as rows, cards or tiles from Basil Web 0.5.123.
+
 ## 0.8.42
 
 - **A meal plan entry's Instructions, AI Generated and Picture are columns**: `meal_plan.instructions`, `ai_generated` (0 or 1) and `picture_file_name` (a file in the `userfiles` group, as `recipes.picture_file_name` names one in `recipepictures`). `/api/system/info` lists `meal_fields`, and the apps that know it plan a meal idea's steps, picture and AI mark in them, and no longer make the meal plan custom fields on a new server. Migration 9039 copies what the Instructions, AI Generated and Picture custom fields hold into the columns, matching them by name or caption as 9003 and 9009 did for products; the fields and their values stay. Import from Grocy fills the columns from grocy's fields the same way. A leftover eaten and deleted gives its planned meals its picture through the column now. Import from Grocy also reads a picture field's stored file name up to its `_` rather than decoding the whole value, so a name whose base64 has no padding is found.
