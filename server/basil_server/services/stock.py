@@ -387,11 +387,12 @@ class StockService:
 		self._auto_add_missing()
 		return transaction_id
 
-	def planned_leftover_eaten(self, product_id: int) -> int | None:
+	def planned_leftover_eaten(self, product_id: int, transaction_id: str | None = None) -> int | None:
 		"""A leftover scanned out: the first meal it's planned for, today or before and not done yet, is done.
 		The apps plan a leftover as a note linked to its product (product_id), so it keeps its name once the
 		leftover is all eaten and its product deleted; a leftover put on the plan as a product counts too.
-		Returns the meal plan entry marked done, if any."""
+		The consume's transaction_id is kept with the meal (basil_leftover_meals, migration 9041), so undoing it
+		un-marks that meal. Returns the meal plan entry marked done, if any."""
 		row = self.db.one(
 			"""SELECT mp.id FROM meal_plan mp
 			JOIN products p ON p.id = mp.product_id
@@ -403,7 +404,43 @@ class StockService:
 		if row is None:
 			return None
 		self.db.update('meal_plan', row['id'], {'done': 1})
+		if transaction_id:
+			self.db.execute('INSERT OR REPLACE INTO basil_leftover_meals (transaction_id, meal_plan_id) VALUES (?, ?)',
+				[transaction_id, row['id']])
 		return row['id']
+
+	def _leftover_meal_uneaten(self, transaction_id):
+		"""A leftover's consume undone: the meal it marked eaten (planned_leftover_eaten) isn't any more."""
+		if not transaction_id:
+			return
+		row = self.db.one('SELECT meal_plan_id FROM basil_leftover_meals WHERE transaction_id = ?', [transaction_id])
+		if row is None:
+			return
+		self.db.execute('DELETE FROM basil_leftover_meals WHERE transaction_id = ?', [transaction_id])
+		if self.db.get('meal_plan', row['meal_plan_id']) is not None:
+			self.db.update('meal_plan', row['meal_plan_id'], {'done': 0})
+
+	def _restore_leftover(self, product_id, location_id) -> bool:
+		"""A leftover all eaten is deleted by the apps, but its stock log stays (migration 9036). Undoing one of its
+		bookings brings it back, with its old id so its log and the meals planned with it find it again, from what
+		basil_removed_products kept: its name, unit, group, picture. Where it was kept comes from the booking.
+		Returns False when there's nothing to restore it from (not a leftover, or nothing kept)."""
+		gone = self.db.one('SELECT * FROM basil_removed_products WHERE id = ? AND leftover = 1', [product_id])
+		if gone is None:
+			return False
+		if self.db.get('locations', location_id) is None:
+			location_id = self.db.scalar('SELECT MIN(id) FROM locations')
+		qu = gone['qu_id_stock'] if self.db.get('quantity_units', gone['qu_id_stock']) else self.db.scalar('SELECT MIN(id) FROM quantity_units')
+		if location_id is None or qu is None:
+			return False
+		self.db.insert('products', {
+			'id': product_id, 'name': gone['name'] or 'Leftover', 'location_id': location_id, 'qu_id_purchase': qu,
+			'qu_id_stock': qu, 'qu_id_consume': qu, 'qu_id_price': qu,
+			'product_group_id': gone['product_group_id'] if self.db.get('product_groups', gone['product_group_id']) else None,
+			'picture_file_name': gone['picture_file_name'], 'leftover': 1,
+		})
+		self.db.execute('DELETE FROM basil_removed_products WHERE id = ?', [product_id])
+		return True
 
 	# ------------------------------------------------------------------ edit
 
@@ -640,8 +677,9 @@ class StockService:
 		log = db.one('SELECT * FROM stock_log WHERE id = ? AND undone = 0', [booking_id])
 		if log is None:
 			raise GrocyError('Booking does not exist or was already undone')
-		# A leftover's log outlives it (migration 9036): nothing to put back once it's deleted
-		if db.get('products', log['product_id']) is None:
+		# A leftover's log outlives it (migration 9036): undoing it brings the leftover back. Any other product's log
+		# goes with it, so a booking without its product is one that can't be put back.
+		if db.get('products', log['product_id']) is None and not self._restore_leftover(log['product_id'], log['location_id']):
 			raise GrocyError("This can't be undone: the product was deleted")
 
 		# Undo all correlated bookings first, newest first
@@ -684,6 +722,7 @@ class StockService:
 				'location_id': log['location_id'], 'note': log['note'], 'shopping_location_id': log['shopping_location_id'],
 			})
 			self._mark_undone(log['id'])
+			self._leftover_meal_uneaten(log['transaction_id'])
 		elif ttype == TRANSACTION_TYPE_TRANSFER_TO:
 			row = db.one('SELECT * FROM stock WHERE stock_id = ? AND location_id = ?', [log['stock_id'], log['location_id']])
 			if row is None:

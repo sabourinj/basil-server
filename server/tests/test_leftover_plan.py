@@ -102,14 +102,100 @@ def test_once_a_leftover_is_eaten_and_deleted_its_meals_keep_its_picture_and_its
 	assert not any('deleted' in t for t in texts)
 	board = json.dumps(api.get('/basil/dashboard?days=30'))
 	assert 'A product' not in board
-	# Its log stays, but there's nothing to put back
+	# Its log stays
 	log = api.get(f'/objects/stock_log?query[]=product_id={pid}')
 	assert {r['transaction_type'] for r in log} >= {'purchase', 'consume'}
-	consume = [r for r in log if r['transaction_type'] == 'consume'][0]
-	assert 'deleted' in api.post(f"/stock/bookings/{consume['id']}/undo", expect=400)['error_message']
 
 
 def test_another_products_log_still_goes_with_it(api, product):
 	api.post(f"/stock/products/{product['id']}/add", {'amount': 1})
 	api.delete(f"/objects/products/{product['id']}", expect=204)
 	assert api.get(f"/objects/stock_log?query[]=product_id={product['id']}") == []
+
+
+def _tid(api, pid, ttype='consume'):
+	log = api.get(f'/objects/stock_log?query[]=product_id={pid}&query[]=transaction_type={ttype}&order=id:desc')
+	return log[0]['transaction_id']
+
+
+def test_undoing_a_leftovers_consume_unmarks_the_meal_it_marked(api, product):
+	today = dt.date.today()
+	pid = _leftover(api, product)
+	lunch = api.post('/objects/meal_plan_sections', {'name': 'Lunch', 'sort_number': 1})['created_object_id']
+	dinner = api.post('/objects/meal_plan_sections', {'name': 'Dinner', 'sort_number': 2})['created_object_id']
+	noon = _plan(api, pid, today.isoformat(), section=lunch)
+	tonight = _plan(api, pid, today.isoformat(), section=dinner)
+	yesterday = _plan(api, pid, (today - dt.timedelta(days=1)).isoformat())
+	api.put(f'/objects/meal_plan/{yesterday}', {'done': 1})  # ticked by hand
+
+	api.post(f'/stock/products/{pid}/consume', {'amount': 1})
+	api.post(f'/stock/products/{pid}/consume', {'amount': 1})
+	assert (_done(api, noon), _done(api, tonight)) == (1, 1)
+
+	# Undoing the first consume un-marks the meal it marked, not the later one nor the one ticked by hand
+	first = api.get(f'/objects/stock_log?query[]=product_id={pid}&query[]=transaction_type=consume&order=id:asc')[0]
+	api.post(f"/stock/transactions/{first['transaction_id']}/undo", expect=204)
+	assert (_done(api, noon), _done(api, tonight), _done(api, yesterday)) == (0, 1, 1)
+	assert api.get(f'/stock/products/{pid}')['stock_amount'] == 2
+	# ...by its booking just the same
+	api.post(f'/stock/products/{pid}/consume', {'amount': 1})
+	assert _done(api, noon) == 1
+	last = api.get(f'/objects/stock_log?query[]=product_id={pid}&query[]=transaction_type=consume&order=id:desc')[0]
+	api.post(f"/stock/bookings/{last['id']}/undo", expect=204)
+	assert _done(api, noon) == 0
+
+	# Thrown out marks nothing, so undoing it un-marks nothing
+	api.put(f'/objects/meal_plan/{noon}', {'done': 1})
+	api.post(f'/stock/products/{pid}/consume', {'amount': 1, 'spoiled': True})
+	api.post(f'/stock/transactions/{_tid(api, pid)}/undo', expect=204)
+	assert _done(api, noon) == 1
+
+
+def test_a_meal_deleted_meanwhile_is_left_alone(api, product):
+	pid = _leftover(api, product)
+	meal = _plan(api, pid, dt.date.today().isoformat())
+	api.post(f'/stock/products/{pid}/consume', {'amount': 1})
+	api.delete(f'/objects/meal_plan/{meal}', expect=204)
+	api.post(f'/stock/transactions/{_tid(api, pid)}/undo', expect=204)
+	assert api.get(f'/stock/products/{pid}')['stock_amount'] == 3
+
+
+def test_undoing_an_eaten_and_deleted_leftover_brings_it_back(api, client, product):
+	import sqlite3
+	today = dt.date.today().isoformat()
+	group = api.post('/objects/product_groups', {'name': 'Meals'})['created_object_id']
+	pid = _leftover(api, product, amount=1)
+	api.put(f'/objects/products/{pid}', {'picture_file_name': 'chili.jpg', 'product_group_id': group})
+	meal = _plan(api, pid, today)
+
+	# Eaten (the meal with it), then deleted as the apps do
+	api.post(f'/stock/products/{pid}/consume', {'amount': 1})
+	tid = _tid(api, pid)
+	assert _done(api, meal) == 1
+	api.delete(f'/objects/products/{pid}', expect=204)
+
+	add = _tid(api, pid, 'purchase')
+
+	# Undoing its use brings it back, with its id, name, unit, group and picture, its stock and its meal un-marked
+	api.post(f'/stock/transactions/{tid}/undo', expect=204)
+	back = api.get(f'/objects/products/{pid}')
+	assert (back['name'], back['qu_id_stock'], back['product_group_id'], back['picture_file_name'], int(back['leftover'])) == (
+		'Leftover Chili', product['qu_id'], group, 'chili.jpg', 1)
+	assert back['location_id'] == product['location_id']
+	assert api.get(f'/stock/products/{pid}')['stock_amount'] == 1
+	assert _done(api, meal) == 0
+	db = sqlite3.connect(client.app.state.config.db_path)
+	assert db.execute('SELECT COUNT(*) FROM basil_removed_products WHERE id = ?', [pid]).fetchone()[0] == 0
+	# Activity names it as it is again, and offers its transaction for Undo
+	stock = [i for i in api.get('/basil/activity?sources=stock')['items'] if i['product_id'] == pid]
+	used = [i for i in stock if i['text'] == 'Used Leftover Chili'][0]
+	assert used['undone'] is True and used['transaction_id'] == tid
+	added = [i for i in stock if i['text'] == 'Added Leftover Chili'][0]
+	assert added['undone'] is False and added['transaction_id'] == add
+
+	# Eaten and deleted again, then its add undone too: it comes back with nothing in stock
+	api.post(f'/stock/products/{pid}/consume', {'amount': 1})
+	api.delete(f'/objects/products/{pid}', expect=204)
+	api.post(f'/stock/transactions/{_tid(api, pid)}/undo', expect=204)
+	api.post(f'/stock/transactions/{add}/undo', expect=204)
+	assert api.get(f'/stock/products/{pid}')['stock_amount'] == 0

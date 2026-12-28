@@ -194,6 +194,13 @@ def test_import_from_grocy(grocy, client, config):
 	pets_here = admin.post('/objects/userentities', {'name': 'pets', 'caption': 'Pets'})['created_object_id']
 	admin.put('/basil/me/views', {'stock_sort': 'name', 'entities': {str(pets_here): 'list', str(pets_here - 1): 'tiles'}}, expect=200)
 
+	# What Basil remembers of its own data (migrations 9036 and 9041): a leftover eaten and deleted, the meal one marked
+	con = sqlite3.connect(config.db_path)
+	con.execute("INSERT INTO basil_removed_products (id, name, qu_id_stock, leftover) VALUES (9999, 'Old chili', 1, 1)")
+	con.execute("INSERT INTO basil_leftover_meals (transaction_id, meal_plan_id) VALUES ('old', 9999)")
+	con.commit()
+	con.close()
+
 	info = admin.post('/admin/grocy-import/check', body)
 	assert info['url'] == 'http://grocy.test'
 	assert not any('equipment' in w or 'batter' in w or 'task' in w for w in info['warnings'])
@@ -312,6 +319,12 @@ def test_import_from_grocy(grocy, client, config):
 	admin.put(f"/admin/users/{users['kim']}/modules", {'modules': {'chores': 'mine', pets: 'mine'}}, expect=200)
 	assert {m for m, a in levels() if a == 'mine'} == {'chores', pets}
 	assert admin.get('/user/settings/stock_due_soon_days')['value'] in (3, '3')
+
+	# ...means nothing to grocy's data: none of it is left, nor any of the products the import replaced
+	con = sqlite3.connect(config.db_path)
+	assert con.execute('SELECT COUNT(*) FROM basil_removed_products').fetchone()[0] == 0
+	assert con.execute('SELECT COUNT(*) FROM basil_leftover_meals').fetchone()[0] == 0
+	con.close()
 
 	# The data from before is in the backup
 	backup = config.data_dir / 'backups'

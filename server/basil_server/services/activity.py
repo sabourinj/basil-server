@@ -107,7 +107,7 @@ def _entry(source: str, key: str, at, text: str, detail: str = '', user_id=None,
 def _stock(db: Database, upto: str, n: int, locations: dict) -> list[dict]:
 	"""stock_log, one entry for each transaction and product; a move shows where to, an edit its new entry."""
 	rows = db.query('''SELECT MIN(l.id) AS row_id, MAX(l.row_created_timestamp) AS at, l.transaction_type AS type,
-			l.product_id, SUM(l.amount) AS amount, MAX(l.spoiled) AS spoiled, MAX(l.undone) AS undone,
+			l.product_id, l.transaction_id, SUM(l.amount) AS amount, MAX(l.spoiled) AS spoiled, MAX(l.undone) AS undone,
 			MAX(l.user_id) AS user_id, MAX(l.location_id) AS location_id,
 			COALESCE(p.name, d.name) AS product, qu.name AS unit, qu.name_plural AS units
 		FROM stock_log l LEFT JOIN products p ON p.id = l.product_id
@@ -140,7 +140,7 @@ def _stock(db: Database, upto: str, n: int, locations: dict) -> list[dict]:
 		else:
 			text, detail = f'{t} {name}', amount
 		out.append(_entry('stock', f'stock_log:{r["row_id"]}', r['at'], text, detail, r['user_id'], undone=bool(r['undone']),
-			product_id=r['product_id'], _origin=('stock_log', r['row_id'])))
+			product_id=r['product_id'], transaction_id=r['transaction_id'], _origin=('stock_log', r['row_id'])))
 	return out
 
 

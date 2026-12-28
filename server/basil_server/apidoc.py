@@ -696,6 +696,9 @@ class ActivityItem(Model):
 	undone: bool = Field(description='It was undone afterwards (a stock change or a chore)')
 	needs_review: bool | None = Field(None, description='New products only: still waiting on Recently added to be looked over')
 	product_id: int | None = Field(None, description='The product it concerns, where there is one')
+	transaction_id: str | None = Field(None, description='Stock only: the stock_log transaction, for '
+		'POST /api/stock/transactions/{transactionId}/undo while undone is false; null for a row from before grocy kept '
+		'transactions, which POST /api/stock/bookings/{bookingId}/undo takes by the number in id')
 	recipe_id: int | None = Field(None, description='The recipe it concerns, where there is one')
 	object_id: int | str | None = Field(None, description="The custom entity item it concerns, for an entity's entries")
 

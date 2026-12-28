@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.45
+
+- **Undo reaches further back, leftovers included** ([sabourinj/Basil#20](https://github.com/sabourinj/Basil/issues/20)). Undoing a leftover's consume (`/api/stock/transactions/{id}/undo` or `/api/stock/bookings/{id}/undo`) un-marks the planned meal that consume marked eaten, and only that one: migration 9041 adds `basil_leftover_meals`, which keeps the consume's transaction with the meal it marked (a row goes when the meal is deleted). Undoing a booking of a leftover that was eaten and deleted since brings the leftover back first, with its old id, from what migration 9036 kept (name, unit, group, picture), at the booking's location, so its history and the meals planned with it find it again; before, the server refused. Activity's stock entries carry `transaction_id`, for Undo from there. Import from Grocy empties `basil_leftover_meals` and `basil_removed_products`: grocy never marks meals from a consume, and what Basil remembered of its own products means nothing to grocy's.
+
 ## 0.8.44
 
 - **Leftovers don't wait to be looked over.** A leftover is made from a meal, named after it and deleted once it's eaten, so Recently added (`/api/basil/products/recent` and its count) leaves it out, as it does parent products, and Activity shows it as created without To review. One marked a leftover later drops off too.
