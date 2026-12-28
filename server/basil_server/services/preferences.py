@@ -76,12 +76,12 @@ PLAN_DAYS = (1, 3, 5, 7)
 
 
 def views(db: Database, user_id: int) -> dict:
-	"""{"stock_sort", "chores_view", "chores_mine", "plan_days", "entities": {"3": "list"}}: null (or no entry)
-	means the apps' default; chores_mine is false unless set."""
-	row = db.one('SELECT stock_sort, chores_view, chores_mine, plan_days FROM basil_user_preferences WHERE user_id = ?', [user_id]) or {}
+	"""{"stock_sort", "stock_view", "chores_view", "chores_mine", "plan_days", "entities": {"3": "list"}}: null
+	(or no entry) means the apps' default; chores_mine is false unless set."""
+	row = db.one('SELECT stock_sort, stock_view, chores_view, chores_mine, plan_days FROM basil_user_preferences WHERE user_id = ?', [user_id]) or {}
 	entities = {str(r['userentity_id']): r['view'] for r in db.query(
 		'SELECT userentity_id, view FROM basil_entity_views WHERE user_id = ? ORDER BY userentity_id', [user_id])}
-	return {'stock_sort': row.get('stock_sort'), 'chores_view': row.get('chores_view'),
+	return {'stock_sort': row.get('stock_sort'), 'stock_view': row.get('stock_view'), 'chores_view': row.get('chores_view'),
 		'chores_mine': bool(row.get('chores_mine')), 'plan_days': row.get('plan_days'), 'entities': entities}
 
 
@@ -89,9 +89,10 @@ def clean_views(body) -> dict:
 	"""The parts of a PUT that are present, checked. A key left out stays as it is; null resets it, and in
 	"entities" a null view resets that entity."""
 	if not isinstance(body, dict):
-		raise GrocyError('Send {"stock_sort", "chores_view", "chores_mine", "plan_days", "entities"}, any of them')
+		raise GrocyError('Send {"stock_sort", "stock_view", "chores_view", "chores_mine", "plan_days", "entities"}, any of them')
 	out = {}
-	for key, allowed in (('stock_sort', STOCK_SORTS), ('chores_view', CHORES_VIEWS)):
+	# Stock's view takes the same three as a custom list's
+	for key, allowed in (('stock_sort', STOCK_SORTS), ('stock_view', ENTITY_VIEWS), ('chores_view', CHORES_VIEWS)):
 		if key in body:
 			if body[key] is not None and body[key] not in allowed:
 				raise GrocyError(f'{key} must be one of {", ".join(allowed)}, or null')
@@ -119,7 +120,7 @@ def clean_views(body) -> dict:
 
 
 def set_views(db: Database, user_id: int, views: dict) -> None:
-	cols = [k for k in ('stock_sort', 'chores_view', 'chores_mine', 'plan_days') if k in views]
+	cols = [k for k in ('stock_sort', 'stock_view', 'chores_view', 'chores_mine', 'plan_days') if k in views]
 	if cols:
 		db.execute('INSERT OR IGNORE INTO basil_user_preferences (user_id) VALUES (?)', [user_id])
 		db.execute('UPDATE basil_user_preferences SET ' + ', '.join(f'{c} = ?' for c in cols) +
