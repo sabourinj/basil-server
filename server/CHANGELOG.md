@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.47
+
+- **A new product's stock is no longer due today.** Stock added without a due date, for a product with no default due days (0, what a new product gets), was booked due today, as grocy does; it now never expires. A product's default due days, a freezer's days after freezing and a date the client sends still apply as before.
+
 ## 0.8.46
 
 - **A child's school meals can come untagged by default.** Each school's users can each be set to have its meals by default or to usually bring their own (`users_off` in the school's settings, a "has school lunch / brings lunch" choice by each name on the admin page). A meal tagged or untagged on the day keeps that; one left alone follows the default. School meals already eaten keep who had them when the default changes.

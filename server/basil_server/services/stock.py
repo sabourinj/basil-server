@@ -247,12 +247,12 @@ class StockService:
 			default_days = int(product.get('default_best_before_days') or 0)
 			if self.config['FEATURE_FLAG_STOCK_PRODUCT_FREEZING'] and location is not None and location.get('is_freezer') == 1 and after_freezing >= -1:
 				best_before_date = NEVER if after_freezing == -1 else days_from_today(after_freezing)
-			elif default_days == -1:
-				best_before_date = NEVER
 			elif default_days > 0:
 				best_before_date = days_from_today(default_days)
 			else:
-				best_before_date = today()
+				# No default due days (0, a new product's value) means it never expires. Grocy books today,
+				# which made every new product due at once.
+				best_before_date = NEVER
 
 		if transaction_type not in (TRANSACTION_TYPE_PURCHASE, TRANSACTION_TYPE_INVENTORY_CORRECTION, TRANSACTION_TYPE_SELF_PRODUCTION):
 			raise GrocyError(f'Transaction type {transaction_type} is not valid (StockService.AddProduct)')

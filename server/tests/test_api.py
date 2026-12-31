@@ -161,6 +161,19 @@ def test_userobjects_come_with_their_values(api):
 
 # ---------------------------------------------------------------------- stock
 
+def test_purchase_without_default_due_days_never_expires(api: Api, product):
+	loc, qu = product['location_id'], product['qu_id']
+	pid = api.post('/objects/products', {
+		'name': 'CR2025 Batteries', 'location_id': loc, 'qu_id_purchase': qu, 'qu_id_stock': qu,
+		'qu_id_consume': qu, 'qu_id_price': qu,
+	})['created_object_id']
+	rows = api.post(f'/stock/products/{pid}/add', {'amount': 6})
+	assert rows[0]['best_before_date'] == '2999-12-31'
+	# A date the client gives still wins
+	rows = api.post(f'/stock/products/{pid}/add', {'amount': 1, 'best_before_date': '2027-03-01'})
+	assert rows[0]['best_before_date'] == '2027-03-01'
+
+
 def test_purchase_consume_open_undo(api: Api, product):
 	pid = product['id']
 	rows = api.post(f'/stock/products/{pid}/add', {'amount': 3, 'price': 1.5})
