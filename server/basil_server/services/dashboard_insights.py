@@ -2,8 +2,9 @@
 a few short sentences about them, with the server's key, so Basil Web and Basil for Android show the same words.
 
 The figures are the ones services/dashboard.py works out for the caller, so a section they can't view is never
-sent. Google gets only the section's numbers and names (KPIs, charts, product groups, products, people), never
-the API key or anything else from the database.
+sent. For stock, Gemini also gets what the tiles don't show, product by product (services/dashboard_details.py:
+prices, stores, what's on hand), so it can say something new rather than read the screen back. Google gets only
+numbers and names (products, groups, stores, people), never the API key or anything else from the database.
 
 Each insight is {"tone": "good" | "bad" | "neutral", "text": "..."}. Answers are kept in memory for a few hours,
 keyed by the figures sent, so opening the dashboard again costs nothing until something changes; refresh asks
@@ -21,7 +22,7 @@ import time
 import httpx
 
 from ..errors import GrocyError
-from . import dashboard, gemini
+from . import dashboard, dashboard_details, gemini
 
 MODEL = 'gemini-flash-latest'
 MOST = 4
@@ -33,20 +34,27 @@ TONES = ('good', 'bad', 'neutral')
 _cache: dict[str, tuple[float, dict]] = {}
 _lock = threading.Lock()
 
-INSTRUCTION = f'''You write the insights panel on a household app's dashboard. You get one section of the
-dashboard as JSON: figures over a period ("now") beside the period of the same length just before ("before"),
-and charts split into buckets of that period. Write 2 to {MOST} brief insights for the household.
+INSTRUCTION = f'''You write the insights panel on a household app's dashboard. The household can already see
+the section's tiles and charts (JSON "on_screen": figures "now" beside the period just "before", and charts by
+bucket). Your job is to tell them what those don't: dig into "details" (product by product spending and prices,
+stores, what was thrown out and how late, big purchases, how often things are bought, and what's on hand now)
+and find the few things most worth knowing. Write 2 to {MOST} insights.
 
 Rules:
-- One plain sentence each, at most 20 words. No markdown, no emoji, no greetings.
-- Use only the figures given. Never invent a number, product, group or person. Round sensibly.
-- Lead with what matters most: big changes from the period before, where the money went, what was thrown out
-  most, who did the most, a busy or quiet stretch in the charts.
-- "better" says which way is good for a figure ("up" or "down"); use it for the tone. A null value means there
-  was nothing to work it out from: don't treat it as zero.
-- tone is "good" for good news, "bad" for something to improve, "neutral" otherwise.
-- Money is in the given currency. Percent figures are already percentages.
-- With too little data to say anything useful, write one neutral insight saying so.'''
+- Don't restate a tile or chart. "Spending rose from X to Y" or "Dairy was the biggest group" is already on
+  screen: say nothing the household could read off it. Use on_screen only as context.
+- Be specific: name the product, store, date or person, with the number that matters.
+- Prefer what's surprising or useful to act on, and connect facts: a price that jumped and the store that's
+  cheaper for it, something thrown out often that's still being bought as often, something bought every few days
+  that's due for a restock, money sitting unused on a shelf, what to use up this week before it's due, which few
+  products drove a spending change.
+- One plain sentence each, at most 25 words. A short suggestion is welcome where it follows from the numbers.
+  No markdown, no emoji, no greetings.
+- Use only what's given. Never invent a number, product, store or person. Round sensibly. A null value means
+  there was nothing to work it out from, not zero.
+- tone is "good" for good news, "bad" for a problem or cost to fix, "neutral" for a tip or plain observation.
+- Money is in the given currency; prices are per the given unit. Percents are already percentages.
+- With too little data to say anything useful beyond the screen, write one neutral insight saying so.'''
 
 SCHEMA = {
 	'type': 'OBJECT',
@@ -58,8 +66,8 @@ SCHEMA = {
 }
 
 
-def _figures(board: dict, section: dict) -> dict:
-	"""What Gemini reads: the section in short, with each bucket named."""
+def _figures(board: dict, section: dict, details: dict | None = None) -> dict:
+	"""What Gemini reads: the section as the apps show it, with each bucket named, and what's behind it."""
 	labels = [b['label'] for b in board['buckets']]
 
 	def chart(c):
@@ -82,8 +90,8 @@ def _figures(board: dict, section: dict) -> dict:
 		'period': {'days': board['days'], 'from': board['from'], 'to': board['to'],
 			'before_from': board['previous_from'], 'before_to': board['previous_to']},
 		'currency': board['currency'],
-		'figures': [figure(k) for k in section['kpis']],
-		'charts': [chart(c) for c in section['charts']],
+		'on_screen': {'figures': [figure(k) for k in section['kpis']], 'charts': [chart(c) for c in section['charts']]},
+		'details': details,
 	}
 
 
@@ -135,7 +143,9 @@ def insights(ctx, client: httpx.Client | None, section_key: str | None, days=30,
 	if section is None:
 		raise GrocyError(f'No dashboard section {section_key!r} that you can view', 404)
 
-	figures = _figures(board, section)
+	# What's behind the tiles; custom entities' sections have nothing more than their charts yet
+	details = dashboard_details.stock_details(ctx.db, board) if section['key'] == 'stock' else None
+	figures = _figures(board, section, details)
 	digest = hashlib.sha256(json.dumps([MODEL, INSTRUCTION, figures], sort_keys=True).encode()).hexdigest()
 	now = time.time()
 	if not refresh:

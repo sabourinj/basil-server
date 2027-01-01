@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.50
+
+- **Dashboard insights dig into products instead of reading the tiles back.** For stock, Gemini now also gets what the dashboard doesn't show: spending and price per unit product by product against each one's usual price over the year, the store that was cheapest for it, spending by store, what was thrown out and how long past its date, the biggest purchases, how often things get bought, and what's on hand (due this week, past due, unused for 60 days, below its minimum). It's told not to restate the tiles and charts, and to name products, stores and numbers.
+
 ## 0.8.49
 
 - **Activity can be filtered by who did something and by the device it came from.** `GET /api/basil/activity` takes `user=` (a users.id) and `via=` (a device as entries name it, such as "Basil Web" or "Basil Capture · Kitchen"), alongside `sources` and `before`, and lists the choices in its new `people` and `devices`. A filtered page reads back until it has a page of matches, or until it has read 5000 entries: then it can come back short, or empty, with `next` to read on from. Offered as the `activity_filters` feature.

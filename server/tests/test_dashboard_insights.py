@@ -90,11 +90,14 @@ def test_gemini_reads_the_sections_figures_and_writes_insights(api, config, goog
 	assert 'insights' in body['systemInstruction']['parts'][0]['text']
 	figures = json.loads(body['contents'][0]['parts'][0]['text'])
 	assert figures['section'] == 'Stock' and figures['period']['days'] == 30 and figures['currency']
-	spent = next(f for f in figures['figures'] if f['name'] == 'Spent')
+	shown = figures['on_screen']
+	spent = next(f for f in shown['figures'] if f['name'] == 'Spent')
 	assert (spent['now'], spent['before'], spent['better']) == (7, 0, 'down')
-	by_group = next(c for c in figures['charts'] if c['title'] == 'Spent by group')
+	by_group = next(c for c in shown['charts'] if c['title'] == 'Spent by group')
 	assert by_group['biggest_first'] == {'Dairy': 7}
-	assert 'by_week' in next(c for c in figures['charts'] if c['title'] == 'Spent')
+	assert 'by_week' in next(c for c in shown['charts'] if c['title'] == 'Spent')
+	assert figures['details']['products'][0]['product'] == 'Milk'
+	assert "Don't restate" in body['systemInstruction']['parts'][0]['text']
 	assert KEY not in sent.content.decode()
 
 	# Without section: the first one the caller can view
@@ -146,3 +149,60 @@ def test_only_for_users_allowed_ai_and_dashboards(api, client, config, google):
 	res = kim._call('GET', INSIGHTS, expect=None)
 	assert res.status_code == 403
 	assert seen == []
+
+
+def _day(n):
+	import datetime as dt
+	return (dt.date.today() + dt.timedelta(days=n)).isoformat()
+
+
+def test_details_dig_into_products_prices_stores_and_whats_on_hand(api, config):
+	"""What the tiles don't show: services/dashboard_details.py."""
+	from basil_server.db import Database
+	from basil_server.services import dashboard, dashboard_details
+	loc = api.get('/objects/locations')[0]['id']
+	qu = api.get('/objects/quantity_units')[0]['id']
+	corner = api.post('/objects/shopping_locations', {'name': 'Corner shop'})['created_object_id']
+	market = api.post('/objects/shopping_locations', {'name': 'Market'})['created_object_id']
+
+	def product(name, **more):
+		return api.post('/objects/products', {'name': name, 'location_id': loc, 'qu_id_purchase': qu, 'qu_id_stock': qu, **more})['created_object_id']
+
+	def buy(pid, price, day, store=None, amount=1, due=None):
+		body = {'amount': amount, 'price': price, 'purchased_date': _day(day), 'best_before_date': due or '2999-12-31'}
+		if store:
+			body['shopping_location_id'] = store
+		return api.post(f'/stock/products/{pid}/add', body)
+
+	coffee = product('Coffee')
+	buy(coffee, 8, -200, market)
+	buy(coffee, 8, -150, market)
+	buy(coffee, 12, -5, corner)  # 50% over its usual 8, and Market was cheaper
+	bread = product('Bread')
+	for d in (-20, -14, -8, -2):
+		buy(bread, 3, d, corner, due=_day(d + 4))
+	api.post(f'/stock/products/{bread}/consume', {'amount': 2, 'spoiled': True})
+	yogurt = product('Yogurt')
+	buy(yogurt, 2, -1, market, amount=3, due=_day(2))
+	product('Rice', min_stock_amount=2)
+
+	p = dashboard.period(30)
+	board = {**p, 'currency': 'USD'}
+	details = dashboard_details.stock_details(Database(config.db_path), board)
+
+	by_name = {x['product']: x for x in details['products']}
+	assert by_name['Bread']['times_bought'] == 4 and by_name['Bread']['spent'] == 12 and by_name['Bread']['stores'] == ['Corner shop']
+	assert by_name['Coffee']['price_per_unit'] == 12 and by_name['Coffee']['usual_price_per_unit'] == 8
+	change = details['price_changes'][0]
+	assert change['product'] == 'Coffee' and change['change_pct'] == 50
+	assert change['cheapest_this_year'] == {'store': 'Market', 'price_per_unit': 8}
+	assert [s['store'] for s in details['stores']][:2] == ['Corner shop', 'Market']
+	assert details['thrown_out'][0]['product'] == 'Bread' and details['thrown_out'][0]['times'] >= 1
+	assert details['thrown_out'][0]['avg_days_past_due'] is not None
+	assert details['biggest_purchases'][0]['cost'] == 12
+	assert any(b['product'] == 'Bread' and b['times'] == 4 and b['every_days'] == 6 and b['days_since_last'] == 2
+		for b in details['buying_rhythm'])
+	hand = details['on_hand']
+	assert any(i['product'] == 'Yogurt' and i['days_left'] == 2 and i['amount'] == 3 for i in hand['due_in_7_days'])
+	assert any(i['product'] == 'Coffee' for i in hand['sitting_unused_60_days'])  # bought 200 days ago, never used
+	assert hand['below_minimum'] == [{'product': 'Rice', 'have': 0, 'minimum': 2}]
