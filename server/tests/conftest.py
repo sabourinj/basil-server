@@ -1,5 +1,7 @@
 import json
 import re
+import shutil
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,6 +10,7 @@ from jsonschema import Draft202012Validator
 from basil_server.apidoc import BASIL_PREFIXES, build_spec
 from basil_server.app import create_app
 from basil_server.config import Config
+from basil_server.db import migrate
 
 
 def _basil_schemas(spec: dict) -> set[str]:
@@ -136,9 +139,25 @@ class Api:
 		return res.json() if res.content else None
 
 
+@pytest.fixture(scope='session')
+def migrated_db(tmp_path_factory) -> Path:
+	"""A database with every migration applied, made once per test run (once per worker under xdist).
+	Migrating from nothing takes seconds, mostly one commit per migration, so each test's database starts as
+	a copy of this one instead. It has no API key: bootstrap adds one for each test, and still runs migrate(),
+	which finds nothing left to do but the migration that always runs. Tests that make their own Config still
+	migrate from nothing, as do the ones that check migrations themselves."""
+	config = Config(tmp_path_factory.mktemp('template') / 'data')
+	assert migrate(config) > 0
+	assert not (config.data_dir / 'initial-api-key.txt').exists()
+	return config.db_path
+
+
 @pytest.fixture
-def config(tmp_path, monkeypatch):
-	return Config(tmp_path / 'data')
+def config(tmp_path, migrated_db):
+	config = Config(tmp_path / 'data')
+	config.data_dir.mkdir(parents=True)
+	shutil.copyfile(migrated_db, config.db_path)
+	return config
 
 
 @pytest.fixture

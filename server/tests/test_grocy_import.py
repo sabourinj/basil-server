@@ -2,6 +2,7 @@
 
 import base64
 import json
+import shutil
 import sqlite3
 import time
 
@@ -21,9 +22,12 @@ PNG = base64.b64decode(
 
 
 @pytest.fixture
-def grocy(tmp_path, monkeypatch):
-	"""The source: a server full of data, reached as http://grocy.test."""
+def grocy(tmp_path, monkeypatch, migrated_db):
+	"""The source: a server full of data, reached as http://grocy.test. Its database starts as a copy of the
+	migrated one (conftest.py), as the test's own does."""
 	config = Config(tmp_path / 'grocy')
+	config.data_dir.mkdir(parents=True)
+	shutil.copyfile(migrated_db, config.db_path)
 	app = create_app(config)
 	client = TestClient(app, base_url='http://grocy.test')
 	key = (config.data_dir / 'initial-api-key.txt').read_text().strip()

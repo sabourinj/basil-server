@@ -18,11 +18,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=8", "jsonschema>=4.18", "openapi-spec-validator>=0.7"]
+test = ["pytest>=8", "pytest-xdist>=3.5", "pytest-timeout>=2.3", "jsonschema>=4.18", "openapi-spec-validator>=0.7"]
 
 # What `uv run` installs for development, next to the package itself
 [dependency-groups]
-dev = ["pytest>=8", "jsonschema>=4.18", "openapi-spec-validator>=0.7"]
+dev = ["pytest>=8", "pytest-xdist>=3.5", "pytest-timeout>=2.3", "jsonschema>=4.18", "openapi-spec-validator>=0.7"]
 
 [project.scripts]
 basil-server = "basil_server.__main__:main"
@@ -35,3 +35,5 @@ basil_server = ["grocy.openapi.json", "migrations/*.sql", "migrations/*.md", "we
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# No test takes near this long: a hang (a server that won't stop, say) fails its test instead of the whole run
+timeout = 300
