@@ -20,6 +20,11 @@ basil_activity_origin (migration 9035), which the server fills from then on for 
 show who where the table knows, and no "how".
 
 Pages run back in time: `before` is the last entry's cursor ("at|id"), and `next` gives the following one.
+
+Filters: `user` (a users.id) and `via` (a device, as an entry's via says it) keep the entries that match. The
+feed reads back through the sources until it has a page of them, or has read SCAN_MAX entries: a page can then
+come back short, or empty, with a `next` to read on from. `people` and `devices` are what the apps offer for
+them. An entry the school menu sync added says so in its via (school_menus.VIA), with no person.
 """
 
 from __future__ import annotations
@@ -29,12 +34,14 @@ from datetime import datetime
 
 from ..db import Database
 from ..errors import GrocyError
-from . import field_log, module_access, product_review
+from . import field_log, module_access, product_review, school_menus
 from .recipe_requests import _names
 
 PAGE = 100
 LIMIT_MAX = 200
 SPARE = 20  # rows read past a page from each source, for entries sharing a moment
+SCAN_MAX = 5000  # entries a filtered page reads through at most before it gives back what it has
+WINDOW = 200  # entries a filtered page reads at a time
 
 SOURCES = (
 	('products', 'New products', 'stock'),
@@ -203,14 +210,17 @@ def _recipes(db: Database, upto: str, n: int) -> list[dict]:
 def _meal_plan(db: Database, upto: str, n: int) -> list[dict]:
 	out = []
 	for r in db.query('''SELECT m.id, m.row_created_timestamp AS at, m.day, m.type, m.note, r.name AS recipe,
-			COALESCE(p.name, d.name) AS product, s.name AS section
+			COALESCE(p.name, d.name) AS product, s.name AS section, sm.meal_plan_id AS school
 		FROM meal_plan m LEFT JOIN recipes r ON r.id = m.recipe_id LEFT JOIN products p ON p.id = m.product_id
 			LEFT JOIN basil_removed_products d ON d.id = m.product_id AND p.id IS NULL
 			LEFT JOIN meal_plan_sections s ON s.id = m.section_id
+			LEFT JOIN basil_school_menus sm ON sm.meal_plan_id = m.id
 		WHERE m.row_created_timestamp <= ? ORDER BY m.row_created_timestamp DESC, m.id DESC LIMIT ?''', [upto, n]):
 		what = {'recipe': r['recipe'], 'product': r['product']}.get(r['type']) or (r['note'] or '').strip() or 'a meal'
+		# A school meal from before its origin was noted: the sync added it (one a person put back says who)
 		out.append(_entry('meal_plan', f'meal_plan:{r["id"]}', r['at'], f'Planned {what}',
-			_join(_day(r['day']) and f'For {_day(r["day"])}', (r['section'] or '').strip()), _origin=('meal_plan', r['id'])))
+			_join(_day(r['day']) and f'For {_day(r["day"])}', (r['section'] or '').strip()), _origin=('meal_plan', r['id']),
+			_via_fallback=school_menus.VIA if r['school'] is not None else None))
 	return out
 
 
@@ -292,6 +302,20 @@ def _admin(db: Database, upto: str, n: int, names: dict) -> list[dict]:
 
 # ------------------------------------------------------------------------------------------------ the feed
 
+def clean_filters(user, via) -> tuple[int | None, str | None]:
+	"""The user and device filters, as the query gives them; blank is none."""
+	uid = None
+	if user not in (None, ''):
+		try:
+			uid = int(user)
+		except (TypeError, ValueError):
+			raise GrocyError('user must be a user id', 400)
+	via = (via or '').strip() or None
+	if via and len(via) > 200:
+		raise GrocyError('via is too long', 400)
+	return uid, via
+
+
 def clean_query(sources_param: str | None, before: str | None, limit) -> tuple[set | None, tuple | None, int]:
 	wanted = None
 	if sources_param is not None and sources_param.strip():
@@ -311,15 +335,10 @@ def clean_query(sources_param: str | None, before: str | None, limit) -> tuple[s
 	return wanted, cursor, n
 
 
-def feed(ctx, wanted: set | None = None, cursor: tuple | None = None, limit: int = PAGE) -> dict:
+def _gather(ctx, pick: list[str], cursor: tuple | None, n: int, names: dict) -> list[dict]:
+	"""Each picked source's newest n entries before the cursor, newest first."""
 	db = ctx.db
-	allowed = sources(ctx)
-	if not allowed:
-		raise GrocyError("You don't have access to see Activity: it needs Manage on a module", 403)
-	pick = [s['id'] for s in allowed if wanted is None or s['id'] in wanted]
 	upto = cursor[0] if cursor else '9999-12-31 23:59:59'
-	n = limit + SPARE
-	names = _names(db)
 	entries: list[dict] = []
 	locations = groups = None
 	for sid in pick:
@@ -347,12 +366,75 @@ def feed(ctx, wanted: set | None = None, cursor: tuple | None = None, limit: int
 	if cursor:
 		entries = [e for e in entries if (str(e['at']), e['id']) < cursor]
 	entries.sort(key=lambda e: (str(e['at']), e['id']), reverse=True)
-	more = len(entries) > limit
-	page = entries[:limit]
-	_who(db, page, names)
-	last = page[-1] if page else None
+	return entries
+
+
+def _key(e: dict) -> str:
+	return f"{e['at']}|{e['id']}"
+
+
+def feed(ctx, wanted: set | None = None, cursor: tuple | None = None, limit: int = PAGE, user: int | None = None,
+		via: str | None = None) -> dict:
+	db = ctx.db
+	allowed = sources(ctx)
+	if not allowed:
+		raise GrocyError("You don't have access to see Activity: it needs Manage on a module", 403)
+	pick = [s['id'] for s in allowed if wanted is None or s['id'] in wanted]
+	names = _names(db)
+	if user is None and via is None:
+		entries = _gather(ctx, pick, cursor, limit + SPARE, names)
+		more = len(entries) > limit
+		page = entries[:limit]
+		_who(db, page, names)
+		nxt = _key(page[-1]) if more and page else None
+	else:
+		# Reads back a window at a time, keeping the ones that match: a window's first `window` entries are
+		# sure to be the newest (each source read SPARE past them), so the next one starts after them
+		window = WINDOW
+		page, nxt, scanned = [], None, 0
+		while True:
+			entries = _gather(ctx, pick, cursor, window + SPARE, names)
+			if not entries:  # nothing older (a short read isn't the end: rows at the cursor's moment are dropped)
+				break
+			sure = entries[:window]
+			_who(db, sure, names)
+			page += [e for e in sure if (user is None or e['user_id'] == user) and (via is None or e['via'] == via)]
+			scanned += len(sure)
+			if len(page) > limit:
+				page = page[:limit]
+				nxt = _key(page[-1])
+				break
+			cursor = (str(sure[-1]['at']), sure[-1]['id'])
+			if scanned >= SCAN_MAX:  # a short page, and where to read on from
+				nxt = _key(sure[-1])
+				break
 	waiting = product_review.count(db) if ctx.users.module_level('stock') == 'manage' else None
-	return {'sources': allowed, 'items': page, 'next': f"{last['at']}|{last['id']}" if more and last else None, 'waiting': waiting}
+	return {'sources': allowed, 'items': page, 'next': nxt, 'waiting': waiting, 'people': _people(db, names),
+		'devices': _devices(ctx)}
+
+
+def _people(db: Database, names: dict) -> list[dict]:
+	"""Everyone, to filter by: people first, then service accounts, each by name."""
+	service = {r['id'] for r in db.query('SELECT id FROM users WHERE service = 1')}
+	return sorted(({'id': uid, 'name': name} for uid, name in names.items() if name),
+		key=lambda p: (p['id'] in service, p['name'].lower()))
+
+
+# The tables whose origins only an admin sees (Admin's entries)
+_ADMIN_TABLES = ('users', 'api_keys', 'basil_devices')
+
+
+def _devices(ctx) -> list[str]:
+	"""Every device entries came from, as their via says it, to filter by."""
+	db = ctx.db
+	sql = 'SELECT DISTINCT via FROM basil_activity_origin WHERE via IS NOT NULL'
+	if not ctx.users.is_admin():
+		sql += ' AND source NOT IN (%s)' % ','.join('?' * len(_ADMIN_TABLES))
+	found = {r['via'] for r in db.query(sql, [] if ctx.users.is_admin() else list(_ADMIN_TABLES))}
+	found |= {r['created_via'] for r in db.query('SELECT DISTINCT created_via FROM basil_product_review WHERE created_via IS NOT NULL')}
+	if db.scalar('SELECT 1 FROM basil_school_menus LIMIT 1'):
+		found.add(school_menus.VIA)
+	return sorted((v for v in found if v and v.strip()), key=str.lower)
 
 
 def _who(db: Database, page: list[dict], names: dict) -> None:
@@ -370,8 +452,10 @@ def _who(db: Database, page: list[dict], names: dict) -> None:
 	for e in page:
 		o = found.get(e.pop('_origin', None))
 		fallback = e.pop('_user_fallback', None)
+		via_fallback = e.pop('_via_fallback', None)
 		if o:
 			e['user_id'] = e['user_id'] or o['user_id']
 			e['via'] = e['via'] or o['via']
 		e['user_id'] = e['user_id'] or fallback
+		e['via'] = e['via'] or via_fallback
 		e['user_name'] = names.get(e['user_id']) if e['user_id'] else None

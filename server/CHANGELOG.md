@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.49
+
+- **Activity can be filtered by who did something and by the device it came from.** `GET /api/basil/activity` takes `user=` (a users.id) and `via=` (a device as entries name it, such as "Basil Web" or "Basil Capture · Kitchen"), alongside `sources` and `before`, and lists the choices in its new `people` and `devices`. A filtered page reads back until it has a page of matches, or until it has read 5000 entries: then it can come back short, or empty, with `next` to read on from. Offered as the `activity_filters` feature.
+- **Meals the school menu sync adds say so in Activity.** They come from "School menus", with no person, so they can be picked out with the device filter. School meals added before this update say so too.
+
 ## 0.8.48
 
 - **Dashboards can show Gemini's insights.** `GET /api/basil/dashboard/insights?section=&days=` sends one section's figures (the same ones the caller's dashboard shows) to Gemini with the server's key, and answers with up to four short sentences, each marked good, bad or neutral. Answers are kept for six hours for the same figures; `refresh=1` asks again. Offered as the `dashboard_insights` feature only when the server has a Gemini key and the user is allowed AI. A Gemini failure answers 424 with `error_message`.

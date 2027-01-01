@@ -112,9 +112,9 @@
 	GET  /api/basil/products/recent/count                         {"count"}: how many are waiting, for the menu
 	POST /api/basil/products/recent/reviewed                      {"product_ids": [...]} or {"all": true} -> {"reviewed",
 	                                                              "count"}: takes them off the list, for everyone
-	GET  /api/basil/activity?sources=&before=&limit=              {"sources", "items": [{"id", "source", "at", "text", "detail",
+	GET  /api/basil/activity?sources=&before=&limit=&user=&via=   {"sources", "items": [{"id", "source", "at", "text", "detail",
 	                                                              "user_id", "user_name", "via", "undone", ...}], "next",
-	                                                              "waiting"}: what's happened across the household, newest
+	                                                              "waiting", "people", "devices"}: what's happened across the household, newest
 	                                                              first (feature "activity"; services/activity.py). Each
 	                                                              module's to those who manage it, everything to admins
 	POST /api/basil/chores/executions/delete                      {"execution_ids": [...]} -> {"deleted"}: removes chore
@@ -649,14 +649,18 @@ def chore_executions_delete(body: dict = Depends(json_body), ctx: Ctx = Depends(
 @router.get('/activity', **doc(Activity, tag='Activity', summary="What's happened across the household, newest first", errors=(400, 401, 403),
 	params=[query('sources', 'Comma-separated source ids to show (Activity.sources); all of the caller\'s without'),
 		query('before', 'The next an earlier page gave, for the page after it'),
-		query('limit', 'Entries a page, 1 to 200; 100 without', {'type': 'integer'})]))
+		query('limit', 'Entries a page, 1 to 200; 100 without', {'type': 'integer'}),
+		query('user', 'Only what this person did (a users.id, as Activity.people lists them)', {'type': 'integer'}),
+		query('via', 'Only what came from this device, as an entry\'s via says it (Activity.devices lists them): '
+			'"Basil Web", "Basil Capture · Kitchen", "School menus" for the school menu sync')]))
 def activity_feed(request: Request, ctx: Ctx = Depends(get_ctx)):
 	"""Activity: stock changes, new products, shopping, recipes, the meal plan, chores, custom entities' items and
 	logs, and for admins people, keys, devices and sign-ins, each with who did it and how they were connected.
 	Someone sees the modules they manage; an admin sees everything. Refused (403) for someone who manages nothing."""
 	q = request.query_params
 	wanted, cursor, limit = activity.clean_query(q.get('sources'), q.get('before'), q.get('limit'))
-	return activity.feed(ctx, wanted, cursor, limit)
+	user, via = activity.clean_filters(q.get('user'), q.get('via'))
+	return activity.feed(ctx, wanted, cursor, limit, user, via)
 
 
 # ------------------------------------------------------------------ recipe requests

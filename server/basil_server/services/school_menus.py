@@ -32,7 +32,9 @@ What a sync does, for today and the 13 days after:
 The apps tell a school meal by "basil_school": true on its /api/objects/meal_plan row (mark()). It stays on
 its day and in its meal, since the school sets those: check_edit() refuses to move it.
 
-The server syncs every 6 hours, and right after the settings change (start()).
+The server syncs every 6 hours, and right after the settings change (start()). Activity says the entries a
+sync adds came from VIA ("School menus"), with no person: basil_activity_origin has it for the entries added
+since Activity could filter by device, and services/activity.py tells older ones by basil_school_menus.
 """
 
 from __future__ import annotations
@@ -63,6 +65,8 @@ SIDE_TYPES = {'VEGETABLE', 'VEG', 'VEGGIE', 'VEGGY', 'FRUIT', 'JUICE', 'MILK', '
 	'SAUCE', 'DESSERT', 'SNACK', 'TREAT', 'OTHER', 'EXTRA'}
 SCHOOL_NAME = re.compile(r'^[A-Za-z0-9_-]{2,100}$')
 MAX_MAINS = 3
+# How Activity says an entry was added, in place of a person's device (services/activity.py)
+VIA = 'School menus'
 SERVICES = {'mealviewer': {'label': 'MealViewer', 'typed': True}, **SOURCES}
 
 _lock = threading.Lock()
@@ -586,6 +590,7 @@ def sync(config, fetcher=None, today: dt.date | None = None) -> dict:
 			try:
 				name, menu = read(s, today, today + dt.timedelta(days=DAYS - 1), fetcher, list(s['meals']))
 				db = Database(config.db_path)
+				db.origin = lambda: (None, VIA)  # Activity: added by the schedule, not a person
 				try:
 					with db.transaction():
 						counts = apply(db, menu, s['meals'], today, s['show_types'])

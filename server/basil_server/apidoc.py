@@ -711,7 +711,8 @@ class ActivityItem(Model):
 	detail: str | None = Field(description='A second line: "2 Pieces · Fridge", "For Fri, Dec 26 · Dinner"; null for none')
 	user_id: int | None = Field(description="users.id of who did it; null when the server can't tell")
 	user_name: str | None = Field(description='Their name, as the apps name people elsewhere; null for none')
-	via: str | None = Field(description='How they were connected: "Basil Capture · Kitchen", "Basil Web", an API key\'s name; '
+	via: str | None = Field(description='How they were connected: "Basil Capture · Kitchen", "Basil Web", an API key\'s name, '
+		'"School menus" for a meal the school menu sync added (with no user); '
 		"null when the server can't tell (rows from before 0.8.32, other than new products)")
 	undone: bool = Field(description='It was undone afterwards (a stock change or a chore)')
 	needs_review: bool | None = Field(None, description='New products only: still waiting on Recently added to be looked over')
@@ -723,6 +724,11 @@ class ActivityItem(Model):
 	object_id: int | str | None = Field(None, description="The custom entity item it concerns, for an entity's entries")
 
 
+class ActivityPerson(Model):
+	id: int = Field(description='users.id, for the user filter')
+	name: str = Field(description='As the apps name people elsewhere')
+
+
 class Activity(Model):
 	sources: list[ActivitySource] = Field(description='The sources the caller may see: the modules they manage (all, for an admin), '
 		'and Admin for an admin')
@@ -730,6 +736,10 @@ class Activity(Model):
 	next: str | None = Field(description='Pass as before for the page after this one; null on the last page')
 	waiting: int | None = Field(description='How many new products wait to be looked over (Recently added), for a caller with '
 		'Manage on stock; null for anyone else')
+	people: list[ActivityPerson] = Field(description='Everyone, for the user filter: people by name, then service accounts '
+		'(feature "activity_filters")')
+	devices: list[str] = Field(description='Every device entries came from, as their via says it, for the via filter; '
+		'"School menus" once the school menu sync has added meals (feature "activity_filters")')
 
 
 class RecentCount(Model):

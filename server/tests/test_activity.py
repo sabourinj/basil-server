@@ -5,6 +5,7 @@ from urllib.parse import quote
 from test_chores import chore
 from test_module_access import _set, _user
 from test_product_review import _product
+from test_school_menus import admin, meals, mealviewer  # noqa: F401 - fixtures
 
 
 def _texts(api, **params):
@@ -114,3 +115,75 @@ def test_a_custom_entitys_items_and_logs_to_its_managers(api, client):
 	# A new entity starts out hidden from Sam; managing it shows it to him, as Reading
 	_set(api, uid, **{key: 'manage'})
 	assert [s for s in sam.get('/basil/activity')['sources']] == [{'id': key, 'label': 'Reading'}]
+
+
+def test_filters_by_person_and_device(api, client, product):
+	uid, sam = _user(api, client)
+	_set(api, uid, stock='manage')
+	for n in range(3):
+		sam.post(f'/stock/products/{product["id"]}/add', {'amount': n + 1})
+		api.post(f'/stock/products/{product["id"]}/add', {'amount': 10})
+	got = api.get('/basil/activity?sources=stock')
+	assert {'id': uid, 'name': 'Sam'} in got['people']
+	assert 'test' in got['devices']  # Sam's key's name (test_module_access._user)
+	mine = api.get(f'/basil/activity?sources=stock&user={uid}')['items']
+	assert len(mine) == 3 and {i['user_id'] for i in mine} == {uid}
+	assert [i['id'] for i in api.get('/basil/activity?sources=stock&via=test')['items']] == [i['id'] for i in mine]
+	assert api.get(f'/basil/activity?user={uid}&via=Basil%20Web')['items'] == []
+	# A page at a time, with nothing missed or repeated
+	seen, before = [], None
+	while True:
+		page = api.get(f'/basil/activity?sources=stock&user={uid}&limit=1' + (f'&before={quote(before)}' if before else ''))
+		seen += [i['id'] for i in page['items']]
+		before = page['next']
+		if not before:
+			break
+	assert seen == [i['id'] for i in mine]
+	assert api.get('/basil/activity?user=sam', expect=400)['error_message'] == 'user must be a user id'
+	assert 'activity_filters' in api.get('/system/info')['server']['features']
+
+
+def test_a_filtered_page_reads_on_in_windows(api, client, product, monkeypatch, config):
+	from basil_server.services import activity
+	monkeypatch.setattr(activity, 'WINDOW', 3)
+	monkeypatch.setattr(activity, 'SPARE', 1)
+	monkeypatch.setattr(activity, 'SCAN_MAX', 6)
+	uid, sam = _user(api, client)
+	sam.post(f'/stock/products/{product["id"]}/add', {'amount': 1})
+	for _ in range(8):
+		api.post(f'/stock/products/{product["id"]}/add', {'amount': 1})
+	# A minute apart: entries in the same second come in any order
+	from basil_server.db import Database
+	db = Database(config.db_path)
+	try:
+		db.execute("UPDATE stock_log SET row_created_timestamp = datetime('2030-01-01', '+' || id || ' minutes')")
+	finally:
+		db.close()
+	# Sam's is older than what the scan reads at once: a short page, and where to read on from
+	first = api.get(f'/basil/activity?sources=stock&user={uid}')
+	assert first['items'] == [] and first['next']
+	rest = api.get(f'/basil/activity?sources=stock&user={uid}&before={quote(first["next"])}')
+	assert [i['user_id'] for i in rest['items']] == [uid] and rest['next'] is None
+
+
+def test_school_meals_come_from_school_menus(api, admin, meals, mealviewer, config):
+	from basil_server.db import Database
+	api.post('/objects/meal_plan', {'day': '2030-03-05', 'type': 'note', 'note': 'Tacos', 'section_id': meals['Lunch']})
+	admin.put('/admin/school-menu', {'school': 'ExampleElementary', 'meals': {'Lunch': meals['Kids Lunch']}})
+	admin.post('/admin/school-menu/sync')
+	got = api.get('/basil/activity?sources=meal_plan')
+	school = [i for i in got['items'] if i['via'] == 'School menus']
+	assert {i['text'] for i in school} == {'Planned Grilled Cheese', 'Planned Chicken Fingers', 'Planned Corn Dogs',
+		'Planned Cheese Pizza / Pepperoni Pizza'}
+	assert {i['user_id'] for i in school} == {None}
+	assert 'School menus' in got['devices']
+	assert [i['text'] for i in api.get('/basil/activity?via=School%20menus')['items']] == [i['text'] for i in school]
+	# One added before the sync noted where its entries came from still says so
+	db = Database(config.db_path)
+	try:
+		db.execute("DELETE FROM basil_activity_origin WHERE source = 'meal_plan'")
+	finally:
+		db.close()
+	again = api.get('/basil/activity?sources=meal_plan')['items']
+	assert {i['text'] for i in again if i['via'] == 'School menus'} == {i['text'] for i in school}
+	assert [i['via'] for i in again if i['text'] == 'Planned Tacos'] == [None]
