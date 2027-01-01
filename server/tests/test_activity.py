@@ -139,7 +139,8 @@ def test_filters_by_person_and_device(api, client, product):
 		if not before:
 			break
 	assert seen == [i['id'] for i in mine]
-	assert api.get('/basil/activity?user=sam', expect=400)['error_message'] == 'user must be a user id'
+	assert api.get('/basil/activity?user=sam', expect=400)['error_message'] == 'user must be a user id, or "none"'
+	assert api.get('/basil/activity?since=yesterday', expect=400)['error_message'] == 'since must be a day, YYYY-MM-DD'
 	assert 'activity_filters' in api.get('/system/info')['server']['features']
 
 
@@ -187,3 +188,32 @@ def test_school_meals_come_from_school_menus(api, admin, meals, mealviewer, conf
 	again = api.get('/basil/activity?sources=meal_plan')['items']
 	assert {i['text'] for i in again if i['via'] == 'School menus'} == {i['text'] for i in school}
 	assert [i['via'] for i in again if i['text'] == 'Planned Tacos'] == [None]
+
+
+def test_several_people_and_devices_no_one_days_and_words(api, client, product, admin, meals, mealviewer, config):
+	from basil_server.db import Database
+	uid, sam = _user(api, client)
+	_set(api, uid, stock='manage')
+	sam.post(f'/stock/products/{product["id"]}/add', {'amount': 1})
+	api.post(f'/stock/products/{product["id"]}/consume', {'amount': 1})
+	admin.put('/admin/school-menu', {'school': 'ExampleElementary', 'meals': {'Lunch': meals['Kids Lunch']}})
+	admin.post('/admin/school-menu/sync')
+	texts = lambda q: sorted(i['text'] for i in api.get('/basil/activity?sources=stock,meal_plan&' + q)['items'])
+	# Any of a filter's values; "none" is no one
+	assert texts(f'user={uid}&user=none') == sorted(['Added Milk', 'Planned Grilled Cheese', 'Planned Chicken Fingers',
+		'Planned Corn Dogs', 'Planned Cheese Pizza / Pepperoni Pizza'])
+	assert texts(f'user={uid}&via=School%20menus') == []  # every filter set applies
+	assert texts('via=test&via=School%20menus&q=pizza') == ['Planned Cheese Pizza / Pepperoni Pizza']
+	assert texts('q=milk%20used') == ['Used Milk']
+	# Days: Sam's add was yesterday, the rest today
+	db = Database(config.db_path)
+	try:
+		db.execute("UPDATE stock_log SET row_created_timestamp = datetime(row_created_timestamp, '-1 day') WHERE user_id = ?", [uid])
+		day = db.scalar("SELECT date(row_created_timestamp) FROM stock_log WHERE user_id = ?", [uid])
+		today = db.scalar("SELECT date(row_created_timestamp) FROM stock_log WHERE user_id != ?", [uid])
+	finally:
+		db.close()
+	assert texts(f'until={day}') == ['Added Milk']
+	assert 'Added Milk' not in texts(f'since={today}') and 'Used Milk' in texts(f'since={today}')
+	assert texts(f'since={day}&until={day}&user={uid}') == ['Added Milk']
+	assert 'activity_filters_2' in api.get('/system/info')['server']['features']

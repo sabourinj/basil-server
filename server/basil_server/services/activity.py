@@ -21,10 +21,13 @@ show who where the table knows, and no "how".
 
 Pages run back in time: `before` is the last entry's cursor ("at|id"), and `next` gives the following one.
 
-Filters: `user` (a users.id) and `via` (a device, as an entry's via says it) keep the entries that match. The
-feed reads back through the sources until it has a page of them, or has read SCAN_MAX entries: a page can then
-come back short, or empty, with a `next` to read on from. `people` and `devices` are what the apps offer for
-them. An entry the school menu sync added says so in its via (school_menus.VIA), with no person.
+Filters, as a custom entity's list has them (Filters): who (`user`, repeated, a users.id or "none" for no one),
+the device (`via`, repeated, as an entry's via says it; `via_none` for none), the days (`since`, `until`) and
+words (`q`, in what it says, its detail, who or the device). Each filter keeps entries matching any of its
+values, and every filter set applies. The feed reads back through the sources until it has a page of matches,
+or has read SCAN_MAX entries: a page can then come back short, or empty, with a `next` to read on from.
+`people` and `devices` are what the apps offer. An entry the school menu sync added says so in its via
+(school_menus.VIA), with no person.
 """
 
 from __future__ import annotations
@@ -302,18 +305,58 @@ def _admin(db: Database, upto: str, n: int, names: dict) -> list[dict]:
 
 # ------------------------------------------------------------------------------------------------ the feed
 
-def clean_filters(user, via) -> tuple[int | None, str | None]:
-	"""The user and device filters, as the query gives them; blank is none."""
-	uid = None
-	if user not in (None, ''):
-		try:
-			uid = int(user)
-		except (TypeError, ValueError):
-			raise GrocyError('user must be a user id', 400)
-	via = (via or '').strip() or None
-	if via and len(via) > 200:
+_DAY = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+NO_ONE = 'none'
+
+
+class Filters:
+	"""What a page keeps, beyond its sources: see the module's docstring."""
+
+	def __init__(self, users: set | None = None, vias: set | None = None, since: str | None = None, until: str | None = None,
+			words: list[str] | None = None):
+		self.users, self.vias, self.since, self.until, self.words = users, vias, since, until, words or []
+
+	def __bool__(self) -> bool:
+		return bool(self.users is not None or self.vias is not None or self.since or self.until or self.words)
+
+	def keeps(self, e: dict) -> bool:
+		if self.users is not None and e['user_id'] not in self.users:
+			return False
+		if self.vias is not None and e['via'] not in self.vias:
+			return False
+		if self.words:
+			text = ' '.join(str(e.get(k) or '') for k in ('text', 'detail', 'user_name', 'via')).lower()
+			if not all(w in text for w in self.words):
+				return False
+		return True
+
+
+def clean_filters(users: list, vias: list, via_none=None, since=None, until=None, q=None) -> Filters:
+	"""The filters, as the query gives them (users and vias repeated); blank is none."""
+	picked_users = None
+	for raw in users or []:
+		for part in str(raw).split(','):
+			part = part.strip()
+			if not part:
+				continue
+			picked_users = picked_users if picked_users is not None else set()
+			if part.lower() == NO_ONE:
+				picked_users.add(None)
+				continue
+			try:
+				picked_users.add(int(part))
+			except ValueError:
+				raise GrocyError('user must be a user id, or "none"', 400)
+	picked_vias = {v.strip() for v in vias or [] if v and v.strip()} or None
+	if picked_vias and any(len(v) > 200 for v in picked_vias):
 		raise GrocyError('via is too long', 400)
-	return uid, via
+	if str(via_none or '').lower() in ('1', 'true', 'yes'):
+		picked_vias = (picked_vias or set()) | {None}
+	for name, day in (('since', since), ('until', until)):
+		if day and not _DAY.match(day):
+			raise GrocyError(f'{name} must be a day, YYYY-MM-DD', 400)
+	words = [w for w in str(q or '').lower().split() if w][:10]
+	return Filters(picked_users, picked_vias, since or None, until or None, words)
 
 
 def clean_query(sources_param: str | None, before: str | None, limit) -> tuple[set | None, tuple | None, int]:
@@ -373,15 +416,15 @@ def _key(e: dict) -> str:
 	return f"{e['at']}|{e['id']}"
 
 
-def feed(ctx, wanted: set | None = None, cursor: tuple | None = None, limit: int = PAGE, user: int | None = None,
-		via: str | None = None) -> dict:
+def feed(ctx, wanted: set | None = None, cursor: tuple | None = None, limit: int = PAGE, filters: Filters | None = None) -> dict:
 	db = ctx.db
 	allowed = sources(ctx)
 	if not allowed:
 		raise GrocyError("You don't have access to see Activity: it needs Manage on a module", 403)
 	pick = [s['id'] for s in allowed if wanted is None or s['id'] in wanted]
 	names = _names(db)
-	if user is None and via is None:
+	filters = filters or Filters()
+	if not filters:
 		entries = _gather(ctx, pick, cursor, limit + SPARE, names)
 		more = len(entries) > limit
 		page = entries[:limit]
@@ -392,14 +435,27 @@ def feed(ctx, wanted: set | None = None, cursor: tuple | None = None, limit: int
 		# sure to be the newest (each source read SPARE past them), so the next one starts after them
 		window = WINDOW
 		page, nxt, scanned = [], None, 0
+		if filters.until:  # starts after the last day: "~" is past any id
+			last = (f'{filters.until} 23:59:59', '~')
+			cursor = min(cursor, last) if cursor else last
 		while True:
 			entries = _gather(ctx, pick, cursor, window + SPARE, names)
 			if not entries:  # nothing older (a short read isn't the end: rows at the cursor's moment are dropped)
 				break
 			sure = entries[:window]
+			done = False
+			if filters.since:  # nothing older than the first day
+				kept = [e for e in sure if str(e['at'])[:10] >= filters.since]
+				done = len(kept) < len(sure)
+				sure = kept
 			_who(db, sure, names)
-			page += [e for e in sure if (user is None or e['user_id'] == user) and (via is None or e['via'] == via)]
+			page += [e for e in sure if filters.keeps(e)]
 			scanned += len(sure)
+			if done:
+				if len(page) > limit:
+					page = page[:limit]
+					nxt = _key(page[-1])
+				break
 			if len(page) > limit:
 				page = page[:limit]
 				nxt = _key(page[-1])

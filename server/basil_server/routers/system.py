@@ -83,6 +83,8 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('product_review', True),  # /api/basil/products/recent: Recently added (migration 9034)
 				('activity', True),  # /api/basil/activity: what's happened, by module (migration 9035)
 				('activity_filters', True),  # /api/basil/activity?user=&via=, and its people and devices
+				# several people and devices at once, no one and no device, since/until days and q words
+				('activity_filters_2', True),
 				('chore_log_delete', True),  # POST /api/basil/chores/executions/delete
 				# meal_plan rows' basil_school, /api/basil/school-meals (migrations 9020, 9021)
 				('school_meals', True),

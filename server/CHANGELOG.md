@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.51
+
+- **Activity filters work like a custom list's.** `GET /api/basil/activity` takes several people (`user`, repeated; `none` for entries with no one, like the school menu sync's) and several devices (`via`, repeated; `via_none=1` for entries with no device); each filter keeps entries matching any of its values. New: `since` and `until` (days, YYYY-MM-DD) and `q`, words to find in what an entry says, its detail, who and the device. Offered as the `activity_filters_2` feature.
+
 ## 0.8.50
 
 - **Dashboard insights dig into products instead of reading the tiles back.** For stock, Gemini now also gets what the dashboard doesn't show: spending and price per unit product by product against each one's usual price over the year, the store that was cheapest for it, spending by store, what was thrown out and how long past its date, the biggest purchases, how often things get bought, and what's on hand (due this week, past due, unused for 60 days, below its minimum). It's told not to restate the tiles and charts, and to name products, stores and numbers.

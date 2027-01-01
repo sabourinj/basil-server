@@ -112,7 +112,7 @@
 	GET  /api/basil/products/recent/count                         {"count"}: how many are waiting, for the menu
 	POST /api/basil/products/recent/reviewed                      {"product_ids": [...]} or {"all": true} -> {"reviewed",
 	                                                              "count"}: takes them off the list, for everyone
-	GET  /api/basil/activity?sources=&before=&limit=&user=&via=   {"sources", "items": [{"id", "source", "at", "text", "detail",
+	GET  /api/basil/activity?sources=&before=&limit=&user=&via=&q= {"sources", "items": [{"id", "source", "at", "text", "detail",
 	                                                              "user_id", "user_name", "via", "undone", ...}], "next",
 	                                                              "waiting", "people", "devices"}: what's happened across the household, newest
 	                                                              first (feature "activity"; services/activity.py). Each
@@ -650,17 +650,24 @@ def chore_executions_delete(body: dict = Depends(json_body), ctx: Ctx = Depends(
 	params=[query('sources', 'Comma-separated source ids to show (Activity.sources); all of the caller\'s without'),
 		query('before', 'The next an earlier page gave, for the page after it'),
 		query('limit', 'Entries a page, 1 to 200; 100 without', {'type': 'integer'}),
-		query('user', 'Only what this person did (a users.id, as Activity.people lists them)', {'type': 'integer'}),
-		query('via', 'Only what came from this device, as an entry\'s via says it (Activity.devices lists them): '
-			'"Basil Web", "Basil Capture · Kitchen", "School menus" for the school menu sync')]))
+		query('user', 'Only what these people did: repeat it for each, a users.id as Activity.people lists them, or "none" for '
+			'entries with no one (the school menu sync\'s)', {'type': 'array', 'items': {'type': 'string'}}),
+		query('via', 'Only what came from these devices: repeat it for each, as an entry\'s via says it (Activity.devices lists '
+			'them): "Basil Web", "Basil Capture · Kitchen", "School menus" for the school menu sync',
+			{'type': 'array', 'items': {'type': 'string'}}),
+		query('via_none', '1: also entries with no device', {'type': 'integer'}),
+		query('since', 'Only from this day on, YYYY-MM-DD, server time'),
+		query('until', 'Only up to and including this day, YYYY-MM-DD'),
+		query('q', 'Only entries with all these words in what they say, their detail, who or the device')]))
 def activity_feed(request: Request, ctx: Ctx = Depends(get_ctx)):
 	"""Activity: stock changes, new products, shopping, recipes, the meal plan, chores, custom entities' items and
 	logs, and for admins people, keys, devices and sign-ins, each with who did it and how they were connected.
 	Someone sees the modules they manage; an admin sees everything. Refused (403) for someone who manages nothing."""
 	q = request.query_params
 	wanted, cursor, limit = activity.clean_query(q.get('sources'), q.get('before'), q.get('limit'))
-	user, via = activity.clean_filters(q.get('user'), q.get('via'))
-	return activity.feed(ctx, wanted, cursor, limit, user, via)
+	filters = activity.clean_filters(q.getlist('user'), q.getlist('via'), q.get('via_none'), q.get('since'), q.get('until'),
+		q.get('q'))
+	return activity.feed(ctx, wanted, cursor, limit, filters)
 
 
 # ------------------------------------------------------------------ recipe requests
