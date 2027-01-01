@@ -45,6 +45,7 @@ ERRORS = {
 	404: 'Not found',
 	409: 'Taken by something else: error_message says what',
 	429: 'Too many tries: wait a minute',
+	424: "Gemini, or another service the server depends on, failed: error_message says why",
 	502: "A service the server depends on couldn't be reached",
 }
 
@@ -639,6 +640,22 @@ class Dashboard(Model):
 	currency: str = Field(description="The server's currency, e.g. USD")
 	sections: list[DashboardSection] = Field(description='Stock, if the caller can view it, then each custom entity on the '
 		'dashboard that they can view')
+
+
+class DashboardInsight(Model):
+	tone: Literal['good', 'bad', 'neutral'] = Field(description='good news, something to improve, or neither')
+	text: str = Field(description='One short sentence')
+
+
+class DashboardInsights(Model):
+	section: str = Field(description='stock, or entity:<id>')
+	days: int
+	from_: str = Field(alias='from', description='First day of the period, YYYY-MM-DD')
+	to: str
+	insights: list[DashboardInsight] = Field(description='1 to 4, most important first')
+	model: str = Field(description='The Gemini model that wrote them')
+	generated_at: str = Field(description='When Gemini wrote them, UTC')
+	cached: bool = Field(description='Kept from an earlier call for the same figures, rather than asked for now')
 
 
 class RecipeSteps(Model):

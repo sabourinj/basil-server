@@ -67,6 +67,8 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('codes_on_cards', True),  # userentities.codes_on_cards: a list's cards may leave out item codes (migration 9018)
 				# /api/basil/dashboard, and userentities.show_on_dashboard (migration 9028)
 				('dashboards', True),
+				# /api/basil/dashboard/insights: Gemini's sentences about the figures, with the server's key
+				('dashboard_insights', gemini.available(ctx)),
 				# chores.paused_from and paused_until: a chore paused for a stretch of days (migration 9030)
 				('chore_pause', True),
 				# shopping_list.product_group_id and shopping_location_id: a note's group and store (migration 9033)

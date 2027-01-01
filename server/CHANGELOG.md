@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.48
+
+- **Dashboards can show Gemini's insights.** `GET /api/basil/dashboard/insights?section=&days=` sends one section's figures (the same ones the caller's dashboard shows) to Gemini with the server's key, and answers with up to four short sentences, each marked good, bad or neutral. Answers are kept for six hours for the same figures; `refresh=1` asks again. Offered as the `dashboard_insights` feature only when the server has a Gemini key and the user is allowed AI. A Gemini failure answers 424 with `error_message`.
+
 ## 0.8.47
 
 - **A new product's stock is no longer due today.** Stock added without a due date, for a product with no default due days (0, what a new product gets), was booked due today, as grocy does; it now never expires. A product's default due days, a freezer's days after freezing and a date the client sends still apply as before.

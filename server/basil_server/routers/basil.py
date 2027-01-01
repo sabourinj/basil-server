@@ -90,6 +90,11 @@
 	                                                              (userentities.show_on_dashboard) they can view. Needs
 	                                                              View on the dashboards module
 	                                                              (feature "dashboards"; see services/dashboard.py)
+	GET  /api/basil/dashboard/insights?section=&days=30&to=&refresh=  {"section", "insights": [{"tone", "text"}], ...}:
+	                                                              Gemini's few sentences about one section's figures,
+	                                                              with the server's key; kept for a few hours unless
+	                                                              refresh=1 (feature "dashboard_insights"; see
+	                                                              services/dashboard_insights.py)
 	GET  /api/basil/recipes/{id}/steps                            {"steps": ["..."], "saved"}: a recipe's instructions as
 	                                                              steps, for cooking mode (feature "recipe_steps")
 	PUT  /api/basil/recipes/{id}/steps                            {"steps": ["..."]}: saves them, and the recipe's
@@ -135,7 +140,7 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 
-from ..apidoc import (BarcodeHit, BulkItems, ConfigVersion, Dashboard, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
+from ..apidoc import (BarcodeHit, BulkItems, ConfigVersion, Dashboard, DashboardInsights, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
 	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, PeoplePreview, RecipeFromIdea,
 	AmountCheckAction, AmountChecks,
 	ProductsReviewed, ProductsReviewedResult, RecentCount, RecentProducts, Activity, ChoreExecutionsDelete, ChoreExecutionsDeleted,
@@ -146,7 +151,7 @@ from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
 from ..services.chores import ChoresService
-from ..services import (activity, apikeys, bulk, catalogs, dashboard, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_steps,
+from ..services import (activity, apikeys, bulk, catalogs, dashboard, dashboard_insights, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_steps,
 	school_menus, userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
@@ -564,6 +569,24 @@ def get_dashboard(days: str = '30', to: str | None = None, ctx: Ctx = Depends(ge
 	the caller can't view is left out, so the answer is never refused for that."""
 	ctx.require_module('dashboards', 'view')
 	return dashboard.dashboard(ctx, days, to)
+
+
+@router.get('/dashboard/insights', **doc(DashboardInsights, tag='Dashboards', summary="Gemini's insights into one "
+	"section's figures, with the server's key", errors=(400, 401, 403, 404, 424), params=[
+		query('section', 'stock, or entity:<id>; the first section the caller can view without'),
+		query('days', 'How many days, to today: 1 to 731; 30 without', {'type': 'integer'}),
+		query('to', 'Last day, YYYY-MM-DD; today without'),
+		query('refresh', '1 asks Gemini again rather than using the insights kept for the same figures')]))
+def get_dashboard_insights(request: Request, section: str | None = None, days: str = '30', to: str | None = None,
+		refresh: str | None = None, ctx: Ctx = Depends(get_ctx)):
+	"""A few short sentences Gemini writes about one dashboard section: the same figures GET /dashboard gives the
+	caller, sent to Google with the server's key. Needs View on Dashboards, a Gemini key on the server and AI
+	allowed for the caller (feature "dashboard_insights" says so). 404 without a key or without the section,
+	403 when the caller may not use AI; 424 when Gemini fails (not 502-504, which apps take for an unreachable server)."""
+	ctx.require_module('dashboards', 'view')
+	# Tests point this at a fake Google instead of the network
+	client = getattr(request.app.state, 'gemini_http_client', None)
+	return dashboard_insights.insights(ctx, client, section, days, to, refresh in ('1', 'true'))
 
 
 # ------------------------------------------------------------------ recently added products
