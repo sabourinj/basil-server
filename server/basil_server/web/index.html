@@ -1039,6 +1039,17 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
       else if (days < 14) warn.push('The HTTPS certificate expires in ' + plural(Math.ceil(days), 'day') + '.');
     }
     if (!me.https && location.protocol !== 'https:') warn.push('HTTPS is off, so keys travel unencrypted.');
+    // Backups (once loadBackups has read them): a failed last backup, or none for longer than the schedule allows
+    var st = backups && backups.status, sched = backups && backups.settings;
+    if (st && !st.ok) {
+      var why = (st.message || 'It failed; see the server log').replace(/\.?$/, '.');
+      if (st.file) warn.push('Last backup, ' + day(st.at) + ': ' + why);
+      else bad.push('Last backup, ' + day(st.at) + ': ' + why);
+    }
+    var every = sched ? { daily: 1, weekly: 7 }[sched.schedule] : 0;
+    var lastAt = st && st.at ? Date.parse(st.at.replace(' ', 'T')) : NaN;
+    if (every && !isNaN(lastAt) && (Date.now() - lastAt) / 864e5 > every * 2 + 1)
+      warn.push('No backup since ' + day(st.at) + ', though they are scheduled ' + sched.schedule + '.');
     var level = bad.length ? 'bad' : warn.length ? 'warn' : 'ok';
     var box = $('health');
     box.className = 'health ' + level;
@@ -2324,6 +2335,7 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
         (cloud ? ' and copied to ' + (cloud.type === 'gdrive' ? 'Google Drive' : 'WebDAV') : '') +
         '. The last ' + plural(set.keep, 'backup') + ' are kept' + (cloud ? ' in each place.' : '.');
     renderSaved(backups.saved);
+    renderHealth();
   }
 
   function showTarget() {
