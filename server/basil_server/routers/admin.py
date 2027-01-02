@@ -13,7 +13,8 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	                                      without url, it uses the public address
 	PUT    /api/admin/settings            {"public_url": "https://basil.example.org", "gemini_api_key": "...", "tmdb_api_key": "...",
 	                                       "barcode_providers": [{"id": "openfoodfacts", "on": true}, ...],
-	                                       "label_printer_webhook": "http://host:8000/print"}
+	                                       "label_printer_webhook": "http://host:8000/print", "off_user_id": "...",
+	                                       "off_password": "...", "off_contact_email": "...", "off_staging": false}
 	                                      (ADMIN; any may be left out, and "" clears it). barcode_providers is the
 	                                      catalogs' order and switches; "barcode_lookup": true|false, from before
 	                                      0.6.1, turns every catalog on or off and keeps the order
@@ -21,6 +22,10 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	GET    /api/admin/gemini              whether there's a Gemini key (only its end), and who may use it (ADMIN)
 	GET    /api/admin/tmdb                whether there's a TMDB key for the movies lookup (only its end), and TMDB's
 	                                      logo and notice (ADMIN)
+	GET    /api/admin/off                 the Open Food Facts account (no password), contact email, staging switch and
+	                                      the User-Agent every call to OFF sends (ADMIN). PUT /api/admin/settings sets
+	                                      them: "off_user_id", "off_password", "off_contact_email", "off_staging"
+	POST   /api/admin/off/test            signs in to OFF with the saved account -> {"ok", "server"} (ADMIN)
 	PUT    /api/admin/users/{id}/ai       {"allowed": true|false}: may this user use the Gemini key (ADMIN)
 	GET    /api/admin/users/{id}/modules  {"is_admin", "modules": [{"key", "name", "access"}]}: a user's level for
 	                                      each module, custom entities included (ADMIN)
@@ -60,6 +65,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import shutil
 import socket
 import time
@@ -67,9 +73,10 @@ from datetime import datetime
 
 import segno
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse
 
 from ..config import GROCY_API_VERSION, VERSION
-from ..apidoc import (AdminMe, Allowed, ApiKey, CreatedKey, DatabaseMetrics, Device, DeviceChange, GeminiStatus, TmdbStatus, GrocySource,
+from ..apidoc import (AdminMe, Allowed, ApiKey, CreatedKey, DatabaseMetrics, Device, DeviceChange, GeminiStatus, TmdbStatus, GrocySource, OffAccount, OffSignIn,
 	ImportCheck, ImportJob, KeyRename, KeySecret, LabelData, Login, MqttChange, MqttSettings, MqttTested, NewKey, PairingCode,
 	PairingCodeRequest, PasswordChange, SchoolMenu, SchoolMenuChange, SchoolMenuSynced, SchoolMenuTypes, Session, Settings, UserModules,
 	UserModulesChange, doc, query)
@@ -77,7 +84,7 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import SESSION_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import apikeys, backups, catalogs, devices, field_lookup, gemini, grocy_import, labels, module_access, mqtt, school_menus, sessions
+from ..services import apikeys, backups, catalogs, devices, field_lookup, gemini, grocy_import, labels, module_access, mqtt, off_contribute, school_menus, sessions
 from ..services.common import is_iso_datetime
 from ..services.users import find_by_username, verify_password
 
@@ -182,7 +189,7 @@ def me(request: Request, ctx: Ctx = Depends(get_ctx)):
 	}
 
 
-@router.put('/settings', **doc(None, body=Settings, status=204, tag='Server settings', summary='Public address, Gemini and TMDB keys, barcode catalogs, label printer (ADMIN)'))
+@router.put('/settings', **doc(None, body=Settings, status=204, tag='Server settings', summary='Public address, Gemini and TMDB keys, barcode catalogs, label printer, Open Food Facts account (ADMIN)'))
 def save_settings(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	if 'public_url' in body:
@@ -210,12 +217,76 @@ def save_settings(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 			raise GrocyError('barcode_lookup must be true or false')
 		listed = [{'id': p['id'], 'on': body['barcode_lookup']} for p in catalogs.providers(ctx.config)]
 		ctx.config.save_server_settings({'barcode_providers': listed, 'barcode_lookup': None})
+	_save_off_settings(ctx, body)
 	if 'label_printer_webhook' in body:
 		raw = str(body.get('label_printer_webhook') or '').strip()
 		if raw and (not raw.lower().startswith(('http://', 'https://')) or len(raw) > 500 or any(c.isspace() for c in raw)):
 			raise GrocyError('The label printer address must look like http://192.168.1.10:8000/print')
 		ctx.config.save_server_settings({'label_printer_webhook': raw or None})
 	return Response(status_code=204)
+
+
+EMAIL = re.compile(r'^[^@\s()<>]+@[^@\s()<>]+\.[^@\s()<>]+$')
+
+
+def _save_off_settings(ctx: Ctx, body: dict):
+	"""The Open Food Facts account and contact email. The password is stored, never returned or logged."""
+	values = {}
+	if 'off_user_id' in body:
+		user = str(body.get('off_user_id') or '').strip()
+		if user and ('@' in user or len(user) > 100 or any(c.isspace() for c in user)):
+			raise GrocyError("Give the Open Food Facts username, not its email address")
+		values['off_user_id'] = user or None
+		if not user:
+			values['off_password'] = None  # no account: nothing of it kept
+	if 'off_password' in body and values.get('off_user_id', True) is not None:
+		password = str(body.get('off_password') or '')
+		if len(password) > 200:
+			raise GrocyError('That password is too long')
+		values['off_password'] = password or None
+	if 'off_contact_email' in body:
+		email = str(body.get('off_contact_email') or '').strip()
+		if email and (len(email) > 200 or not EMAIL.match(email)):
+			raise GrocyError("That doesn't look like an email address")
+		values['off_contact_email'] = email or None
+	if 'off_staging' in body:
+		if body['off_staging'] not in (True, False, None):
+			raise GrocyError('off_staging must be true or false')
+		values['off_staging'] = True if body['off_staging'] else None
+	if values:
+		ctx.config.save_server_settings(values)
+
+
+def _off_account(ctx: Ctx) -> dict:
+	account = ctx.config.off_account
+	return {
+		'configured': account is not None,
+		'user_id': account[0] if account else (ctx.config.server_settings().get('off_user_id') or None),
+		'source': ctx.config.off_account_source,
+		'contact_email': ctx.config.off_contact_email,
+		'staging': ctx.config.off_staging,
+		'server': off_contribute.server(ctx.config),
+		'user_agent': ctx.config.off_user_agent,
+	}
+
+
+@router.get('/off', **doc(OffAccount, tag='Server settings', summary="The server's Open Food Facts account, without its password (ADMIN)", errors=(401, 403)))
+def off_account(ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	return _off_account(ctx)
+
+
+@router.post('/off/test', **doc(OffSignIn, tag='Server settings', summary='Sign in to Open Food Facts with the saved account (ADMIN)', errors=(400, 401, 403, 502)))
+def off_test(request: Request, ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	if ctx.config.off_account is None:
+		raise GrocyError('Save an Open Food Facts username and password first')
+	client = off_contribute.Client(ctx.config, getattr(request.app.state, 'off_http_client', None))
+	try:
+		ok = client.sign_in()
+	except off_contribute.OffError as ex:
+		return JSONResponse({'error_message': str(ex)}, 502)
+	return {'ok': ok, 'server': client.host}
 
 
 @router.post('/label-printer/test', **doc(LabelData, tag='Server settings', summary='Print a test label through the webhook (ADMIN)'))

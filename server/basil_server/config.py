@@ -16,6 +16,11 @@ VERSION = '0.8.52'
 # so it names the grocy release whose API this server follows.
 GROCY_API_VERSION = {'Version': '4.7.1', 'ReleaseDate': '2026-09-04'}
 
+# What the server says it is to Open Food Facts and the other catalogs, which ask apps for
+# "AppName/Version (ContactEmail)". The admin's contact email goes in place of the link when set
+# (Config.off_user_agent); only Open Food Facts gets that one.
+DEFAULT_USER_AGENT = f'Basil/{VERSION} (+https://github.com/sabourinj/Basil)'
+
 DEFAULT_SETTINGS: dict = {
 	'MODE': 'production',
 	'DEFAULT_LOCALE': 'en',
@@ -243,6 +248,46 @@ class Config:
 	def gemini_api_key(self) -> str | None:
 		"""The key /api/basil/gemini adds to requests it passes on to Google. Never sent to clients."""
 		return self.server_settings().get('gemini_api_key') or os.environ.get('BASIL_GEMINI_API_KEY', '').strip() or None
+
+	# Open Food Facts (services/off_contribute.py): one account per server, which the admin makes on OFF. Its
+	# password stays here: it is never returned, logged or sent to a client.
+	@property
+	def off_account_source(self) -> str | None:
+		"""Where the account comes from: 'settings' (the admin page), 'environment', or None."""
+		if self.server_settings().get('off_user_id'):
+			return 'settings'
+		if os.environ.get('BASIL_OFF_USER_ID', '').strip():
+			return 'environment'
+		return None
+
+	@property
+	def off_account(self) -> tuple[str, str] | None:
+		"""(user id, password) of the server's Open Food Facts account, or None without both."""
+		settings = self.server_settings()
+		if settings.get('off_user_id'):
+			user, password = settings.get('off_user_id'), settings.get('off_password')
+		else:
+			user = os.environ.get('BASIL_OFF_USER_ID', '').strip()
+			password = os.environ.get('BASIL_OFF_PASSWORD', '')
+		return (user, password) if user and password else None
+
+	@property
+	def off_contact_email(self) -> str | None:
+		return self.server_settings().get('off_contact_email') or os.environ.get('BASIL_OFF_CONTACT_EMAIL', '').strip() or None
+
+	@property
+	def off_staging(self) -> bool:
+		"""Send contributions to OFF's staging server (world.openfoodfacts.net) instead, to try it out."""
+		saved = self.server_settings().get('off_staging')
+		if saved is not None:
+			return saved is True
+		return os.environ.get('BASIL_OFF_STAGING', '').strip().lower() in ('1', 'true', 'yes', 'on')
+
+	@property
+	def off_user_agent(self) -> str:
+		"""The User-Agent of every call to Open Food Facts, reads included: Basil/<version> (<contact email>)."""
+		email = self.off_contact_email
+		return f'Basil/{VERSION} ({email})' if email else DEFAULT_USER_AGENT
 
 	@property
 	def tmdb_key_source(self) -> str | None:
