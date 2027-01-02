@@ -9,7 +9,7 @@ from argon2.exceptions import InvalidHashError, VerificationError
 
 from ..db import Database
 from ..errors import GrocyError, PermissionMissing
-from . import module_access, people_field
+from . import auto_add, module_access, people_field
 
 # PHP's password_hash(PASSWORD_ARGON2ID) defaults: memory 65536 KiB, time 4, threads 1.
 # Hashes are interchangeable with grocy's in both directions.
@@ -65,6 +65,8 @@ class UsersService:
 	def get_setting(self, key: str, user_id: int | None = None):
 		user_id = self.user_id if user_id is None else user_id
 		cache_key = (user_id, key)
+		if key in auto_add.GROCY_KEYS:
+			return auto_add.grocy_value(self.config, self.db, key)
 		if cache_key in self._settings_cache:
 			return self._settings_cache[cache_key]
 		row = self.db.one('SELECT value FROM user_settings WHERE user_id = ? AND key = ?', [user_id, key])
@@ -80,9 +82,13 @@ class UsersService:
 		settings = dict(self.config.user_settings_defaults)
 		for row in self.db.query('SELECT key, value FROM user_settings WHERE user_id = ?', [user_id]):
 			settings[row['key']] = row['value']
+		for key in auto_add.GROCY_KEYS:
+			settings[key] = auto_add.grocy_value(self.config, self.db, key)
 		return settings
 
 	def set_setting(self, key: str, value, user_id: int | None = None):
+		if key in auto_add.GROCY_KEYS:
+			raise GrocyError(auto_add.MESSAGE)
 		user_id = self.user_id if user_id is None else user_id
 		self._settings_cache[(user_id, key)] = value
 		if isinstance(value, bool):
@@ -97,6 +103,8 @@ class UsersService:
 			self.db.insert('user_settings', {'user_id': user_id, 'key': key, 'value': value})
 
 	def delete_setting(self, key: str, user_id: int | None = None):
+		if key in auto_add.GROCY_KEYS:
+			raise GrocyError(auto_add.MESSAGE)
 		user_id = self.user_id if user_id is None else user_id
 		self._settings_cache.pop((user_id, key), None)
 		self.db.execute('DELETE FROM user_settings WHERE user_id = ? AND key = ?', [user_id, key])

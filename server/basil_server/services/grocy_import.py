@@ -40,7 +40,7 @@ import httpx
 
 from ..db import Database, migrate, quote_ident
 from .files import VALID_NAME
-from . import equipment_batteries, grocy_tasks, meal_fields, module_access, product_review
+from . import auto_add, equipment_batteries, grocy_tasks, meal_fields, module_access, product_review
 from .users import UsersService, hash_password
 
 log = logging.getLogger('basil_server')
@@ -569,9 +569,14 @@ def _build(db: Database, config, data: dict, live: dict, importer: dict, notes: 
 	owner_id = data['owner']['id']
 	settings = UsersService(db, config, owner_id)
 	for key, value in (data['user_settings'] or {}).items():
-		if value is None or key in grocy_tasks.SETTINGS:
+		if value is None or key in grocy_tasks.SETTINGS or key in auto_add.GROCY_KEYS:
 			continue
 		settings.set_setting(key, json.dumps(value) if isinstance(value, (dict, list)) else value)
+
+	# Adding products below their minimum to a shopping list: the key owner's grocy setting becomes the household's
+	household = auto_add.from_grocy(data['user_settings'] or {})
+	if household is not None:
+		auto_add.save(config, *household)
 
 	# Custom field values, kept against the copied fields' ids
 	fields = {(f['entity'], f['name']): f['id'] for f in db.query('SELECT id, entity, name FROM userfields')}

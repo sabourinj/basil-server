@@ -14,10 +14,13 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	PUT    /api/admin/settings            {"public_url": "https://basil.example.org", "gemini_api_key": "...", "tmdb_api_key": "...",
 	                                       "barcode_providers": [{"id": "openfoodfacts", "on": true}, ...],
 	                                       "label_printer_webhook": "http://host:8000/print", "off_user_id": "...",
-	                                       "off_password": "...", "off_contact_email": "...", "off_staging": false}
+	                                       "off_password": "...", "off_contact_email": "...", "off_staging": false,
+	                                       "shopping_auto_add_below_min": true, "shopping_auto_add_list_id": 1}
 	                                      (ADMIN; any may be left out, and "" clears it). barcode_providers is the
 	                                      catalogs' order and switches; "barcode_lookup": true|false, from before
-	                                      0.6.1, turns every catalog on or off and keeps the order
+	                                      0.6.1, turns every catalog on or off and keeps the order. The shopping_auto_add
+	                                      pair adds products below their minimum to that shopping list after any
+	                                      change, whoever makes it (services/auto_add.py)
 	POST   /api/admin/label-printer/test  prints a test label through the label printer webhook (ADMIN)
 	GET    /api/admin/gemini              whether there's a Gemini key (only its end), and who may use it (ADMIN)
 	GET    /api/admin/tmdb                whether there's a TMDB key for the movies lookup (only its end), and TMDB's
@@ -84,8 +87,9 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import SESSION_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import apikeys, backups, catalogs, devices, field_lookup, gemini, grocy_import, labels, module_access, mqtt, off_contribute, school_menus, sessions
+from ..services import apikeys, auto_add, backups, catalogs, devices, field_lookup, gemini, grocy_import, labels, module_access, mqtt, off_contribute, school_menus, sessions
 from ..services.common import is_iso_datetime
+from ..services.stock import StockService
 from ..services.users import find_by_username, verify_password
 
 router = APIRouter(prefix='/admin')
@@ -186,10 +190,12 @@ def me(request: Request, ctx: Ctx = Depends(get_ctx)):
 			# Under Home Assistant, the brotherql_grocylabels add-on's address, which the page offers
 			'suggested': labels.HOME_ASSISTANT_ADDON_WEBHOOK if os.environ.get('SUPERVISOR_TOKEN') else None,
 		},
+		# Products below their minimum go to this shopping list, for the whole household
+		'shopping_auto_add': auto_add.settings(ctx.config, ctx.db),
 	}
 
 
-@router.put('/settings', **doc(None, body=Settings, status=204, tag='Server settings', summary='Public address, Gemini and TMDB keys, barcode catalogs, label printer, Open Food Facts account (ADMIN)'))
+@router.put('/settings', **doc(None, body=Settings, status=204, tag='Server settings', summary='Public address, Gemini and TMDB keys, barcode catalogs, label printer, Open Food Facts account, shopping list auto-add (ADMIN)'))
 def save_settings(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	if 'public_url' in body:
@@ -223,7 +229,23 @@ def save_settings(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 		if raw and (not raw.lower().startswith(('http://', 'https://')) or len(raw) > 500 or any(c.isspace() for c in raw)):
 			raise GrocyError('The label printer address must look like http://192.168.1.10:8000/print')
 		ctx.config.save_server_settings({'label_printer_webhook': raw or None})
+	if 'shopping_auto_add_below_min' in body or 'shopping_auto_add_list_id' in body:
+		_save_auto_add(ctx, body)
 	return Response(status_code=204)
+
+
+def _save_auto_add(ctx: Ctx, body: dict):
+	current = auto_add.settings(ctx.config, ctx.db)
+	enabled = body.get('shopping_auto_add_below_min', current['enabled'])
+	if not isinstance(enabled, bool):
+		raise GrocyError('shopping_auto_add_below_min must be true or false')
+	list_id = body.get('shopping_auto_add_list_id', current['list_id'])
+	if isinstance(list_id, bool) or not isinstance(list_id, int) or not StockService(ctx).shopping_list_exists(list_id):
+		raise GrocyError('That shopping list does not exist')
+	auto_add.save(ctx.config, enabled, list_id)
+	if enabled:
+		# What's already below its minimum goes on the list now, not at the next change
+		StockService(ctx)._auto_add_missing()
 
 
 EMAIL = re.compile(r'^[^@\s()<>]+@[^@\s()<>]+\.[^@\s()<>]+$')

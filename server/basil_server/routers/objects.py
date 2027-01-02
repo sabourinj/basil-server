@@ -155,8 +155,8 @@ def _check_store_label(ctx: Ctx, row: dict):
 
 
 def _auto_add_missing(ctx: Ctx, entity: str):
-	if entity == 'products' and ctx.users.setting_bool('shopping_list_auto_add_below_min_stock_amount'):
-		StockService(ctx).add_missing_products_to_shopping_list(ctx.users.get_setting('shopping_list_auto_add_below_min_stock_amount_list_id'))
+	if entity == 'products':
+		StockService(ctx)._auto_add_missing()
 
 
 @router.get('/objects/{entity}')

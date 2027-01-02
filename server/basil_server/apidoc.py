@@ -334,6 +334,11 @@ class LabelPrinter(Model):
 	suggested: str | None
 
 
+class ShoppingAutoAdd(Model):
+	enabled: bool = Field(description='Products below their minimum go on the shopping list after any change, whoever makes it')
+	list_id: int = Field(description='The shopping list they go on')
+
+
 class AdminMe(Model):
 	https: Https | None
 	user: PublicUser
@@ -349,6 +354,7 @@ class AdminMe(Model):
 	barcode_lookup: bool
 	barcode_providers: list[Provider]
 	label_printer: LabelPrinter
+	shopping_auto_add: ShoppingAutoAdd
 
 
 class PasswordChange(Model):
@@ -369,6 +375,9 @@ class Settings(Model):
 	off_password: str | None = Field(None, description='Its password: stored on the server, never returned')
 	off_contact_email: str | None = Field(None, description="What Open Food Facts' User-Agent names: Basil/<version> (<email>)")
 	off_staging: bool | None = Field(None, description="Send to OFF's staging server, world.openfoodfacts.net, to try it out")
+	shopping_auto_add_below_min: bool | None = Field(None,
+		description='For the whole household: add products below their minimum to the shopping list after any change')
+	shopping_auto_add_list_id: int | None = Field(None, description='The shopping list they go on')
 
 
 class GeminiStatus(Model):
