@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
 - **Movies lookup.** A custom field can look a movie up by its disc's barcode or by a typed title (`GET /api/basil/lookup/movies/{barcode or title}`). A barcode goes to the barcode catalogs (UPCitemdb knows DVDs and Blu-rays best); the shop's title is cleaned up ("The Matrix [10th Anniversary] [Blu-ray] [1999]" is The Matrix, Blu-ray, 1999) and looked up in TMDB when the admin has saved a TMDB key, or else in Wikidata, which needs none, matching on the year when there is one. It fills title, year, format, director, cast (the first five billed), runtime, genre, studio, cover (TMDB's poster, else the catalog's photo), the IMDb ID and a link to its IMDb page. An answer built on TMDB's data carries an `attribution` (TMDB's logo and notice), which TMDB's terms ask apps to show.
 - **TMDB key.** The admin page's Product lookup card takes a TMDB API key or read access token (`tmdb_api_key` in `PUT /api/admin/settings`, kept in `data/basil-settings.json`; `BASIL_TMDB_API_KEY` works too). It is never sent to clients. `GET /api/admin/tmdb` says whether there is one, and `/api/system/info` lists the `tmdb` feature while there is, for apps to show TMDB's notice in their About. No schema change ([sabourinj/Basil#38](https://github.com/sabourinj/Basil/issues/38)).
