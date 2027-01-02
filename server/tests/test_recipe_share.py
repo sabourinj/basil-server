@@ -2,9 +2,12 @@
 
 import base64
 import io
+import re
 import uuid
+from urllib.parse import urljoin, urlsplit
 
 import pytest
+import segno
 
 from basil_server.config import Config
 from conftest import Api
@@ -193,11 +196,68 @@ def test_the_page_is_served_without_a_sign_in(api, client, recipe):
 	# Relative URLs, so it works behind a proxy's path; the recipe itself comes from the API, not the page
 	assert "'../api/basil/shared/'" in page.text and "'/api/" not in page.text
 	assert 'Pancakes' not in page.text
-	assert 'Made with' in page.text and 'https://github.com/sabourinj/Basil' in page.text
+	# Basil's site, not its GitHub repository
+	assert 'Made with' in page.text and "'https://sabourinj.github.io/Basil/'" in page.text
+	assert 'github.com/sabourinj' not in page.text
+	# Cooking mode shows the recipe's picture, as Basil Web's does
+	assert "'/picture?size=1200'" in page.text and 'cook-pic' in page.text
 	assert 'window.print()' in page.text
-	# The fonts and the sprig it uses are public too
-	anonymous(client, '/logo.png')
-	anonymous(client, '/assets/fonts/PlusJakartaSans.ttf')
+	# The font and the sprig it uses are public too, under /share/
+	assert anonymous(client, '/share/assets/logo.png').headers['content-type'] == 'image/png'
+	assert anonymous(client, '/share/assets/PlusJakartaSans.ttf').headers['content-type'] == 'font/ttf'
+	anonymous(client, '/share/assets/basil.db', 404)
+	anonymous(client, '/share/assets/..%2Flogo.png', 404)
+
+
+def test_everything_the_page_loads_is_under_share_or_api(api, client, recipe):
+	"""A proxy such as Cloudflare Access lets /share and /api through without a sign-in and nothing else, so every
+	file the page loads, resolved against its own address, must be under /share/ (the API under /api/)."""
+	token = api.put(f'/basil/recipes/{recipe}/share', expect=200)['token']
+	page = anonymous(client, f'/share/{token}').text
+	here = f'https://basil.example.org/share/{token}'
+	refs = re.findall(r'(?:src|href)="([^"]+)"', page) + re.findall(r'url\("([^"]+)"\)', page)
+	assets = []
+	for ref in refs:
+		if ref.startswith('${BASIL}') or ref.startswith('#'):
+			continue  # Basil's site, a link away
+		ref = ref.replace('${esc(api)}', f'../api/basil/shared/{token}').replace('${esc(encodeURIComponent(token))}', token)
+		assert '${' not in ref, f'{ref}: add it to this test, resolved'
+		url = urljoin(here, ref)
+		assert url.startswith('https://basil.example.org/'), url
+		assets.append(urlsplit(url).path)
+	assert '/share/assets/logo.png' in assets and '/share/assets/PlusJakartaSans.ttf' in assets and f'/share/{token}/qr.svg' in assets
+	for path in assets:
+		assert path.startswith('/share/') or path.startswith('/api/'), path
+		if not path.startswith('/api/'):
+			anonymous(client, path)
+
+
+def test_an_assets_path_is_never_a_token(client):
+	anonymous(client, '/share/assets', 404)
+
+
+def test_the_printed_page_has_a_qr_code_back_to_the_share(api, client, config, recipe):
+	token = api.put(f'/basil/recipes/{recipe}/share', expect=200)['token']
+	page = anonymous(client, f'/share/{token}').text
+	assert 'Scan for this recipe' in page
+	svg = anonymous(client, f'/share/{token}/qr.svg')
+	assert svg.headers['content-type'].startswith('image/svg+xml') and '<svg' in svg.text
+	# Only for a share that exists: it makes no QR codes of anything else
+	anonymous(client, '/share/not-a-token/qr.svg', 404)
+	api.delete(f'/basil/recipes/{recipe}/share', expect=200)
+	anonymous(client, f'/share/{token}/qr.svg', 404)
+
+
+def test_the_qr_code_carries_the_public_address(api, client, config, recipe, monkeypatch):
+	token = api.put(f'/basil/recipes/{recipe}/share', expect=200)['token']
+	made = []
+	real = segno.make
+	monkeypatch.setattr(segno, 'make', lambda content, **kw: made.append(content) or real(content, **kw))
+	anonymous(client, f'/share/{token}/qr.svg')
+	assert made[-1] == f'http://testserver/share/{token}'
+	Config(config.data_dir).save_server_settings({'public_url': 'https://basil.example.org/'})
+	anonymous(client, f'/share/{token}/qr.svg')
+	assert made[-1] == f'https://basil.example.org/share/{token}'
 
 
 def test_the_feature_is_listed(api):
