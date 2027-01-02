@@ -4,6 +4,8 @@
 
 - **The shared recipe page links to Basil's site.** "Made with Basil", "get it for your kitchen" and the logo go to https://sabourinj.github.io/Basil/ rather than the GitHub repository, and a printed card names `sabourinj.github.io/Basil` ([sabourinj/Basil#36](https://github.com/sabourinj/Basil/issues/36)).
 - **Cooking mode on the shared recipe page shows its picture**, as Basil Web's does: the left third of the screen, beside the steps, on a wide screen, and a slice behind the header, fading into the page, on a phone.
+- **The shared recipe page loads everything from under `/share/`.** Its logo and font come from `/share/assets/logo.png` and `/share/assets/PlusJakartaSans.ttf`, so a proxy such as Cloudflare Access can let only `/share` and `/api` through without a sign-in and the page still shows Basil's logo and type. `/logo.png` and `/assets/fonts/...` stay for the admin page.
+- **A printed shared recipe carries a QR code back to it.** Download PDF puts a small QR code, "Scan for this recipe", in the title's corner. It's drawn by the server (`GET /share/{token}/qr.svg`, with segno, already a dependency) for a share that exists only, and points to the server's Public address, or to the address the page was opened at when none is set.
 
 ## 0.9.0
 

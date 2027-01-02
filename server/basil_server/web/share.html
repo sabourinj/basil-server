@@ -6,12 +6,13 @@
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <title>A recipe shared with Basil</title>
-<link rel="icon" href="../logo.png">
+<link rel="icon" href="assets/logo.png">
 <style>
 /* A recipe someone shared (routers/web.py, /share/<token>): its card, cooking mode and a printable page, for
    anyone with the link. Light, in Basil's purples and type, so it reads and prints well. Every URL is
-   relative (../api, ../logo.png), so the page works at the server's own address and behind a proxy's path. */
-@font-face { font-family:"Plus Jakarta Sans"; src:url("../assets/fonts/PlusJakartaSans.ttf") format("truetype");
+   relative, so the page works at the server's own address and behind a proxy's path, and everything it loads is
+   under /share/ (assets/..., <token>/qr.svg) or /api, the two a proxy lets through without a sign-in. */
+@font-face { font-family:"Plus Jakarta Sans"; src:url("assets/PlusJakartaSans.ttf") format("truetype");
              font-weight:200 800; font-display:swap; }
 :root { --plum:#5D3A50; --plum-2:#422939; --mauve:#8E6C88; --ink:#2A1C25; --muted:#6F5E69; --line:#E8DFE5;
         --paper:#FBF8FA; --card:#fff; --leaf:#4F7A3A;
@@ -75,6 +76,8 @@ footer { margin-top:2.5rem; text-align:center; color:var(--muted); font-size:.9r
 .made img { height:.95rem; }
 .made b { color:var(--plum); }
 footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
+/* The printed page's way back to the recipe: a small QR code in the title's corner, on paper only */
+.qr { display:none; margin:0; }
 
 .notice { text-align:center; padding:3rem 1.5rem; }
 .notice h1 { font-size:1.5rem; }
@@ -142,6 +145,8 @@ footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
   h2 { color:var(--plum); margin-top:1.2rem; }
   footer { margin-top:1.5rem; }
   .made { padding:0; }
+  .qr { display:block; float:right; width:2.4cm; margin:0 0 .3cm .5cm; text-align:center; font-size:7.5pt; color:var(--muted); }
+  .qr img { display:block; width:100%; height:auto; }
   .made::after { content:" \00B7  sabourinj.github.io/Basil"; color:var(--muted); }
 }
 </style>
@@ -194,7 +199,7 @@ footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
 
 	const madeWith = `
 		<footer>
-			<a class="made" href="${BASIL}" target="_blank" rel="noopener noreferrer"><img src="../logo.png" alt="">Made with <b>Basil</b></a>
+			<a class="made" href="${BASIL}" target="_blank" rel="noopener noreferrer"><img src="assets/logo.png" alt="">Made with <b>Basil</b></a>
 			<p>Basil keeps a household's pantry, meal plan, shopping and recipes on its own server. It's free and open source: <a href="${BASIL}" target="_blank" rel="noopener noreferrer">get it for your kitchen</a>.</p>
 		</footer>`;
 
@@ -235,12 +240,13 @@ footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
 		document.title = `${r.name} · shared with Basil`;
 		$('app').innerHTML = `
 			<div class="top">
-				<a class="brand" href="${BASIL}" target="_blank" rel="noopener noreferrer" aria-label="Basil"><span>Basil</span><img src="../logo.png" alt=""></a>
+				<a class="brand" href="${BASIL}" target="_blank" rel="noopener noreferrer" aria-label="Basil"><span>Basil</span><img src="assets/logo.png" alt=""></a>
 				<small>A recipe shared with you</small>
 			</div>
 			<article class="hero">
 				${r.picture ? `<img src="${esc(api)}/picture?size=1200" alt="" onerror="this.remove()">` : ''}
 				<div class="body">
+					<figure class="qr"><img src="${esc(encodeURIComponent(token))}/qr.svg" alt="">Scan for this recipe</figure>
 					<h1>${esc(r.name)}</h1>
 					<p class="sub">${esc(r.ingredients.length)} ingredient${r.ingredients.length === 1 ? '' : 's'}${r.steps.length ? ` · ${r.steps.length} step${r.steps.length === 1 ? '' : 's'}` : ''}</p>
 					<div class="actions">
