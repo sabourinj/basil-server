@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A purchase settles its shopping list item.** Buying a product (`POST /api/stock/products/{id}/add`, transaction type purchase) lowers the amount of its not-yet-done shopping list item by what was bought, converted to the item's unit, and ticks it (done) once that's covered, leaving its amount as it was. The item can be the product's own, or else its parent's ("Tortilla Chips" on the list, "Café Style Tortilla Chips" bought). If more than one list has it, a paired Capture's or Bulk panel's own list comes first, then the default list, then the lowest. Undoing the purchase gives the item back what it took off and unticks it if the purchase ticked it. What each purchase did is kept in the new `basil_purchase_list_items` table (migration 9042), which an import from grocy leaves empty. Offered as the `purchase_settles_list` feature, so clients only refresh the list (sabourinj/Basil#40).
+
 ## 0.8.51
 
 - **Activity filters work like a custom list's.** `GET /api/basil/activity` takes several people (`user`, repeated; `none` for entries with no one, like the school menu sync's) and several devices (`via`, repeated; `via_none=1` for entries with no device); each filter keeps entries matching any of its values. New: `since` and `until` (days, YYYY-MM-DD) and `q`, words to find in what an entry says, its detail, who and the device. Offered as the `activity_filters_2` feature.

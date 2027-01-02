@@ -284,7 +284,85 @@ class StockService:
 				self._print_stock_label(details, product_id, stock_id, entry, best_before_date)
 
 		compact_stock_entries(self.db, product_id)
+		if transaction_type == TRANSACTION_TYPE_PURCHASE:
+			self._settle_list_item(product, amount, transaction_id)
 		return transaction_id
+
+	# ------------------------------------------------------------------ purchases settle the shopping list
+
+	def _preferred_list_id(self) -> int:
+		"""The list a purchase settles first: a paired Capture's or Bulk panel's own list, otherwise the default one."""
+		from . import devices
+		device = devices.device_for_key(self.db, self.ctx.key)
+		if device is not None:
+			try:
+				return int(device['settings'].get('shopping_list_id') or 1)
+			except (TypeError, ValueError):
+				pass
+		return 1
+
+	def _to_item_unit(self, product: dict, amount: float, item: dict, item_product: dict) -> float:
+		"""[amount] of [product] in its stock unit, in the list item's unit. The item counts in its own qu_id, or
+		its product's purchase unit without one (as the apps show it). No conversion known: one for one."""
+		to_qu = item.get('qu_id') if item.get('qu_id') not in (None, '', -1) else item_product.get('qu_id_purchase')
+		from_qu = product['qu_id_stock']
+		if to_qu is None or int(to_qu) == int(from_qu):
+			return amount
+		for pid in (product['id'], item_product['id']):
+			conv = self._conversion(pid, from_qu, to_qu)
+			if conv is not None:
+				return amount * float(conv['factor'])
+		return amount
+
+	def _settle_list_item(self, product: dict, amount: float, transaction_id: str):
+		"""A purchase settles the product's shopping list item: the same product's first, otherwise its parent's
+		(the list holds "Tortilla Chips", the purchase is a kind of them). Of several lists, the preferred one
+		(_preferred_list_id), then the lowest. It lowers the item's amount by what was bought, in the item's unit,
+		or ticks it (done = 1, amount kept) once that's covered. basil_purchase_list_items (migration 9042)
+		remembers what it did, so undoing the purchase puts the item back (sabourinj/Basil#40)."""
+		preferred = self._preferred_list_id()
+		item = None
+		for pid in (product['id'], product.get('parent_product_id')):
+			if not pid:
+				continue
+			item = self.db.one(
+				'''SELECT * FROM shopping_list WHERE product_id = ? AND IFNULL(done, 0) = 0
+				ORDER BY CASE WHEN shopping_list_id = ? THEN 0 ELSE 1 END, shopping_list_id, id LIMIT 1''', [pid, preferred])
+			if item is not None:
+				break
+		if item is None:
+			return
+		item_product = product if item['product_id'] == product['id'] else self.db.get('products', item['product_id'])
+		bought = self._to_item_unit(product, amount, item, item_product)
+		wanted = float(item['amount'] or 0)
+		if bought >= wanted - EPSILON:
+			self.db.update('shopping_list', item['id'], {'done': 1})
+			taken, ticked = 0.0, 1
+		else:
+			self.db.update('shopping_list', item['id'], {'amount': wanted - bought})
+			taken, ticked = bought, 0
+		self.db.execute('''INSERT OR REPLACE INTO basil_purchase_list_items (transaction_id, shopping_list_row_id, amount, ticked)
+			VALUES (?, ?, ?, ?)''', [transaction_id, item['id'], taken, ticked])
+
+	def _unsettle_list_item(self, transaction_id):
+		"""A purchase undone: the list item it settled (_settle_list_item) gets back what it took off, and is
+		unticked if the purchase ticked it. Whatever else changed on the item since stays."""
+		if not transaction_id:
+			return
+		row = self.db.one('SELECT * FROM basil_purchase_list_items WHERE transaction_id = ?', [transaction_id])
+		if row is None:
+			return
+		self.db.execute('DELETE FROM basil_purchase_list_items WHERE transaction_id = ?', [transaction_id])
+		item = self.db.get('shopping_list', row['shopping_list_row_id'])
+		if item is None:
+			return
+		changes = {}
+		if row['amount']:
+			changes['amount'] = float(item['amount'] or 0) + float(row['amount'])
+		if row['ticked']:
+			changes['done'] = 0
+		if changes:
+			self.db.update('shopping_list', item['id'], changes)
 
 	def _print_stock_label(self, details, product_id, stock_id, entry, due_date):
 		if not self.config['FEATURE_FLAG_LABEL_PRINTER'] or not self.config['LABEL_PRINTER_RUN_SERVER']:
@@ -714,6 +792,8 @@ class StockService:
 					db.update('stock', row['id'], {'amount': row['amount'] - to_remove})
 					to_remove = 0
 			self._mark_undone(log['id'])
+			if ttype == TRANSACTION_TYPE_PURCHASE:
+				self._unsettle_list_item(log['transaction_id'])
 		elif ttype == TRANSACTION_TYPE_CONSUME or (ttype == TRANSACTION_TYPE_INVENTORY_CORRECTION and amount < 0):
 			db.insert('stock', {
 				'product_id': log['product_id'], 'amount': amount * -1, 'best_before_date': log['best_before_date'],

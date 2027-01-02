@@ -86,6 +86,9 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				# several people and devices at once, no one and no device, since/until days and q words
 				('activity_filters_2', True),
 				('chore_log_delete', True),  # POST /api/basil/chores/executions/delete
+				# a purchase lowers or ticks its product's (or parent's) shopping list item, and undoing it puts the
+				# item back (migration 9042): clients only refresh the list
+				('purchase_settles_list', True),
 				# meal_plan rows' basil_school, /api/basil/school-meals (migrations 9020, 9021)
 				('school_meals', True),
 				# /api/basil/recipes/{id}/steps and POST /api/basil/recipes (migration 9023)

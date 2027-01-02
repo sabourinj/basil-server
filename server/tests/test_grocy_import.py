@@ -198,10 +198,12 @@ def test_import_from_grocy(grocy, client, config):
 	pets_here = admin.post('/objects/userentities', {'name': 'pets', 'caption': 'Pets'})['created_object_id']
 	admin.put('/basil/me/views', {'stock_sort': 'name', 'entities': {str(pets_here): 'list', str(pets_here - 1): 'tiles'}}, expect=200)
 
-	# What Basil remembers of its own data (migrations 9036 and 9041): a leftover eaten and deleted, the meal one marked
+	# What Basil remembers of its own data (migrations 9036, 9041 and 9042): a leftover eaten and deleted, the meal one marked
 	con = sqlite3.connect(config.db_path)
 	con.execute("INSERT INTO basil_removed_products (id, name, qu_id_stock, leftover) VALUES (9999, 'Old chili', 1, 1)")
 	con.execute("INSERT INTO basil_leftover_meals (transaction_id, meal_plan_id) VALUES ('old', 9999)")
+	# ...and the list item a purchase settled (9042)
+	con.execute("INSERT INTO basil_purchase_list_items (transaction_id, shopping_list_row_id, amount, ticked) VALUES ('old', 9999, 0, 1)")
 	con.commit()
 	con.close()
 
@@ -328,6 +330,7 @@ def test_import_from_grocy(grocy, client, config):
 	con = sqlite3.connect(config.db_path)
 	assert con.execute('SELECT COUNT(*) FROM basil_removed_products').fetchone()[0] == 0
 	assert con.execute('SELECT COUNT(*) FROM basil_leftover_meals').fetchone()[0] == 0
+	assert con.execute('SELECT COUNT(*) FROM basil_purchase_list_items').fetchone()[0] == 0
 	con.close()
 
 	# The data from before is in the backup

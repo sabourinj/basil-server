@@ -66,9 +66,10 @@ LEFT_BEHIND_FIELD_ENTITIES = grocy_tasks.GROCY_TABLES
 CLEARED = TABLES + (
 	'users', 'user_permissions', 'basil_module_access', 'basil_user_preferences', 'basil_entity_views', 'basil_item_codes', 'basil_recipe_steps', 'basil_product_review', 'basil_activity_origin', 'user_settings', 'userfield_values', 'api_keys', 'sessions',
 	'cache__quantity_unit_conversions_resolved', 'cache__products_average_price', 'cache__products_last_purchased',
-	# After products and meal_plan, whose delete triggers fill the first (9036) and empty the second (9041):
+	# After products, meal_plan and shopping_list, whose delete triggers fill the first (9036) and empty the others
+	# (9041, 9042):
 	# what Basil's own data remembered means nothing to grocy's
-	'basil_removed_products', 'basil_leftover_meals',
+	'basil_removed_products', 'basil_leftover_meals', 'basil_purchase_list_items',
 )
 
 # grocy's cache tables and the views they're filled from (as in grocy's migrations 225 and 226)
