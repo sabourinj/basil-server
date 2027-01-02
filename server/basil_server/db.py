@@ -83,6 +83,7 @@ class Database:
 		self._user_setting = user_setting
 		self.conn.create_function('grocy_user_setting', 1, self._grocy_user_setting)
 		self._tx_depth = 0
+		self._restore_mtime = None  # set by restore_changed_time inside a transaction, applied once it commits
 		self.origin = None  # set by a request's Ctx: gives (user_id, via) for the rows it adds (ORIGIN_TABLES)
 
 	def set_user_setting_resolver(self, resolver):
@@ -121,9 +122,11 @@ class Database:
 		except BaseException:
 			self._tx_depth = 0
 			self.conn.execute('ROLLBACK')
+			self._apply_restore()
 			raise
 		self._tx_depth = 0
 		self.conn.execute('COMMIT')
+		self._apply_restore()
 
 	# ------------------------------------------------------------------ queries
 
@@ -193,7 +196,17 @@ class Database:
 		return os.path.getmtime(self.path)
 
 	def restore_changed_time(self, mtime: float):
+		"""Puts the file's modification time back to [mtime]. Inside a transaction the write only reaches the
+		file at COMMIT, which would move it again, so it waits until then."""
+		if self._tx_depth > 0:
+			self._restore_mtime = mtime if self._restore_mtime is None else min(self._restore_mtime, mtime)
+			return
 		os.utime(self.path, (time.time(), mtime))
+
+	def _apply_restore(self):
+		mtime, self._restore_mtime = self._restore_mtime, None
+		if mtime is not None:
+			os.utime(self.path, (time.time(), mtime))
 
 
 # ---------------------------------------------------------------------- migrations
