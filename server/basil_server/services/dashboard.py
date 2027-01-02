@@ -16,11 +16,15 @@ Stock figures, by stock entry (a purchase is one entry, however much it was):
   which were consumed as spoiled. Thrown out, as a share: of the entries finished (used or thrown out).
 * Used in time: of the entries with a due date that were used or thrown out, the ones only ever used, and
   on or before that date.
+* Shared with Open Food Facts (sabourinj/Basil#54), where the server has an OFF account or has shared before:
+  the barcodes that got something (sent or partial) from basil_off_contributions (migration 9044), on the OFF
+  server in use, so tries on staging don't count toward production. The detail adds the photos and the total.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import json
 from collections import defaultdict
 
 from ..db import Database
@@ -152,7 +156,31 @@ def _stock_figures(db: Database, start: str, end: str) -> dict:
 		'dated': len(dated), 'in_time': len(in_time), 'purchases': bought, 'entries': entries}
 
 
-def stock_section(db: Database, p: dict) -> dict:
+def _off_figures(db: Database, host: str, start: str, end: str) -> dict:
+	rows = db.query('''SELECT barcode, images FROM basil_off_contributions
+		WHERE server = ? AND status IN ('sent', 'partial') AND date(created) BETWEEN ? AND ?''', [host, start, end])
+	photos = 0
+	for r in rows:
+		try:
+			photos += len(json.loads(r['images'] or '{}') or {})
+		except (TypeError, ValueError):
+			pass
+	return {'products': len({r['barcode'] for r in rows}), 'photos': photos}
+
+
+def off_kpi(db: Database, p: dict, host: str) -> dict | None:
+	"""Shared with Open Food Facts: barcodes in the period, beside the one before; None if nothing was ever shared
+	and the server has no account."""
+	now = _off_figures(db, host, p['from'], p['to'])
+	was = _off_figures(db, host, p['previous_from'], p['previous_to'])
+	total = db.scalar('''SELECT COUNT(DISTINCT barcode) FROM basil_off_contributions
+		WHERE server = ? AND status IN ('sent', 'partial')''', [host]) or 0
+	photos = f"{now['photos']} {'photo' if now['photos'] == 1 else 'photos'}"
+	return kpi('off_shared', 'Shared with Open Food Facts', 'count', now['products'], was['products'], 'up',
+		detail=f'{photos} · {total} in all')
+
+
+def stock_section(db: Database, p: dict, off_host: str | None = None) -> dict:
 	now = _stock_figures(db, p['from'], p['to'])
 	was = _stock_figures(db, p['previous_from'], p['previous_to'])
 	kpis = [
@@ -166,6 +194,8 @@ def stock_section(db: Database, p: dict) -> dict:
 		kpi('bought', 'Bought', 'count', now['bought'], was['bought']),
 		kpi('used', 'Used', 'count', now['used'], was['used']),
 	]
+	if off_host:
+		kpis.append(off_kpi(db, p, off_host))
 
 	index = _bucket_of(p)
 	n = len(p['buckets'])
@@ -280,13 +310,24 @@ def entity_section(db: Database, entity: dict, p: dict) -> dict:
 
 # ------------------------------------------------------------------------------------------------ all
 
+def _off_host(ctx) -> str | None:
+	"""The OFF server to count for, where the server has an account or has shared before (the figure stays after
+	the account is removed)."""
+	from . import off_contribute
+	host = off_contribute.server(ctx.config)
+	if off_contribute.configured(ctx.config):
+		return host
+	row = ctx.db.one("SELECT 1 AS x FROM basil_off_contributions WHERE server = ? AND status IN ('sent', 'partial') LIMIT 1", [host])
+	return host if row else None
+
+
 def dashboard(ctx, days=30, to=None) -> dict:
 	"""What the caller may see: stock if they can view it (and the server has it on), and each entity on the
 	dashboard that they can view."""
 	p = period(days, to)
 	sections = []
 	if ctx.config['FEATURE_FLAG_STOCK'] and module_access.at_least(ctx.users.module_level('stock'), 'view'):
-		sections.append(stock_section(ctx.db, p))
+		sections.append(stock_section(ctx.db, p, _off_host(ctx)))
 	for e in ctx.db.query('SELECT * FROM userentities WHERE show_on_dashboard = 1 ORDER BY COALESCE(caption, name) COLLATE NOCASE'):
 		if module_access.at_least(ctx.users.module_level(module_access.entity_module(e['id'])), 'view'):
 			sections.append(entity_section(ctx.db, e, p))

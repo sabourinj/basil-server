@@ -20,10 +20,12 @@ import re
 
 import httpx
 
-from ..config import VERSION
+from ..config import DEFAULT_USER_AGENT
 from . import variable_measure
 
-USER_AGENT = f'BasilServer/{VERSION} (+https://github.com/sabourinj/basil-server)'
+# UPCitemdb gets this one; Open Food Facts and Open Products Facts get the server's own, with the admin's contact
+# email (Config.off_user_agent), as OFF asks
+USER_AGENT = DEFAULT_USER_AGENT
 TIMEOUT = 10
 OFF_FIELDS = 'product_name,product_name_en,generic_name,brands,categories,quantity,image_front_small_url,image_url'
 # EAN-8 to GTIN-14, and the 6-digit UPC-E
@@ -82,8 +84,9 @@ def _text(value) -> str:
 	return str(value or '').strip()
 
 
-def _open_facts(client: httpx.Client, host: str, source: str, code: str) -> dict | None:
-	res = client.get(f'https://{host}/api/v2/product/{code}.json', params={'fields': OFF_FIELDS})
+def _open_facts(client: httpx.Client, host: str, source: str, code: str, user_agent: str | None) -> dict | None:
+	res = client.get(f'https://{host}/api/v2/product/{code}.json', params={'fields': OFF_FIELDS},
+		headers={'User-Agent': user_agent or USER_AGENT})
 	if res.status_code == 404:
 		return None
 	res.raise_for_status()
@@ -106,7 +109,7 @@ def _open_facts(client: httpx.Client, host: str, source: str, code: str) -> dict
 
 
 def _upcitemdb(client: httpx.Client, code: str) -> dict | None:
-	res = client.get('https://api.upcitemdb.com/prod/trial/lookup', params={'upc': code})
+	res = client.get('https://api.upcitemdb.com/prod/trial/lookup', params={'upc': code}, headers={'User-Agent': USER_AGENT})
 	if res.status_code == 404:
 		return None
 	res.raise_for_status()
@@ -127,9 +130,11 @@ def _upcitemdb(client: httpx.Client, code: str) -> dict | None:
 	}
 
 
-def lookup(code: str, client: httpx.Client | None = None, order: list[str] | None = None) -> tuple[dict | None, bool]:
+def lookup(code: str, client: httpx.Client | None = None, order: list[str] | None = None,
+		user_agent: str | None = None) -> tuple[dict | None, bool]:
 	"""(what a catalog knows, None if none does; whether every catalog that didn't know it failed to answer).
-	order: the catalogs' ids to ask, in order (providers() gives the admin's); all of them if left out."""
+	order: the catalogs' ids to ask, in order (providers() gives the admin's); all of them if left out.
+	user_agent: what Open Food Facts and Open Products Facts are told (config.off_user_agent)."""
 	if variable_measure.is_store_label(code):
 		# Only the store knows its own labels
 		return None, False
@@ -137,8 +142,8 @@ def lookup(code: str, client: httpx.Client | None = None, order: list[str] | Non
 	client = client or httpx.Client(timeout=TIMEOUT, headers={'User-Agent': USER_AGENT}, follow_redirects=True)
 	failures = 0
 	ask = {
-		'openfoodfacts': lambda: _open_facts(client, 'world.openfoodfacts.org', 'openfoodfacts', code),
-		'openproductsfacts': lambda: _open_facts(client, 'world.openproductsfacts.org', 'openproductsfacts', code),
+		'openfoodfacts': lambda: _open_facts(client, 'world.openfoodfacts.org', 'openfoodfacts', code, user_agent),
+		'openproductsfacts': lambda: _open_facts(client, 'world.openproductsfacts.org', 'openproductsfacts', code, user_agent),
 		'upcitemdb': lambda: _upcitemdb(client, code),
 	}
 	sources = [ask[pid] for pid in (list(PROVIDERS) if order is None else order) if pid in ask]

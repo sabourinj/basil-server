@@ -140,6 +140,16 @@
 	GET  /api/basil/shared/{token}                                no key: a shared recipe's card (name, servings,
 	                                                              ingredients, steps), for the page at /share/{token}
 	GET  /api/basil/shared/{token}/picture?size=                  no key: its picture
+	GET  /api/basil/off/products/{id}                             {"product_id", "name", "server", "prefill", "offer", "barcodes":
+	                                                              [{"barcode", "known", "off", "missing_fields", "missing_images",
+	                                                              "would_fill", "contributions", "declined", "offer"}]}: what Open
+	                                                              Food Facts has for the product and what Basil would fill
+	                                                              (feature "off_contribute": the admin set up an OFF account;
+	                                                              migration 9044, services/off_contribute.py). Needs Manage on stock
+	POST /api/basil/off/products/{id}                             {"barcode", "product_name", "brands", "quantity", "lang",
+	                                                              "photos": {"front", "ingredients", "nutrition"}, "confirmed": true}:
+	                                                              sends OFF what it lacks, a front photo required -> {"status", ...}
+	POST /api/basil/off/products/{id}/decline                     {"barcode"?}: Not this one -> {"barcodes"}
 """
 
 from __future__ import annotations
@@ -153,7 +163,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 
 from ..apidoc import (Attributions, BarcodeHit, BulkItems, ConfigVersion, Dashboard, DashboardInsights, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
 	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, PeoplePreview, RecipeFromIdea,
-	AmountCheckAction, AmountChecks,
+	AmountCheckAction, AmountChecks, OffDecline, OffDeclined, OffPreview, OffSend, OffSent,
 	ProductsReviewed, ProductsReviewedResult, RecentCount, RecentProducts, Activity, ChoreExecutionsDelete, ChoreExecutionsDeleted,
 	RecipeMade, RecipeRequest, RecipeRequests, RecipeShare, RecipeSteps, RecipeStepsChange, SchoolMealKids, SharedRecipe,
 	SchoolMealKidsChange, SchoolMealShow, SchoolMealShown, Start, Views, doc, query)
@@ -163,7 +173,7 @@ from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
 from ..services.chores import ChoresService
 from ..services.files import FilesService, content_type
-from ..services import (activity, apikeys, attributions, bulk, catalogs, dashboard, dashboard_insights, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_shares, recipe_steps,
+from ..services import (activity, apikeys, attributions, bulk, catalogs, dashboard, dashboard_insights, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, off_contribute, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_shares, recipe_steps,
 	school_menus, userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
@@ -235,7 +245,7 @@ def barcode_lookup(barcode: str, request: Request, ctx: Ctx = Depends(get_ctx)):
 		return _error(404, f"{code} is a store's own label (deli, meat or bakery counter), which no catalog knows.")
 	# Tests point this at fake catalogs instead of the network
 	hit, unreachable = catalogs.lookup(code, getattr(request.app.state, 'catalog_http_client', None),
-		[p['id'] for p in on])
+		[p['id'] for p in on], ctx.config.off_user_agent)
 	if hit:
 		return hit
 	if unreachable:
@@ -635,6 +645,60 @@ def recent_products_reviewed(body: dict = Depends(json_body), ctx: Ctx = Depends
 	with ctx.db.transaction():
 		done = product_review.mark_reviewed(ctx.db, ctx.user_id, ids)
 	return {'reviewed': done, 'count': product_review.count(ctx.db)}
+
+
+# ------------------------------------------------------------------ sharing with Open Food Facts
+
+def _off_product(ctx: Ctx, product_id: int) -> dict:
+	"""The product, for someone who looks products over (Manage on stock), on a server with an OFF account."""
+	ctx.require_module('stock', 'manage')
+	if not off_contribute.configured(ctx.config):
+		raise GrocyError('Sharing with Open Food Facts is off on this server. An admin can set up an account for it on '
+			'the admin page.', 404)
+	row = ctx.db.one('SELECT id, name, brand FROM products WHERE id = ?', [product_id])
+	if row is None:
+		raise GrocyError(f'There is no product {product_id}', 404)
+	return row
+
+
+def _off_client(request: Request, ctx: Ctx) -> off_contribute.Client:
+	# Tests point this at a fake Open Food Facts instead of the network
+	return off_contribute.Client(ctx.config, getattr(request.app.state, 'off_http_client', None))
+
+
+@router.get('/off/products/{product_id}', **doc(OffPreview, tag='Open Food Facts',
+	summary='What Open Food Facts has for a product\'s barcodes, and what Basil would fill', errors=(401, 403, 404)))
+def off_preview(product_id: int, request: Request, ctx: Ctx = Depends(get_ctx)):
+	"""Asks OFF about each of the product's barcodes (one read each): what it has, which fields and photos it
+	lacks, Basil's values for those, and earlier contributions. Needs Manage on stock; feature "off_contribute"."""
+	row = _off_product(ctx, product_id)
+	return off_contribute.preview(ctx.db, ctx.config, row, _off_client(request, ctx))
+
+
+@router.post('/off/products/{product_id}', **doc(OffSent, body=OffSend, tag='Open Food Facts',
+	summary='Send Open Food Facts what the package says, with a front photo', errors=(400, 401, 403, 404, 409, 502)))
+def off_send(product_id: int, request: Request, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	"""Makes the product on OFF, or adds the fields and photos OFF lacks; never overwrites what OFF has. A front
+	photo and "confirmed": true are required. 409 when there's nothing left to send; 502 when OFF can't be
+	reached or refuses (recorded as failed). Needs Manage on stock."""
+	row = _off_product(ctx, product_id)
+	req = off_contribute.clean_send(body, ctx.db, row['id'])
+	try:
+		return off_contribute.send(ctx.db, ctx.config, row['id'], req, _off_client(request, ctx), ctx.user_id)
+	except off_contribute.OffError as ex:
+		log.warning('Open Food Facts: %s', ex)
+		return _error(502, str(ex))
+
+
+@router.post('/off/products/{product_id}/decline', **doc(OffDeclined, body=OffDecline, tag='Open Food Facts',
+	summary='Not this one: stop offering the product', errors=(400, 401, 403, 404)))
+def off_decline(product_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	row = _off_product(ctx, product_id)
+	code = body.get('barcode')
+	if code is not None and not isinstance(code, str):
+		raise GrocyError('barcode must be text')
+	with ctx.db.transaction():
+		return {'barcodes': off_contribute.decline(ctx.db, ctx.config, row['id'], code.strip() if code else None, ctx.user_id)}
 
 
 # ------------------------------------------------------------------ chore log

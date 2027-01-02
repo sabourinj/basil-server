@@ -12,21 +12,22 @@ from urllib.parse import urlparse
 
 import httpx
 
-from ..config import VERSION
+from ..config import DEFAULT_USER_AGENT
 from ..errors import GrocyError
 from . import product_review, variable_measure
 from .files import FilesService
 
-USER_AGENT = f'BasilServer/{VERSION} (grocy-compatible server)'
+USER_AGENT = DEFAULT_USER_AGENT  # callers pass config.off_user_agent, with the admin's contact email
 REQUIRED = ('name', 'location_id', 'qu_id_purchase', 'qu_id_stock', '__qu_factor_purchase_to_stock', '__barcode')
 
 
-def open_food_facts(barcode: str, locale: str, locations: list[dict], quantity_units: list[dict], user_settings: dict) -> dict | None:
+def open_food_facts(barcode: str, locale: str, locations: list[dict], quantity_units: list[dict], user_settings: dict,
+		user_agent: str = USER_AGENT) -> dict | None:
 	localized = 'product_name_' + (locale or 'en')[:2]
 	code = re.sub(r'[^0-9]', '', barcode)
 	try:
 		res = httpx.get(f'https://world.openfoodfacts.org/api/v2/product/{code}',
-			params={'fields': f'product_name,image_url,{localized}'}, headers={'User-Agent': USER_AGENT}, timeout=15)
+			params={'fields': f'product_name,image_url,{localized}'}, headers={'User-Agent': user_agent}, timeout=15)
 	except httpx.HTTPError as ex:
 		raise GrocyError(f'Barcode lookup failed: {ex}')
 	if res.status_code == 404:
@@ -88,17 +89,18 @@ def lookup(ctx, barcode: str) -> dict | None:
 		return None  # a store's own label: no catalog knows it
 	locations = ctx.db.query('SELECT * FROM locations WHERE active = 1')
 	units = ctx.db.query('SELECT * FROM quantity_units WHERE active = 1')
-	output = plugin(barcode, ctx.config['DEFAULT_LOCALE'], locations, units, ctx.users.get_settings())
+	output = plugin(barcode, ctx.config['DEFAULT_LOCALE'], locations, units, ctx.users.get_settings(),
+		user_agent=ctx.config.off_user_agent)
 	if output is not None:
 		validate(output, locations, units)
 	return output
 
 
-def fetch_image(url: str) -> tuple[bytes, str] | None:
-	"""(bytes, extension) for an http(s) or data: image URL, or None."""
+def fetch_image(url: str, user_agent: str = USER_AGENT) -> tuple[bytes, str] | None:
+	"""(bytes, extension) for an http(s) or data: image URL, or None. The URL is Open Food Facts' picture."""
 	try:
 		if re.match(r'^https?://', url):
-			res = httpx.get(url, headers={'User-Agent': USER_AGENT}, timeout=15, follow_redirects=True)
+			res = httpx.get(url, headers={'User-Agent': user_agent}, timeout=15, follow_redirects=True)
 			res.raise_for_status()
 			ext = urlparse(url).path.rsplit('.', 1)[-1] if '.' in urlparse(url).path.rsplit('/', 1)[-1] else ''
 			if not ext and res.headers.get('content-type'):

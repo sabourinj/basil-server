@@ -251,7 +251,7 @@ def _book_catalogs(client: httpx.Client, isbn: str, config) -> dict | None:
 	on = [p['id'] for p in catalogs.providers(config) if p['on']]
 	if not on:
 		return None
-	hit, unreachable = catalogs.lookup(isbn13(isbn), client, on)
+	hit, unreachable = catalogs.lookup(isbn13(isbn), client, on, config.off_user_agent)
 	if unreachable:
 		raise httpx.ConnectError('no catalog answered')
 	if not hit:
@@ -261,7 +261,7 @@ def _book_catalogs(client: httpx.Client, isbn: str, config) -> dict | None:
 
 def _products(client: httpx.Client, code: str, config) -> dict | None:
 	on = [p['id'] for p in catalogs.providers(config) if p['on']]
-	hit, unreachable = catalogs.lookup(code, client, on)
+	hit, unreachable = catalogs.lookup(code, client, on, config.off_user_agent)
 	if unreachable:
 		raise httpx.ConnectError('no catalog answered')
 	if not hit:

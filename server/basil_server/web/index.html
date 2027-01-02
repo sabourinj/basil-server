@@ -345,6 +345,7 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
   <symbol id="i-accounts" viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></symbol>
   <symbol id="i-ai" viewBox="0 0 24 24"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></symbol>
   <symbol id="i-lookup" viewBox="0 0 24 24"><path d="M2 5h2v14H2zm3 0h1v14H5zm2 0h3v14H7zm4 0h1v14h-1zm3 0h2v14h-2zm3 0h1v14h-1zm2 0h3v14h-3z"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></symbol>
   <symbol id="i-account" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/></symbol>
   <symbol id="i-devices" viewBox="0 0 24 24"><path d="M4 6h18V4H4c-1.1 0-2 .9-2 2v11H0v3h14v-3H4V6zm19 2h-6c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V9c0-.55-.45-1-1-1zm-1 9h-4v-7h4v7z"/></symbol>
   <symbol id="i-printer" viewBox="0 0 24 24"><path d="M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z"/></symbol>
@@ -440,6 +441,26 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
       knows it. Drag a catalog by its handle, or use the arrow keys on the handle, to change the order. With every
       catalog off, unknown barcodes are added by hand. The server asks; the barcode is all it sends.</p>
     <ol class="providers" id="lookup-providers"></ol>
+  </details>
+
+  <details class="card fold" id="off-card" data-fold="off" hidden>
+    <summary><h2><svg class="hi" aria-hidden="true"><use href="#i-share"/></svg>Open Food Facts</h2><span class="sum" id="off-sum"></span></summary>
+    <p class="hint" style="margin-top:0">With an account here, whoever looks products over in Activity review can share a
+      product with <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>: its name,
+      brand and quantity as printed, and photos of the package they take then. Make one account for this household on
+      Open Food Facts and give its username (not its email address). The password stays on this server. The contact
+      email goes in every request to Open Food Facts, lookups included, so they can reach you if something goes wrong.</p>
+    <form id="off-form" autocomplete="off">
+      <input id="off-user" placeholder="Open Food Facts username" spellcheck="false" autocomplete="off" aria-label="Open Food Facts username">
+      <span class="pw"><input id="off-pass" type="password" placeholder="Password" autocomplete="new-password"
+        aria-label="Open Food Facts password"><button type="button" class="show" aria-label="Show password"></button></span>
+      <input id="off-email" type="email" placeholder="Contact email" spellcheck="false" autocomplete="off" aria-label="Contact email">
+      <label class="check"><input type="checkbox" id="off-staging"> Staging server (to try it out)</label>
+      <div class="form-actions"><button class="secondary">Save</button>
+        <button type="button" class="secondary" id="off-test">Test sign-in</button>
+        <button type="button" class="secondary" id="off-clear" hidden>Remove account</button></div>
+    </form>
+    <p class="hint" id="off-status"></p>
   </details>
   </div>
 
@@ -917,12 +938,13 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
     $('ai-card').hidden = !me.is_admin;
     $('lookup-card').hidden = !me.is_admin;
     showLookup(me.barcode_providers);
+    $('off-card').hidden = !me.is_admin;
     $('printer-card').hidden = !me.is_admin;
     showPrinter(me.label_printer);
     $('mqtt-card').hidden = !me.is_admin;
     $('school-card').hidden = !me.is_admin;
     $('devices-card').hidden = !me.is_admin;
-    if (me.is_admin) await loadGemini();
+    if (me.is_admin) await Promise.all([loadGemini(), loadOff()]);
     await Promise.all([me.is_admin ? loadUsers() : null, me.is_admin ? loadGrocyImport() : null,
       me.is_admin ? loadDatabase() : null, me.is_admin ? loadBackups() : null, me.is_admin ? loadMqtt() : null, me.is_admin ? loadDevices() : null,
       me.is_admin ? loadSchool() : null]);
@@ -1734,6 +1756,47 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
     if (!confirm('Remove the Gemini key? Basil apps without their own key lose their AI features.')) return;
     await saveGeminiKey('');
     flash('Gemini key removed.');
+  }));
+
+  // ------------------------------------------------------------ open food facts
+
+  async function loadOff() {
+    var off = await api('GET', 'admin/off');
+    summarize('off', off.configured, off.configured ? off.user_id + (off.staging ? ' · staging' : '') : '');
+    $('off-user').value = off.user_id || '';
+    $('off-pass').value = '';
+    $('off-pass').placeholder = off.configured ? 'Password (saved; type to change)' : 'Password';
+    $('off-email').value = off.contact_email || '';
+    $('off-staging').checked = !!off.staging;
+    $('off-clear').hidden = off.source !== 'settings';
+    $('off-status').textContent = (!off.configured ? 'No account: Share with Open Food Facts stays hidden in the apps. '
+      : off.source === 'environment' ? 'The account comes from BASIL_OFF_USER_ID and BASIL_OFF_PASSWORD. ' : '') +
+      'Requests to Open Food Facts say: ' + off.user_agent;
+  }
+
+  $('off-form').addEventListener('submit', action(async function () {
+    var body = { off_user_id: $('off-user').value.trim(), off_contact_email: $('off-email').value.trim(),
+      off_staging: $('off-staging').checked };
+    if ($('off-pass').value) body.off_password = $('off-pass').value;
+    if (!body.off_user_id) throw new Error('Give the account’s username, or Remove account to clear it.');
+    await api('PUT', 'admin/settings', body);
+    hidePasswords($('off-form'));
+    await loadOff();
+    flash('Open Food Facts account saved.');
+  }));
+
+  $('off-test').addEventListener('click', action(async function () {
+    $('off-status').textContent = 'Signing in…';
+    var r = await api('POST', 'admin/off/test');
+    $('off-status').textContent = r.ok ? 'Signed in to ' + r.server + '.'
+      : r.server + ' refused the username or password.';
+  }));
+
+  $('off-clear').addEventListener('click', action(async function () {
+    if (!confirm('Remove the Open Food Facts account? Share with Open Food Facts disappears from the apps.')) return;
+    await api('PUT', 'admin/settings', { off_user_id: '' });
+    await loadOff();
+    flash('Open Food Facts account removed.');
   }));
 
   // ---------------------------------------------------------------- users

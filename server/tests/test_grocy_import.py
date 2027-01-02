@@ -15,6 +15,7 @@ from basil_server.config import Config
 from basil_server.services.grocy_import import NATIVE_FIELDS, TABLES, native_field
 
 from conftest import Api
+from test_off_contribute import FakeOff
 from test_web import session_api
 
 PNG = base64.b64decode(
@@ -204,6 +205,8 @@ def test_import_from_grocy(grocy, client, config):
 	con.execute("INSERT INTO basil_leftover_meals (transaction_id, meal_plan_id) VALUES ('old', 9999)")
 	# ...and the list item a purchase settled (9042)
 	con.execute("INSERT INTO basil_purchase_list_items (transaction_id, shopping_list_row_id, amount, ticked) VALUES ('old', 9999, 0, 1)")
+	# ...and a product shared with Open Food Facts (9044): the imported milk has that barcode
+	con.execute("INSERT INTO basil_off_contributions (product_id, barcode, status) VALUES (1, '4006381333931', 'sent')")
 	con.commit()
 	con.close()
 	# A recipe shared as a public link (migration 9043)
@@ -336,10 +339,18 @@ def test_import_from_grocy(grocy, client, config):
 	assert con.execute('SELECT COUNT(*) FROM basil_purchase_list_items').fetchone()[0] == 0
 	# Grocy has no sharing: imported recipes start unshared, and the link shared before stops working
 	assert con.execute('SELECT COUNT(*) FROM basil_recipe_shares').fetchone()[0] == 0
+	# Grocy has no Open Food Facts record: nothing imported counts as shared, so the milk is offered again
+	assert con.execute('SELECT COUNT(*) FROM basil_off_contributions').fetchone()[0] == 0
 	con.close()
 	assert client.get(f'/api/basil/shared/{old_token}').status_code == 404
 	normal = [r for r in api.get('/objects/recipes') if r['type'] == 'normal']
 	assert normal and all(api.get(f"/basil/recipes/{r['id']}/share")['shared'] is False for r in normal)
+	# ...and, with an Open Food Facts account, the imported milk (a barcode OFF doesn't know) is offered
+	client.app.state.off_http_client = httpx.Client(transport=httpx.MockTransport(FakeOff()))
+	admin.put('/admin/settings', {'off_user_id': 'basil-kitchen', 'off_password': 'secret-pw'})
+	milk_id = [b['product_id'] for b in api.get('/objects/product_barcodes') if b['barcode'] == '4006381333931'][0]
+	offered = admin.get(f'/basil/off/products/{milk_id}')
+	assert offered['offer'] is True and offered['barcodes'][0]['contributions'] == []
 
 	# The data from before is in the backup
 	backup = config.data_dir / 'backups'
