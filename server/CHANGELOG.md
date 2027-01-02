@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A recipe imported from a photo or file makes no products.** `POST /api/basil/recipes` takes `"create_products": false`: an ingredient no product matches is kept as a text-only ingredient instead of becoming a new product in stock. A recipe's text-only ingredients are in the new `basil_recipe_text_ingredients` table (migration 9045), read and saved at `GET`/`PUT /api/basil/recipes/{id}/text-ingredients`, and advertised as the `recipe_text_ingredients` feature. No stock is checked for them. Copying a recipe copies them, deleting it deletes them, and the shared recipe page lists them. Import from Grocy leaves the table empty, since grocy's ingredients are all products. Meal ideas still make products for what's missing.
+- **Recipe ingredients link to generic products.** An ingredient matching a brand ("Large Brown Eggs") is linked to its generic product (Eggs), so every brand's stock counts for the recipe, and where several products match, a generic one wins.
+- **A count reads with its ingredient's word.** "6 tortillas" of a product kept in packs, with no unit for one tortilla, still only checks that a pack is in stock, but now reads "6 tortillas" rather than a bare "6".
+
 ## 0.10.2
 
 - **Dashboard Insights understand generic products** ([#72](https://github.com/sabourinj/Basil/issues/72)). A generic product with a minimum (Distilled Water, say) was called out of stock while its brands were on the shelf, and one brand of milk was "due for a restock" right after another brand was bought. What Insights reads below the minimum is now the shopping list's missing products, which count a generic product's brands, and how often something is bought counts its brands together, with what's on hand now.

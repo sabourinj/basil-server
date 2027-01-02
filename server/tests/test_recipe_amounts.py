@@ -83,7 +83,8 @@ def test_a_count_of_packs_only_checks_some_is_in_stock(api, units, loc):
 	pos = {p['product_id']: p for p in api.get(f'/objects/recipes_pos?query[]=recipe_id={rid}')}
 	for pid in (nuggets, onions):
 		assert pos[pid]['only_check_single_unit_in_stock'] == 1 and float(pos[pid]['amount']) == 1
-	assert pos[nuggets]['variable_amount'] == '6' and pos[onions]['variable_amount'] == '2'
+	# A count reads with its ingredient's word (9045)
+	assert pos[nuggets]['variable_amount'] == '6 chicken nuggets' and pos[onions]['variable_amount'] == '2 onions'
 	# A new product from a count is made in pieces, so the count stays a count
 	limes = api.get(f"/objects/products/{out['ingredients'][2]['product_id']}")
 	assert limes['qu_id_stock'] == units['Piece'] and not pos[limes['id']]['only_check_single_unit_in_stock']
