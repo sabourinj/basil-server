@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Cooking mode on the shared recipe page is Basil Web's.** It had its own plainer look (a "Step 1 of 4" label, Back and Next text buttons, a drawer of ingredients). It now looks and works like Basil Web's cooking mode: its dark plum, each step under a big numbered badge, round previous and next buttons with a dot per step between them (tap a dot to jump to it), a last "Enjoy your …!" slide, the step following your finger as you swipe, the ingredients sliding up over the step (ticks shared with the card), full screen where the browser allows it, and the same keys (arrows, Home, End, I, Esc).
+- **The shared recipe page goes dark with the phone or computer.** When the system is in dark mode, the card takes Basil Web's dark plum (the deep purple background, its surfaces and text, and the green accent on buttons and amounts). It stays light otherwise, and Download PDF always prints light.
+
 ## 0.10.2
 
 - **Dashboard Insights understand generic products** ([#72](https://github.com/sabourinj/Basil/issues/72)). A generic product with a minimum (Distilled Water, say) was called out of stock while its brands were on the shelf, and one brand of milk was "due for a restock" right after another brand was bought. What Insights reads below the minimum is now the shopping list's missing products, which count a generic product's brands, and how often something is bought counts its brands together, with what's on hand now.
