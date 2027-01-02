@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.1
 
 - **The admin page's Status no longer says Healthy while backups fail.** A last backup that wasn't copied to the cloud target (an expired Google Drive connection, say) is a warning, one that wasn't saved at all needs attention, and no backup for more than twice the schedule's interval (plus a day) is a warning. Each says why, from the backup's own message.
 
