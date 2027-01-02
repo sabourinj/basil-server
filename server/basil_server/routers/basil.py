@@ -173,7 +173,7 @@ from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
 from ..services.chores import ChoresService
 from ..services.files import FilesService, content_type
-from ..services import (activity, apikeys, attributions, bulk, catalogs, dashboard, dashboard_insights, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, off_contribute, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_shares, recipe_steps,
+from ..services import (activity, apikeys, attributions, bulk, catalogs, dashboard, dashboard_insights, devices, field_log, field_lookup, gemini, gs1, item_codes, labels, module_access, off_contribute, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_shares, recipe_steps,
 	school_menus, userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
@@ -232,13 +232,14 @@ def device_heartbeat(request: Request, body: dict = Depends(json_body), ctx: Ctx
 	return {'config_version': device['config_version']}
 
 
-@router.get('/barcode-lookup/{barcode}', **doc(BarcodeHit, tag='Lookups', summary='What the public product catalogs know about a barcode', errors=(400, 401, 404, 502)))
+@router.get('/barcode-lookup/{barcode:path}', **doc(BarcodeHit, tag='Lookups', summary='What the public product catalogs know about a barcode', errors=(400, 401, 404, 502)))
 def barcode_lookup(barcode: str, request: Request, ctx: Ctx = Depends(get_ctx)):
 	on = [p for p in catalogs.providers(ctx.config) if p['on']]
 	if not on:
 		return _error(404, 'Looking up unknown barcodes is off on this server. An admin can turn it on under Product '
 			'lookup on the admin page.')
 	code = barcode.strip()
+	code = gs1.gtin_of(code) or code  # a GS1 QR or Data Matrix code: the catalogs are asked about its GTIN
 	if not catalogs.valid_barcode(code):
 		return _error(400, f'{code} is not a product barcode (6 to 14 digits)')
 	if variable_measure.is_store_label(code):

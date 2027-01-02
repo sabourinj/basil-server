@@ -10,7 +10,7 @@ from ..db import quote_ident
 from ..deps import get_ctx, json_body
 from ..errors import GrocyError, NotFound
 from ..query import filtered, query_list
-from ..services import field_log, field_lookup, item_codes, leftover_pictures, module_access, people_field, product_review, school_menus, userfields, variable_measure
+from ..services import field_log, field_lookup, gs1, item_codes, leftover_pictures, module_access, people_field, product_review, school_menus, userfields, variable_measure
 from ..services.files import FilesService
 from ..services.stock import StockService
 
@@ -132,6 +132,14 @@ def _userfield_ref(entity: str) -> str:
 	return 'stock_id' if entity == 'stock' else 'id'
 
 
+def _gs1_to_gtin(body: dict):
+	"""A GS1 QR or Data Matrix code saved as a barcode is saved as the GTIN inside, the form every scan of
+	the product finds (services/gs1.py)."""
+	gtin = gs1.gtin_of(str(body.get('barcode') or '')) if 'barcode' in body else None
+	if gtin is not None:
+		body['barcode'] = gtin
+
+
 def _check_store_label(ctx: Ctx, row: dict):
 	"""A store label's item belongs to one product: every package of it scans to that product, so a
 	second product can't take another package's barcode."""
@@ -216,6 +224,7 @@ def add_object(entity: str, body: dict = Depends(json_body), ctx: Ctx = Depends(
 	_clean_userfield(entity, body)
 	with ctx.db.transaction():
 		if entity == 'product_barcodes':
+			_gs1_to_gtin(body)
 			_check_store_label(ctx, body)
 		if entity == 'userfields':
 			field_log.check_type(body)
@@ -251,6 +260,7 @@ def edit_object(entity: str, object_id: str, body: dict = Depends(json_body), ct
 		if entity == 'userentities':
 			item_codes.check_prefix_change(ctx.db, current, body)
 		if entity == 'product_barcodes':
+			_gs1_to_gtin(body)
 			_check_store_label(ctx, {**current, **body})
 		if entity == 'meal_plan':
 			body.pop('basil_school', None)
