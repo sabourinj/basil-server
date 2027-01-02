@@ -59,13 +59,14 @@ def post_pdf(client, key, rid, body, page=0):
 		headers={'GROCY-API-KEY': key, 'Content-Type': 'application/pdf'})
 
 
-CARD = pdf([
+CARD_PAGES = [
 	# The card's front: a logo, the dish photo and an icon
 	[(jpeg(150, 120, 'blue'), 150, 120, 20, 700, 60, 48), (jpeg(1200, 1200, 'orange'), 1200, 1200, 300, 300, 280, 280),
 		(jpeg(140, 100, 'gray'), 140, 100, 40, 40, 30, 20)],
 	# The back: step photos, smaller
 	[(jpeg(538, 364, 'green'), 538, 364, 40, 500, 200, 135), (jpeg(538, 364, 'red'), 538, 364, 320, 500, 200, 135)],
-])
+]
+CARD = pdf(CARD_PAGES)
 
 
 def test_the_largest_photo_on_the_page_becomes_the_picture(api, client):
@@ -77,6 +78,15 @@ def test_the_largest_photo_on_the_page_becomes_the_picture(api, client):
 	got = client.get('/api/files/recipepictures/' + base64.b64encode(name.encode()).decode(), headers={"GROCY-API-KEY": api.key})
 	pic = Image.open(io.BytesIO(got.content))
 	assert pic.size == (1024, 1024) and pic.getpixel((512, 512))[0] > 200  # the orange photo, shrunk to 1024
+
+
+def test_without_a_page_the_largest_photo_in_the_pdf(api, client):
+	rid = recipe(api)
+	back_first = pdf([CARD_PAGES[1], CARD_PAGES[0]])
+	res = client.post(f'/api/basil/recipes/{rid}/picture-from-pdf', content=back_first, headers={'GROCY-API-KEY': api.key, 'Content-Type': 'application/pdf'})
+	assert res.status_code == 200, res.text
+	got = client.get('/api/files/recipepictures/' + base64.b64encode(res.json()['picture_file_name'].encode()).decode(), headers={'GROCY-API-KEY': api.key})
+	assert Image.open(io.BytesIO(got.content)).size == (1024, 1024)  # the dish on the second page, not a step photo
 
 
 def test_another_page(api, client):

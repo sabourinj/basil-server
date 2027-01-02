@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **A recipe imported from a PDF gets its dish photo too.** When Gemini says the finished dish is pictured on a page of an imported PDF (a meal kit's recipe card, say), the apps send the PDF to the new `POST /api/basil/recipes/{id}/picture-from-pdf?page=N` (feature `recipe_pdf_picture`), which takes the largest photo embedded in that page, at most 1024 px, as the recipe's picture. A scanned PDF, one image a page, gives none. Uses pypdf, a new dependency.
+- **A recipe imported from a PDF gets its dish photo too.** When Gemini says the finished dish is pictured in an imported PDF (a meal kit's recipe card, say), the apps send the PDF to the new `POST /api/basil/recipes/{id}/picture-from-pdf` (feature `recipe_pdf_picture`), which takes the largest photo embedded in it (or in one page, with `?page=N`), at most 1024 px, as the recipe's picture: a recipe card's dish photo is its biggest. A scanned PDF, one image a page, gives none. Uses pypdf, a new dependency.
 
 ## 0.11.0
 

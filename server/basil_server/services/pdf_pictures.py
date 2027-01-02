@@ -1,7 +1,8 @@
 """A recipe's picture from a PDF (a meal kit's recipe card, say): the largest photo embedded in the page Gemini
-said shows the finished dish. The apps can't draw a PDF page to cut the photo from, as they do from a picture,
-but a PDF made by a publisher keeps its photos as images of their own, the dish's the biggest on its page. A
-scanned PDF, one image per page, gives the whole page, so a page image is only taken when it's not the page itself.
+said shows the finished dish, or in the whole PDF. The apps can't draw a PDF page to cut the photo from, as they do
+from a picture, but a PDF made by a publisher keeps its photos as images of their own, the dish's the biggest (a
+meal kit's card: the dish on the front, smaller step photos on the back). A scanned PDF, one image per page, gives
+the whole page, so a page image is only taken when it's not the page itself.
 """
 
 from __future__ import annotations
@@ -20,8 +21,9 @@ MIN_SIDE = 200  # px: smaller is an icon or a logo
 MAX_SIDE = 1024  # px: recipe pictures are kept this size at most, as the apps save them
 
 
-def dish_photo(pdf: bytes, page: int):
-	"""The largest image embedded in that page (0-based) as a PIL image, or None when it has none big enough."""
+def dish_photo(pdf: bytes, page: int | None = None):
+	"""The largest image embedded in that page (0-based), or in any page with None, as a PIL image; None when there's
+	none big enough."""
 	from pypdf import PdfReader
 	from pypdf.errors import PdfReadError
 
@@ -29,11 +31,25 @@ def dish_photo(pdf: bytes, page: int):
 		reader = PdfReader(io.BytesIO(pdf))
 		if reader.is_encrypted:
 			reader.decrypt('')
-		if not 0 <= page < len(reader.pages):
+		if page is not None and not 0 <= page < len(reader.pages):
 			return None
-		images = list(reader.pages[page].images)
+		pages = [reader.pages[page]] if page is not None else list(reader.pages)
 	except (PdfReadError, ValueError, KeyError, TypeError) as e:
 		raise GrocyError(f"That PDF couldn't be read: {e}")
+	best = None
+	for p in pages:
+		pick = _largest(p)
+		if pick is not None and (best is None or pick.size[0] * pick.size[1] > best.size[0] * best.size[1]):
+			best = pick
+	return best
+
+
+def _largest(page):
+	"""A page's largest image big enough to be a photo, unless it's the page itself (a scan)."""
+	try:
+		images = list(page.images)
+	except (ValueError, KeyError, TypeError):
+		return None
 	best = None
 	for im in images:
 		try:
@@ -47,13 +63,13 @@ def dish_photo(pdf: bytes, page: int):
 			best = pic
 	if best is not None and len(images) == 1:
 		# One image filling the page: a scan, not a photo of the dish
-		box = reader.pages[page].mediabox
+		box = page.mediabox
 		if abs(best.size[0] / best.size[1] - float(box.width) / float(box.height)) < 0.03:
 			return None
 	return best
 
 
-def save_recipe_picture(db, storage_path, recipe_id: int, pdf: bytes, page: int) -> dict:
+def save_recipe_picture(db, storage_path, recipe_id: int, pdf: bytes, page: int | None = None) -> dict:
 	"""Sets the recipe's picture to the dish photo on that page. -> {"picture_file_name"}; 404 when there's none."""
 	recipe = db.get('recipes', recipe_id)
 	if recipe is None:
@@ -64,7 +80,7 @@ def save_recipe_picture(db, storage_path, recipe_id: int, pdf: bytes, page: int)
 		raise GrocyError('That PDF is too large')
 	pic = dish_photo(pdf, page)
 	if pic is None:
-		raise GrocyError('No photo was found on that page of the PDF', 404)
+		raise GrocyError('No photo was found in the PDF', 404)
 	pic = pic.convert('RGB')
 	pic.thumbnail((MAX_SIDE, MAX_SIDE))
 	out = io.BytesIO()

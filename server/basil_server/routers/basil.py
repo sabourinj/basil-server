@@ -112,8 +112,8 @@
 	                                                              recipe's ingredients linked to no product (feature
 	                                                              "recipe_text_ingredients"); PUT saves the list
 	                                                              (see services/recipe_text_ingredients.py)
-	POST /api/basil/recipes/{id}/picture-from-pdf?page=N          the PDF as the body: the largest photo embedded in that
-	                                                              page becomes the recipe's picture -> {"picture_file_name"}
+	POST /api/basil/recipes/{id}/picture-from-pdf[?page=N]        the PDF as the body: the largest photo embedded in it (or
+	                                                              in page N) becomes the recipe's picture -> {"picture_file_name"}
 	                                                              (feature "recipe_pdf_picture"; see services/pdf_pictures.py)
 	GET  /api/basil/products/recent                               {"count", "items": [{"id", "name", "brand", "product_group_id",
 	                                                              "location_id", "picture_file_name", "active", "created",
@@ -832,12 +832,13 @@ def recipe_text_ingredients_put(recipe_id: int, body: dict = Depends(json_body),
 
 
 @router.post('/recipes/{recipe_id}/picture-from-pdf', **doc(RecipePicture, tag='Recipes', raw_body='application/pdf',
-	summary="The recipe's picture from a PDF: the largest photo on a page", errors=(400, 401, 403, 404),
-	params=[query('page', 'The page the dish photo is on, from 0 (Gemini\'s "photo.page" when importing)', {'type': 'integer'})]))
-def recipe_picture_from_pdf(recipe_id: int, page: int = 0, body: bytes = Depends(raw_body), ctx: Ctx = Depends(get_ctx)):
+	summary="The recipe's picture from a PDF: its largest photo", errors=(400, 401, 403, 404),
+	params=[query('page', 'Only this page, from 0; every page without it', {'type': 'integer'})]))
+def recipe_picture_from_pdf(recipe_id: int, page: int | None = None, body: bytes = Depends(raw_body), ctx: Ctx = Depends(get_ctx)):
 	"""For a recipe imported from a PDF: the apps can't cut the dish photo out of a PDF page as they do from a
-	picture, so the server takes the largest image embedded in the page Gemini named, at most 1024 px, as the
-	recipe's picture. 404 when the page has none (a scanned PDF is one image a page: that's not taken)."""
+	picture, so the server takes the largest image embedded in the PDF (or in one page of it), at most 1024 px, as
+	the recipe's picture: a recipe card's dish photo is its biggest. 404 when there's none (a scanned PDF is one image
+	a page: that's not taken)."""
 	ctx.require_module('recipes', 'edit')
 	with ctx.db.transaction():
 		return pdf_pictures.save_recipe_picture(ctx.db, ctx.config.storage_path, recipe_id, body, page)
