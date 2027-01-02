@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The apps can credit the outside sources in use.** `GET /api/basil/attributions` lists each one with what Basil has from it, who to credit, its licence and a link, for Settings › About › Attributions: the barcode catalogs that are on (Open Food Facts and Open Products Facts ask for their name, a link and their licence: ODbL, photos CC BY-SA), the databases a custom list's field looks codes up in (Open Library and Google Books, MusicBrainz and the Cover Art Archive, NHTSA's vPIC, Crossref), Gemini while the server has a key, and the school menu services a school uses. A source not in use isn't listed. Offered as the `attributions` feature.
+
 ## 0.8.52
 
 - **Recipes can be shared as a public link** ([sabourinj/Basil#36](https://github.com/sabourinj/Basil/issues/36)). `PUT /api/basil/recipes/{id}/share` gives a recipe an unguessable link (the same one each time), `GET` reads it and `DELETE` stops sharing it. Anyone with the link sees the recipe card, with a cooking mode, at `/share/{token}` without signing in; `GET /api/basil/shared/{token}` and its `/picture` answer without a key and show only the recipe itself. Shares are kept in the new `basil_recipe_shares` table (migration 9043), which an import from grocy empties: imported recipes start unshared. Offered as the `recipe_share` feature.
