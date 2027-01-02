@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.2
 
 - **Dashboard Insights understand generic products** ([#72](https://github.com/sabourinj/Basil/issues/72)). A generic product with a minimum (Distilled Water, say) was called out of stock while its brands were on the shelf, and one brand of milk was "due for a restock" right after another brand was bought. What Insights reads below the minimum is now the shopping list's missing products, which count a generic product's brands, and how often something is bought counts its brands together, with what's on hand now.
 - **Adding products below their minimum to the shopping list is one setting for the whole household** ([#73](https://github.com/sabourinj/Basil/issues/73)). It was kept per person, so whether a product went on the list depended on who used it up, and no Basil app showed the setting. The admin page's new Shopping list card turns it on and picks the list; after any change to stock or products, whoever makes it, what's below its minimum goes on that list, and a generic product counts its brands' stock. Turning it on adds what's already short. Import from Grocy takes the grocy account's setting, and a server that had it on for someone keeps it on.
