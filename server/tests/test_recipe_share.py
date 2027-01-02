@@ -193,7 +193,11 @@ def test_the_page_is_served_without_a_sign_in(api, client, recipe):
 	# Relative URLs, so it works behind a proxy's path; the recipe itself comes from the API, not the page
 	assert "'../api/basil/shared/'" in page.text and "'/api/" not in page.text
 	assert 'Pancakes' not in page.text
-	assert 'Made with' in page.text and 'https://github.com/sabourinj/Basil' in page.text
+	# Basil's site, not its GitHub repository
+	assert 'Made with' in page.text and "'https://sabourinj.github.io/Basil/'" in page.text
+	assert 'github.com/sabourinj' not in page.text
+	# Cooking mode shows the recipe's picture, as Basil Web's does
+	assert "'/picture?size=1200'" in page.text and 'cook-pic' in page.text
 	assert 'window.print()' in page.text
 	# The fonts and the sprig it uses are public too
 	anonymous(client, '/logo.png')

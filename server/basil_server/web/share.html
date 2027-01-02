@@ -83,9 +83,25 @@ footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
 @keyframes shine { to { background-position:-200% 0; } }
 
 /* Cooking mode: one step at a time, big, full screen */
-.cook { position:fixed; inset:0; z-index:10; background:var(--plum-2); color:#fff; display:flex; flex-direction:column;
-        padding:max(1rem, env(safe-area-inset-top)) 1.25rem max(1rem, env(safe-area-inset-bottom)); }
+.cook { position:fixed; inset:0; z-index:10; background:var(--plum-2); color:#fff; display:flex; }
 .cook[hidden] { display:none; }
+.cook .main { flex:1; min-width:0; display:flex; flex-direction:column; position:relative;
+        padding:max(1rem, env(safe-area-inset-top)) 1.25rem max(1rem, env(safe-area-inset-bottom)); }
+/* The recipe's picture, as Basil Web's cooking mode has it: the left third, beside the steps, where there's room;
+   a slice behind the header on a phone, fading into the page */
+.cook .pic { display:none; }
+.cook .pic img { width:100%; height:100%; object-fit:cover; display:block; }
+@media (min-width:760px) and (min-aspect-ratio:1/1) {
+  .cook.has-pic .pic { display:block; flex:0 0 33.333%; overflow:hidden; background:var(--plum); }
+}
+@media not ((min-width:760px) and (min-aspect-ratio:1/1)) {
+  /* Half again as tall as the header and progress bar it sits behind, so the picture shows */
+  .cook.has-pic .pic { display:block; position:absolute; top:0; left:0; right:0; overflow:hidden;
+        height:calc(max(1rem, env(safe-area-inset-top)) + 6.5rem); }
+  .cook.has-pic .pic::after { content:''; position:absolute; inset:0;
+        background:linear-gradient(to bottom, rgba(0,0,0,.55) 0%, color-mix(in srgb, var(--plum-2) 60%, transparent) 45%, var(--plum-2) 100%); }
+  .cook.has-pic .progress { margin-bottom:2.25rem; }
+}
 .cook .bar { display:flex; align-items:center; gap:.75rem; }
 .cook .bar .title { flex:1; min-width:0; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:.85; }
 .cook .round { background:transparent; border-color:rgba(255,255,255,.25); color:#fff; }
@@ -126,7 +142,7 @@ footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
   h2 { color:var(--plum); margin-top:1.2rem; }
   footer { margin-top:1.5rem; }
   .made { padding:0; }
-  .made::after { content:" \00B7  github.com/sabourinj/Basil"; color:var(--muted); }
+  .made::after { content:" \00B7  sabourinj.github.io/Basil"; color:var(--muted); }
 }
 </style>
 </head>
@@ -134,6 +150,8 @@ footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
 <main id="app"><div class="skeleton" aria-label="Loading the recipe"></div></main>
 
 <div class="cook" id="cook" hidden role="dialog" aria-modal="true" aria-label="Cooking mode">
+  <div class="pic" id="cook-pic"></div>
+  <div class="main">
   <div class="bar">
     <button class="round" data-act="cook-close" title="Leave cooking mode (Esc)" aria-label="Leave cooking mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div class="title" id="cook-title"></div>
@@ -149,6 +167,7 @@ footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
     <button class="btn" data-act="cook-prev" id="cook-prev">Back</button>
     <button class="btn primary" data-act="cook-next" id="cook-next">Next</button>
   </div>
+  </div>
 </div>
 
 <script>
@@ -158,7 +177,7 @@ footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
 	// The link's last segment is its token; the recipe is at ../api/basil/shared/<token>
 	const token = decodeURIComponent(location.pathname.replace(/\/+$/, '').split('/').pop() || '');
 	const api = '../api/basil/shared/' + encodeURIComponent(token);
-	const BASIL = 'https://github.com/sabourinj/Basil';
+	const BASIL = 'https://sabourinj.github.io/Basil/';
 	const $ = (id) => document.getElementById(id);
 	const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 	const nf = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
@@ -270,10 +289,24 @@ footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
 		step = Math.min(step, recipe.steps.length - 1);
 		$('cook').hidden = false;
 		$('cook-title').textContent = recipe.name;
+		showCookPicture();
 		document.body.style.overflow = 'hidden';
 		drawStep();
 		keepAwake();
 		$('cook-next').focus();
+	}
+
+	// Once per page: the picture the card already loaded, beside the steps (or behind the header on a phone)
+	function showCookPicture()
+	{
+		const box = $('cook-pic');
+		if (!recipe.picture || box.firstChild) return;
+		const img = new Image();
+		img.alt = '';
+		img.onerror = () => { img.remove(); $('cook').classList.remove('has-pic'); };
+		img.src = api + '/picture?size=1200';
+		box.appendChild(img);
+		$('cook').classList.add('has-pic');
 	}
 
 	function closeCook()

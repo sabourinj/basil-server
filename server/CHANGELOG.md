@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **The shared recipe page links to Basil's site.** "Made with Basil", "get it for your kitchen" and the logo go to https://sabourinj.github.io/Basil/ rather than the GitHub repository, and a printed card names `sabourinj.github.io/Basil` ([sabourinj/Basil#36](https://github.com/sabourinj/Basil/issues/36)).
+- **Cooking mode on the shared recipe page shows its picture**, as Basil Web's does: the left third of the screen, beside the steps, on a wide screen, and a slice behind the header, fading into the page, on a phone.
+
 ## 0.9.0
 
 - **Movies lookup.** A custom field can look a movie up by its disc's barcode or by a typed title (`GET /api/basil/lookup/movies/{barcode or title}`). A barcode goes to the barcode catalogs (UPCitemdb knows DVDs and Blu-rays best); the shop's title is cleaned up ("The Matrix [10th Anniversary] [Blu-ray] [1999]" is The Matrix, Blu-ray, 1999) and looked up in TMDB when the admin has saved a TMDB key, or else in Wikidata, which needs none, matching on the year when there is one. It fills title, year, format, director, cast (the first five billed), runtime, genre, studio, cover (TMDB's poster, else the catalog's photo), the IMDb ID and a link to its IMDb page. An answer built on TMDB's data carries an `attribution` (TMDB's logo and notice), which TMDB's terms ask apps to show.
