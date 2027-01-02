@@ -340,7 +340,7 @@ def external_lookup(barcode: str, request: Request, ctx: Ctx = Depends(get_ctx))
 	output = barcode_lookup.lookup(ctx, barcode)
 	if output is None or not add:
 		return output
-	image = barcode_lookup.fetch_image(output['__image_url']) if output.get('__image_url') else None
+	image = barcode_lookup.fetch_image(output['__image_url'], ctx.config.off_user_agent) if output.get('__image_url') else None
 	with ctx.db.transaction():
 		return barcode_lookup.save_found_product(ctx, output, image, FilesService(ctx.config.storage_path))
 

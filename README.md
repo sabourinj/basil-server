@@ -306,6 +306,24 @@ request on with its key. Only listing models and `models/{model}:generateContent
 lists `gemini` in `server.features` when there's a key and the caller's user may use it; apps offer the server's
 Gemini only then, and a key saved in an app still comes first.
 
+### Sharing products with Open Food Facts
+
+An admin can set up one [Open Food Facts](https://world.openfoodfacts.org) account for the server on the admin page
+(username, password and a contact email; or `BASIL_OFF_USER_ID`, `BASIL_OFF_PASSWORD` and `BASIL_OFF_CONTACT_EMAIL`).
+`/api/system/info` then lists `off_contribute` in `server.features`, and Activity review offers **Share with Open
+Food Facts** on products with a barcode. The person sending reads the name, brand and quantity off the package and
+takes a front photo then (required; ingredients and nutrition photos are optional), as OFF's terms ask.
+
+* `GET /api/basil/off/products/{id}`: what OFF has for the product's barcodes, what it lacks, and Basil's values for it
+* `POST /api/basil/off/products/{id}`: `{"barcode", "product_name", "brands", "quantity", "photos": {"front", ...},
+  "confirmed": true}`. It makes the product on OFF, or adds the fields and photos OFF lacks. It never overwrites
+  what OFF has, and it refuses to send the same thing twice
+* `POST /api/basil/off/products/{id}/decline`: "Not this one"
+
+Each try goes in `basil_off_contributions`. The password never leaves the server. Every call to OFF, lookups
+included, sends `User-Agent: Basil/<version> (<contact email>)`. A **Staging server** switch sends contributions to
+`world.openfoodfacts.net` instead, to try it out.
+
 ### Looking up unknown barcodes
 
 `GET /api/basil/barcode-lookup/{barcode}` asks the catalogs an admin turned on (Open Food Facts, Open Products
@@ -449,6 +467,9 @@ GROCY_CURRENCY=EUR GROCY_DEFAULT_LOCALE=de basil-server serve
 | `BASIL_CERT_CHECK_SECONDS` | `3600` | How often to look for a renewed certificate |
 | `BASIL_PUBLIC_URL` | | Public address for QR codes, used when none is saved from the admin page |
 | `BASIL_GEMINI_API_KEY` | | Gemini key for Basil's apps, used when none is saved from the admin page |
+| `BASIL_OFF_USER_ID`, `BASIL_OFF_PASSWORD` | | The Open Food Facts account for sharing products, used when none is saved from the admin page |
+| `BASIL_OFF_CONTACT_EMAIL` | | The email in the User-Agent of every call to Open Food Facts |
+| `BASIL_OFF_STAGING` | `false` | Share with OFF's staging server instead |
 | `GROCY_DISABLE_AUTH` | `false` | Skip API keys and act as user 1. Only behind something that authenticates |
 | `GROCY_STOCK_BARCODE_LOOKUP_PLUGIN` | `OpenFoodFactsBarcodeLookupPlugin` | For `/stock/barcodes/external-lookup` |
 | `GROCY_FEATURE_FLAG_LABEL_PRINTER` | `false` | Basil's apps show print buttons, and purchases print automatic labels. On whenever the admin page sets a printer |

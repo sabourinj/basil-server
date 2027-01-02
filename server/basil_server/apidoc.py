@@ -341,6 +341,10 @@ class Settings(Model):
 		description='[{"id": "openfoodfacts", "on": true}, ...]: the catalogs\' order and switches')
 	barcode_lookup: bool | None = Field(None, description='From before 0.6.1: every catalog on or off')
 	label_printer_webhook: str | None = None
+	off_user_id: str | None = Field(None, description="The server's Open Food Facts account: its username, not its email")
+	off_password: str | None = Field(None, description='Its password: stored on the server, never returned')
+	off_contact_email: str | None = Field(None, description="What Open Food Facts' User-Agent names: Basil/<version> (<email>)")
+	off_staging: bool | None = Field(None, description="Send to OFF's staging server, world.openfoodfacts.net, to try it out")
 
 
 class GeminiStatus(Model):
@@ -348,6 +352,21 @@ class GeminiStatus(Model):
 	hint: str | None = Field(description="The key's last characters")
 	source: str | None
 	allowed_user_ids: list[int]
+
+
+class OffAccount(Model):
+	configured: bool = Field(description='A username and password are set: the off_contribute feature is on')
+	user_id: str | None
+	source: Literal['settings', 'environment'] | None = Field(description='The admin page, or BASIL_OFF_USER_ID and BASIL_OFF_PASSWORD')
+	contact_email: str | None
+	staging: bool
+	server: str
+	user_agent: str = Field(description='What every call to Open Food Facts says it is, reads included')
+
+
+class OffSignIn(Model):
+	ok: bool = Field(description='Open Food Facts took the username and password')
+	server: str
 
 
 class Allowed(Model):
@@ -691,6 +710,98 @@ class SharedRecipe(Model):
 	picture: bool = Field(description='It has a picture, at /basil/shared/{token}/picture')
 	ingredients: list[SharedIngredient]
 	steps: list[str] = Field(description='The instructions, in order, plain text')
+
+
+# ---------------------------------------------------------------- /api/basil/off: sharing with Open Food Facts
+
+OffField = Literal['product_name', 'brands', 'quantity']
+OffImage = Literal['front', 'ingredients', 'nutrition']
+
+
+class OffFields(Model):
+	product_name: str | None = Field(description="The product's name as printed on the package")
+	brands: str | None = Field(description='Brands, comma-separated')
+	quantity: str | None = Field(description='The package\'s quantity with its unit, as printed ("500 g")')
+
+
+class OffProductState(Model):
+	fields: dict[str, str | None] = Field(description='What OFF has for product_name, brands and quantity; null where it has nothing')
+	images: dict[str, bool] = Field(description='Whether OFF has a front, ingredients and nutrition photo')
+
+
+class OffContribution(Model):
+	id: int
+	barcode: str
+	status: Literal['sent', 'partial', 'failed', 'declined'] = Field(description='partial: the fields went but a photo '
+		"didn't; declined: someone chose Not this one")
+	fields: dict[str, str] = Field(description='Exactly what was sent')
+	images: list[str] = Field(description='The photos OFF took')
+	server: str
+	error: str | None
+	created: str
+	created_by: int | None
+	created_by_name: str | None
+
+
+class OffBarcode(Model):
+	barcode: str
+	reachable: bool = Field(description="Whether OFF answered; if not, error says why and there's nothing else to go on")
+	error: str | None = None
+	known: bool | None = Field(description='Whether OFF knows the barcode; null when it could not be asked')
+	off: OffProductState | None = Field(description='What OFF has; null when it does not know the barcode')
+	missing_fields: list[OffField] = Field(description='The fields OFF lacks, which Basil may fill; it never overwrites one OFF has')
+	missing_images: list[OffImage] = Field(description='The photos OFF lacks')
+	would_fill: dict[str, str] = Field(description="Basil's own values for the missing fields, to be checked against the package")
+	contributions: list[OffContribution] = Field(description='Every earlier try for this barcode on this server, newest first')
+	declined: bool = Field(description='Someone chose Not this one')
+	offer: bool = Field(description='Whether to offer Share with Open Food Facts: OFF lacks something and nobody declined')
+
+
+class OffPreview(Model):
+	product_id: int
+	name: str | None
+	server: str = Field(description='world.openfoodfacts.org, or the staging server world.openfoodfacts.net')
+	prefill: OffFields = Field(description="Basil's values to start the dialog from; quantity is always null, for the person to read off the package")
+	barcodes: list[OffBarcode] = Field(description="The product's barcodes OFF could know (not a store's own label), at most 5")
+	offer: bool = Field(description='Any barcode is offered')
+
+
+class OffPhotos(Model):
+	"""Each a JPEG, PNG or WebP of at least 640x160 pixels, at most 6 MB, as base64 or a data: URL, taken now."""
+	front: str = Field(description='Required')
+	ingredients: str | None = None
+	nutrition: str | None = None
+
+
+class OffSend(Model):
+	barcode: str = Field(description="One of the product's barcodes")
+	product_name: str | None = None
+	brands: str | None = None
+	quantity: str | None = None
+	lang: str | None = Field(None, description="The package's language, two letters; en if left out")
+	photos: OffPhotos
+	confirmed: bool = Field(description='Must be true: the person took these photos and read these details off the package, '
+		"and shares them under OFF's open licences")
+
+
+class OffSent(Model):
+	id: int = Field(description='The contribution recorded')
+	status: Literal['sent', 'partial']
+	barcode: str
+	server: str
+	created: bool = Field(description='OFF did not know the barcode, so this made the product there')
+	fields: dict[str, str] = Field(description='What was sent (with lang and lc for a new product)')
+	images: list[str] = Field(description='The photos OFF took')
+	skipped: list[str] = Field(description='Fields and photos left out: OFF already had them, or they were sent before')
+	error: str | None = Field(description='For partial: the photos that failed, which a retry sends')
+
+
+class OffDecline(Model):
+	barcode: str | None = Field(None, description='One barcode; every one the product has if left out')
+
+
+class OffDeclined(Model):
+	barcodes: list[str]
 
 
 class RecipeRequest(Model):
