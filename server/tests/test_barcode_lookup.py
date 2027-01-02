@@ -201,3 +201,10 @@ def test_a_catalog_missing_from_the_saved_list_comes_last_on(client, config):
 	me = session_api(client).get('/admin/me')
 	assert [(p['id'], p['on']) for p in me['barcode_providers']] == [
 		('upcitemdb', False), ('openfoodfacts', True), ('openproductsfacts', True)]
+
+
+def test_a_gs1_code_asks_about_its_gtin(api, catalogs):
+	from urllib.parse import quote
+	api.get('/basil/barcode-lookup/' + quote('https://id.gs1.org/01/09506000134352/10/A1?17=270131', safe=''), expect=404)
+	api.get('/basil/barcode-lookup/' + quote(']d20109506000134352\x1d10A1', safe=''), expect=404)
+	assert catalogs and all('9506000134352' in str(r.url) and 'gs1' not in str(r.url) for r in catalogs)

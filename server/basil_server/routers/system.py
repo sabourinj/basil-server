@@ -78,6 +78,9 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				# store labels (deli, meat counter): by-barcode finds another package of the same item, and
 				# catalogs aren't asked about them (services/variable_measure.py)
 				('variable_measure', True),
+				# GS1 QR (Digital Link) and Data Matrix codes: by-barcode finds the product by the GTIN inside, and
+				# catalogs are asked about the GTIN (services/gs1.py)
+				('gs1_codes', True),
 				('start_screen', True),
 				('view_prefs', True),  # /api/basil/me/views: each user's sort and list views (migration 9013)  # /api/basil/me/start: the screen each user's apps open to (migration 9011)
 				('device_pairing', True),  # /api/basil/devices (migration 9004)

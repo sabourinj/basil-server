@@ -8,7 +8,7 @@ from ..context import Ctx
 from ..deps import get_ctx, json_body
 from ..errors import GrocyError
 from ..query import filtered, query_list
-from ..services import barcode_lookup, labels
+from ..services import barcode_lookup, gs1, labels
 from ..services.common import empty, filter_bool, is_iso_date, is_numeric, php_bool, today
 from ..services.files import FilesService
 from ..services.stock import TRANSACTION_TYPE_CONSUME, TRANSACTION_TYPE_PURCHASE, StockService
@@ -112,35 +112,35 @@ def location_entries(location_id: int, request: Request, ctx: Ctx = Depends(get_
 
 # ---------------------------------------------------------------------- by barcode (before /{product_id})
 
-@router.get('/stock/products/by-barcode/{barcode}')
+@router.get('/stock/products/by-barcode/{barcode:path}')
 def product_details_by_barcode(barcode: str, ctx: Ctx = Depends(get_ctx)):
 	svc = StockService(ctx)
 	return svc.product_details(svc.product_id_from_barcode(barcode))
 
 
-@router.post('/stock/products/by-barcode/{barcode}/add')
+@router.post('/stock/products/by-barcode/{barcode:path}/add')
 def add_by_barcode(barcode: str, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	return _add(StockService(ctx).product_id_from_barcode(barcode), body, ctx)
 
 
-@router.post('/stock/products/by-barcode/{barcode}/consume')
+@router.post('/stock/products/by-barcode/{barcode:path}/consume')
 def consume_by_barcode(barcode: str, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	product_id, body = _with_grocycode_entry(StockService(ctx), barcode, body)
 	return _consume(product_id, body, ctx)
 
 
-@router.post('/stock/products/by-barcode/{barcode}/transfer')
+@router.post('/stock/products/by-barcode/{barcode:path}/transfer')
 def transfer_by_barcode(barcode: str, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	product_id, body = _with_grocycode_entry(StockService(ctx), barcode, body)
 	return _transfer(product_id, body, ctx)
 
 
-@router.post('/stock/products/by-barcode/{barcode}/inventory')
+@router.post('/stock/products/by-barcode/{barcode:path}/inventory')
 def inventory_by_barcode(barcode: str, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	return _inventory(StockService(ctx).product_id_from_barcode(barcode), body, ctx)
 
 
-@router.post('/stock/products/by-barcode/{barcode}/open')
+@router.post('/stock/products/by-barcode/{barcode:path}/open')
 def open_by_barcode(barcode: str, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	product_id, body = _with_grocycode_entry(StockService(ctx), barcode, body)
 	return _open(product_id, body, ctx)
@@ -332,12 +332,13 @@ def undo_transaction(transaction_id: str, ctx: Ctx = Depends(get_ctx)):
 
 # ---------------------------------------------------------------------- external barcode lookup
 
-@router.get('/stock/barcodes/external-lookup/{barcode}')
+@router.get('/stock/barcodes/external-lookup/{barcode:path}')
 def external_lookup(barcode: str, request: Request, ctx: Ctx = Depends(get_ctx)):
 	# Looking up a barcode is for adding a product from it: Edit on Stock
 	ctx.require_module('stock', 'edit')
 	add = request.query_params.get('add') in ('true', '1')
-	output = barcode_lookup.lookup(ctx, barcode)
+	# A GS1 QR or Data Matrix code: the catalog is asked about its GTIN, and the product is saved with it
+	output = barcode_lookup.lookup(ctx, gs1.gtin_of(barcode) or barcode)
 	if output is None or not add:
 		return output
 	image = barcode_lookup.fetch_image(output['__image_url'], ctx.config.off_user_agent) if output.get('__image_url') else None
