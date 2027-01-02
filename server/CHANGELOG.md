@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.2
 
 - **Produce from the produce picker no longer waits in To review** ([#81](https://github.com/sabourinj/Basil/issues/81)). A product the apps' produce picker makes, by name or by the PLU code on its sticker, is named from the PLU list and has its PLU as a barcode, so there's nothing to look over. `GET /api/basil/products/recent`, its count and Activity's `needs_review` now leave out any product with a PLU barcode (4 digits, or 5 starting with 9 for organic); one given a PLU later drops off too.
 
