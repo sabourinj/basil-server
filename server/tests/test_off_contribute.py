@@ -411,3 +411,49 @@ def test_grocys_external_lookup_sends_it_too(api, monkeypatch):
 	api.put('/admin/settings', {'off_contact_email': EMAIL})
 	api.get('/stock/barcodes/external-lookup/111111')
 	assert 'openfoodfacts.org' in seen['url'] and seen['agent'] == f'Basil/{VERSION} ({EMAIL})'
+
+
+# ------------------------------------------------------------------ the Stock dashboard (sabourinj/Basil#54)
+
+def off_tile(api):
+	stock = next(s for s in api.get('/basil/dashboard?days=30')['sections'] if s['key'] == 'stock')
+	return next((k for k in stock['kpis'] if k['key'] == 'off_shared'), None)
+
+
+def test_dashboard_leaves_it_out_without_an_account(api, off, product):
+	assert off_tile(api) is None
+
+
+def test_dashboard_counts_what_was_shared(api, config, off, account, product):
+	tile = off_tile(api)
+	assert tile['label'] == 'Shared with Open Food Facts' and tile['value'] == 0 and tile['previous'] == 0
+	assert tile['better'] == 'up' and tile['detail'] == '0 photos · 0 in all'
+
+	api.post(f"/basil/off/products/{product['id']}", send_body(photos={'front': photo(), 'nutrition': photo()}))
+	api.post(f"/basil/off/products/{product['id']}", send_body(photos={'front': photo(), 'ingredients': photo()}))
+	# A decline, a failure and last month's send count only where they should
+	con = sqlite3.connect(config.db_path)
+	con.execute("INSERT INTO basil_off_contributions (barcode, status, server) VALUES ('0000000000017', 'declined', 'world.openfoodfacts.net')")
+	con.execute("INSERT INTO basil_off_contributions (barcode, status, server) VALUES ('0000000000024', 'failed', 'world.openfoodfacts.net')")
+	con.execute("INSERT INTO basil_off_contributions (barcode, status, server, images, created) VALUES "
+		"('0000000000031', 'sent', 'world.openfoodfacts.net', '{\"front\": {}}', datetime('now', 'localtime', '-40 days'))")
+	con.commit()
+	con.close()
+
+	tile = off_tile(api)
+	assert tile['value'] == 1 and tile['previous'] == 1
+	assert tile['detail'] == '3 photos · 2 in all'
+	# Staging's tries don't count toward production
+	api.put('/admin/settings', {'off_staging': False})
+	assert off_tile(api)['value'] == 0
+
+
+def test_dashboard_keeps_it_after_the_account_goes(api, off, account, product):
+	api.post(f"/basil/off/products/{product['id']}", send_body())
+	api.put('/admin/settings', {'off_user_id': ''})
+	assert 'off_contribute' not in features(api)
+	# Still shown: the household shared before
+	assert off_tile(api)['value'] == 1
+	# It was on staging: production, with no account and nothing shared there, has no figure
+	api.put('/admin/settings', {'off_staging': False})
+	assert off_tile(api) is None
