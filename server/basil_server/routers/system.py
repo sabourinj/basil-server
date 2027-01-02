@@ -108,6 +108,8 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				# /api/basil/recipes/{id}/text-ingredients: ingredients linked to no product; POST /api/basil/recipes takes
 				# "create_products": false, links a brand's ingredient to its generic product, and labels a count (migration 9045)
 				('recipe_text_ingredients', True),
+				# POST /api/basil/recipes/{id}/picture-from-pdf: an imported PDF's dish photo as the recipe's picture
+				('recipe_pdf_picture', True),
 				# /api/basil/off/products/{id}: share a product with Open Food Facts from Activity review, only once the
 				# admin set up the server's OFF account (migration 9044, services/off_contribute.py)
 				('off_contribute', off_contribute.configured(ctx.config)),

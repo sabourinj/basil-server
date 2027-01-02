@@ -736,6 +736,10 @@ class TextIngredients(Model):
 	ingredients: list[TextIngredient] = Field(description='In order: ingredients linked to no product, so no stock is checked for them')
 
 
+class RecipePicture(Model):
+	picture_file_name: str = Field(description="The recipe's new picture, in recipepictures (recipes.picture_file_name)")
+
+
 class RecipeShare(Model):
 	shared: bool = Field(description='Anyone with the link can see the recipe')
 	token: str | None = Field(description="The link's secret, a random UUID; null when not shared")

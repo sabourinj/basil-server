@@ -112,6 +112,9 @@
 	                                                              recipe's ingredients linked to no product (feature
 	                                                              "recipe_text_ingredients"); PUT saves the list
 	                                                              (see services/recipe_text_ingredients.py)
+	POST /api/basil/recipes/{id}/picture-from-pdf?page=N          the PDF as the body: the largest photo embedded in that
+	                                                              page becomes the recipe's picture -> {"picture_file_name"}
+	                                                              (feature "recipe_pdf_picture"; see services/pdf_pictures.py)
 	GET  /api/basil/products/recent                               {"count", "items": [{"id", "name", "brand", "product_group_id",
 	                                                              "location_id", "picture_file_name", "active", "created",
 	                                                              "created_by", "created_by_name", "created_via"}]}: Recently
@@ -167,7 +170,7 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from ..apidoc import (Attributions, TextIngredients, BarcodeHit, BulkItems, ConfigVersion, Dashboard, DashboardInsights, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
+from ..apidoc import (Attributions, TextIngredients, RecipePicture, BarcodeHit, BulkItems, ConfigVersion, Dashboard, DashboardInsights, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
 	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, PeoplePreview, RecipeFromIdea,
 	AmountCheckAction, AmountChecks, OffDecline, OffDeclined, OffPreview, OffSend, OffSent,
 	ProductsReviewed, ProductsReviewedResult, RecentCount, RecentProducts, Activity, ChoreExecutionsDelete, ChoreExecutionsDeleted,
@@ -179,7 +182,7 @@ from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
 from ..services.chores import ChoresService
 from ..services.files import FilesService, content_type
-from ..services import (activity, apikeys, attributions, bulk, catalogs, dashboard, dashboard_insights, devices, field_log, field_lookup, gemini, gs1, item_codes, labels, module_access, off_contribute, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_shares, recipe_text_ingredients, recipe_steps,
+from ..services import (activity, apikeys, attributions, bulk, catalogs, dashboard, dashboard_insights, devices, field_log, field_lookup, gemini, gs1, item_codes, labels, module_access, off_contribute, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_shares, recipe_text_ingredients, pdf_pictures, recipe_steps,
 	school_menus, userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
@@ -826,6 +829,18 @@ def recipe_text_ingredients_put(recipe_id: int, body: dict = Depends(json_body),
 	items = recipe_text_ingredients.clean(body.get('ingredients'))
 	with ctx.db.transaction():
 		return recipe_text_ingredients.write(ctx.db, recipe_id, items)
+
+
+@router.post('/recipes/{recipe_id}/picture-from-pdf', **doc(RecipePicture, tag='Recipes', raw_body='application/pdf',
+	summary="The recipe's picture from a PDF: the largest photo on a page", errors=(400, 401, 403, 404),
+	params=[query('page', 'The page the dish photo is on, from 0 (Gemini\'s "photo.page" when importing)', {'type': 'integer'})]))
+def recipe_picture_from_pdf(recipe_id: int, page: int = 0, body: bytes = Depends(raw_body), ctx: Ctx = Depends(get_ctx)):
+	"""For a recipe imported from a PDF: the apps can't cut the dish photo out of a PDF page as they do from a
+	picture, so the server takes the largest image embedded in the page Gemini named, at most 1024 px, as the
+	recipe's picture. 404 when the page has none (a scanned PDF is one image a page: that's not taken)."""
+	ctx.require_module('recipes', 'edit')
+	with ctx.db.transaction():
+		return pdf_pictures.save_recipe_picture(ctx.db, ctx.config.storage_path, recipe_id, body, page)
 
 
 @router.post('/recipes', **doc(RecipeMade, body=RecipeFromIdea, tag='Recipes', summary='A new recipe from a meal idea, its ingredients matched to products',
