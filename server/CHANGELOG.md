@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Adding products below their minimum to the shopping list is one setting for the whole household** ([#73](https://github.com/sabourinj/Basil/issues/73)). It was kept per person, so whether a product went on the list depended on who used it up, and no Basil app showed the setting. The admin page's new Shopping list card turns it on and picks the list; after any change to stock or products, whoever makes it, what's below its minimum goes on that list, and a generic product counts its brands' stock. Turning it on adds what's already short. Import from Grocy takes the grocy account's setting, and a server that had it on for someone keeps it on.
+
 ## 0.10.1
 
 - **The admin page's Status no longer says Healthy while backups fail.** A last backup that wasn't copied to the cloud target (an expired Google Drive connection, say) is a warning, one that wasn't saved at all needs attention, and no backup for more than twice the schedule's interval (plus a day) is a warning. Each says why, from the backup's own message.

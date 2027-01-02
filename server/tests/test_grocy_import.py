@@ -555,3 +555,19 @@ def test_imported_products_may_share_a_name_afterwards(grocy, client, config):
 		'qu_id_purchase': first['qu_id_stock'], 'qu_id_stock': first['qu_id_stock']})['created_object_id']
 	assert int(twin) != first['id']
 	assert [p['id'] for p in rows(config.db_path, 'products') if p['name'] == first['name']] == [first['id'], int(twin)]
+
+
+def test_import_makes_grocys_auto_add_the_households(grocy, client, config):
+	"""grocy keeps "add products below their minimum to a shopping list" per user; the key owner's becomes the
+	household's setting (services/auto_add.py), and isn't copied as a user setting."""
+	source = grocy['api']
+	settings = {**source.get('/user/settings'), 'shopping_list_auto_add_below_min_stock_amount': True,
+		'shopping_list_auto_add_below_min_stock_amount_list_id': 1}
+	client.app.state.grocy_http_client = GrocyWithEquipment(grocy['client'], answers={'/user/settings': settings})
+	admin = session_api(client)
+	admin.post('/admin/grocy-import', {'url': 'http://grocy.test', 'api_key': grocy['key']}, expect=202)
+	job = wait_for(admin)
+	assert job['state'] == 'done', job['error']
+	assert session_api(client).get('/admin/me')['shopping_auto_add'] == {'enabled': True, 'list_id': 1}
+	keys = {r['key'] for r in rows(config.db_path, 'user_settings')}
+	assert not keys & {'shopping_list_auto_add_below_min_stock_amount', 'shopping_list_auto_add_below_min_stock_amount_list_id'}

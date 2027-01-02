@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..db import Database, uniqid
 from ..errors import GrocyError
-from . import gs1, labels, product_review, variable_measure
+from . import auto_add, gs1, labels, product_review, variable_measure
 from .common import EPSILON, days_from_today, now, php_bool, today
 
 TRANSACTION_TYPE_CONSUME = 'consume'
@@ -73,8 +73,10 @@ class StockService:
 		return self.db.insert('stock_log', data)
 
 	def _auto_add_missing(self):
-		if self.ctx.users.setting_bool('shopping_list_auto_add_below_min_stock_amount'):
-			self.add_missing_products_to_shopping_list(self.ctx.users.get_setting('shopping_list_auto_add_below_min_stock_amount_list_id'))
+		# The household's setting, whoever changed the stock (services/auto_add.py)
+		rule = auto_add.settings(self.ctx.config, self.db)
+		if rule['enabled'] and self.shopping_list_exists(rule['list_id']):
+			self.add_missing_products_to_shopping_list(rule['list_id'])
 
 	def _conversion(self, product_id, from_qu_id, to_qu_id):
 		return self.db.one(
