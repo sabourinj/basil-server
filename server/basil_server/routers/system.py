@@ -98,6 +98,8 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('recipe_amount_checks', True),
 				# /api/basil/recipes/requests and /recipes/{id}/request; cleared when marked done on the plan (migration 9032)
 				('recipe_requests', True),
+				# /api/basil/recipes/{id}/share, and /share/{token}: a recipe anyone with the link can see (migration 9043)
+				('recipe_share', True),
 				('act_as', True),  # admins' BASIL-ACT-AS header; /api/admin/me says acting_by
 				('module_access', True),  # /api/basil/me/modules; levels set on the admin page's Users card
 				# Mine, between View and Edit, on Chores and custom entities; /api/basil/me/modules?mine=1 (migration 9038)

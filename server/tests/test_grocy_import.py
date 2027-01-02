@@ -206,6 +206,9 @@ def test_import_from_grocy(grocy, client, config):
 	con.execute("INSERT INTO basil_purchase_list_items (transaction_id, shopping_list_row_id, amount, ticked) VALUES ('old', 9999, 0, 1)")
 	con.commit()
 	con.close()
+	# A recipe shared as a public link (migration 9043)
+	shared_id = admin.post('/objects/recipes', {'name': 'Shared soup', 'base_servings': 2, 'type': 'normal'})['created_object_id']
+	old_token = admin.put(f'/basil/recipes/{shared_id}/share', expect=200)['token']
 
 	info = admin.post('/admin/grocy-import/check', body)
 	assert info['url'] == 'http://grocy.test'
@@ -331,7 +334,12 @@ def test_import_from_grocy(grocy, client, config):
 	assert con.execute('SELECT COUNT(*) FROM basil_removed_products').fetchone()[0] == 0
 	assert con.execute('SELECT COUNT(*) FROM basil_leftover_meals').fetchone()[0] == 0
 	assert con.execute('SELECT COUNT(*) FROM basil_purchase_list_items').fetchone()[0] == 0
+	# Grocy has no sharing: imported recipes start unshared, and the link shared before stops working
+	assert con.execute('SELECT COUNT(*) FROM basil_recipe_shares').fetchone()[0] == 0
 	con.close()
+	assert client.get(f'/api/basil/shared/{old_token}').status_code == 404
+	normal = [r for r in api.get('/objects/recipes') if r['type'] == 'normal']
+	assert normal and all(api.get(f"/basil/recipes/{r['id']}/share")['shared'] is False for r in normal)
 
 	# The data from before is in the backup
 	backup = config.data_dir / 'backups'

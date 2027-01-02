@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>A recipe shared with Basil</title>
+<link rel="icon" href="../logo.png">
+<style>
+/* A recipe someone shared (routers/web.py, /share/<token>): its card, cooking mode and a printable page, for
+   anyone with the link. Light, in Basil's purples and type, so it reads and prints well. Every URL is
+   relative (../api, ../logo.png), so the page works at the server's own address and behind a proxy's path. */
+@font-face { font-family:"Plus Jakarta Sans"; src:url("../assets/fonts/PlusJakartaSans.ttf") format("truetype");
+             font-weight:200 800; font-display:swap; }
+:root { --plum:#5D3A50; --plum-2:#422939; --mauve:#8E6C88; --ink:#2A1C25; --muted:#6F5E69; --line:#E8DFE5;
+        --paper:#FBF8FA; --card:#fff; --leaf:#4F7A3A;
+        --font:"Plus Jakarta Sans","Segoe UI Variable","Segoe UI",system-ui,-apple-system,sans-serif;
+        --wordmark:Roboto,"Segoe UI",system-ui,-apple-system,sans-serif; }
+* { box-sizing:border-box; }
+html { -webkit-text-size-adjust:100%; }
+body { margin:0; font:17px/1.55 var(--font); color:var(--ink); background:var(--paper); -webkit-font-smoothing:antialiased; }
+a { color:var(--plum); }
+button { font:inherit; cursor:pointer; }
+main { max-width:46rem; margin:0 auto; padding:1.25rem 1.25rem 3rem; }
+.brand { display:flex; align-items:center; gap:.35rem; text-decoration:none; color:var(--plum); font:700 1.15rem/1 var(--wordmark); }
+.brand img { height:1.05rem; width:auto; }
+.top { display:flex; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:1.25rem; }
+.top small { color:var(--muted); font-size:.85rem; }
+
+.hero { background:var(--card); border-radius:20px; overflow:hidden; box-shadow:0 1px 2px rgba(66,41,57,.06), 0 8px 28px rgba(66,41,57,.08); }
+.hero img { display:block; width:100%; max-height:22rem; object-fit:cover; background:var(--line); }
+.hero .body { padding:1.25rem 1.4rem 1.4rem; }
+h1 { margin:0 0 .35rem; font-size:clamp(1.6rem, 5vw, 2.2rem); line-height:1.15; letter-spacing:-.01em; }
+.sub { color:var(--muted); margin:0 0 1rem; }
+.actions { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; }
+.btn { border:0; border-radius:999px; padding:.7rem 1.2rem; font-weight:650; background:var(--line); color:var(--plum-2);
+       display:inline-flex; align-items:center; gap:.45rem; }
+.btn.primary { background:var(--plum); color:#fff; }
+.btn:focus-visible, .round:focus-visible, .ing:focus-visible { outline:3px solid var(--mauve); outline-offset:2px; }
+.btn svg, .round svg { width:1.15em; height:1.15em; }
+
+.servings { display:flex; align-items:center; gap:.6rem; margin:1.1rem 0 0; padding-top:1rem; border-top:1px solid var(--line); }
+.servings .what { flex:1; }
+.servings b { font-size:1.1rem; }
+.servings .muted { color:var(--muted); font-size:.85rem; }
+.round { width:2.5rem; height:2.5rem; border-radius:50%; border:1px solid var(--line); background:var(--card); color:var(--plum);
+         display:grid; place-items:center; }
+.round:disabled { opacity:.4; cursor:default; }
+
+h2 { font-size:.8rem; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--mauve); margin:2rem 0 .6rem .2rem; }
+h3 { font-size:.8rem; font-weight:700; margin:.9rem 1.2rem .1rem; color:var(--mauve); }
+.card { background:var(--card); border-radius:16px; box-shadow:0 1px 2px rgba(66,41,57,.06); }
+.ings { list-style:none; margin:0; padding:.35rem 0; }
+.ing { display:flex; gap:.8rem; align-items:baseline; padding:.6rem 1.2rem; cursor:pointer; user-select:none; }
+.ing + .ing { border-top:1px solid var(--line); }
+.ing .tick { flex:none; width:1.15rem; height:1.15rem; border-radius:6px; border:2px solid var(--mauve); transform:translateY(.15rem);
+             display:grid; place-items:center; }
+.ing .tick svg { width:.8rem; height:.8rem; color:#fff; opacity:0; }
+.ing .name { flex:1; }
+.ing .name small { display:block; color:var(--muted); font-size:.85rem; }
+.ing .amt { color:var(--plum-2); font-weight:650; text-align:right; white-space:nowrap; }
+.ing.done .tick { background:var(--leaf); border-color:var(--leaf); }
+.ing.done .tick svg { opacity:1; }
+.ing.done .name, .ing.done .amt { color:var(--muted); text-decoration:line-through; }
+.steps { margin:0; padding:.6rem 1.2rem .6rem 3.2rem; counter-reset:none; }
+.steps li { padding:.55rem 0; }
+.steps li + li { border-top:1px solid var(--line); }
+.steps li::marker { color:var(--mauve); font-weight:700; }
+.empty { color:var(--muted); padding:1rem 1.2rem; }
+
+footer { margin-top:2.5rem; text-align:center; color:var(--muted); font-size:.9rem; }
+.made { display:inline-flex; align-items:center; gap:.5rem; padding:.55rem 1rem; border-radius:999px; background:var(--card);
+        box-shadow:0 1px 2px rgba(66,41,57,.06); text-decoration:none; color:var(--muted); }
+.made img { height:.95rem; }
+.made b { color:var(--plum); }
+footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
+
+.notice { text-align:center; padding:3rem 1.5rem; }
+.notice h1 { font-size:1.5rem; }
+.skeleton { height:18rem; border-radius:20px; background:linear-gradient(90deg, var(--line), #F3EEF1, var(--line)); background-size:200% 100%;
+            animation:shine 1.4s linear infinite; }
+@keyframes shine { to { background-position:-200% 0; } }
+
+/* Cooking mode: one step at a time, big, full screen */
+.cook { position:fixed; inset:0; z-index:10; background:var(--plum-2); color:#fff; display:flex; flex-direction:column;
+        padding:max(1rem, env(safe-area-inset-top)) 1.25rem max(1rem, env(safe-area-inset-bottom)); }
+.cook[hidden] { display:none; }
+.cook .bar { display:flex; align-items:center; gap:.75rem; }
+.cook .bar .title { flex:1; min-width:0; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:.85; }
+.cook .round { background:transparent; border-color:rgba(255,255,255,.25); color:#fff; }
+.cook .progress { height:4px; border-radius:2px; background:rgba(255,255,255,.15); margin:1rem 0 0; overflow:hidden; }
+.cook .progress i { display:block; height:100%; background:#fff; transition:width .25s; }
+.cook .stage { flex:1; display:flex; flex-direction:column; justify-content:center; max-width:44rem; width:100%; margin:0 auto; padding:1.5rem 0; overflow:auto; }
+.cook .count { text-transform:uppercase; letter-spacing:.1em; font-size:.8rem; font-weight:700; color:#D9C3D4; margin-bottom:.75rem; }
+.cook .text { font-size:clamp(1.35rem, 4.2vw, 2.1rem); line-height:1.4; font-weight:500; }
+.cook .nav { display:flex; gap:.75rem; max-width:44rem; width:100%; margin:0 auto; }
+.cook .nav .btn { flex:1; justify-content:center; padding:1rem; background:rgba(255,255,255,.12); color:#fff; }
+.cook .nav .btn.primary { background:#fff; color:var(--plum-2); }
+.cook .nav .btn:disabled { opacity:.35; cursor:default; }
+.cook .drawer { background:rgba(255,255,255,.08); border-radius:14px; margin-top:1rem; max-height:40vh; overflow:auto; }
+.cook .drawer[hidden] { display:none; }
+.cook .drawer .ing { color:#fff; }
+.cook .drawer .ing + .ing { border-color:rgba(255,255,255,.12); }
+.cook .drawer .ing .amt { color:#fff; }
+.cook .drawer .ing .name small, .cook .drawer .ing.done .name, .cook .drawer .ing.done .amt { color:#CDB8C8; }
+.cook .drawer .ing .tick { border-color:#CDB8C8; }
+.cook .drawer h3 { color:#CDB8C8; }
+
+@media (prefers-reduced-motion:reduce) { .skeleton { animation:none; } .cook .progress i { transition:none; } }
+
+/* Download PDF prints the card: everything to cook from, nothing to tap */
+@media print {
+  @page { margin:16mm 14mm; }
+  body { background:#fff; font-size:11.5pt; }
+  main { max-width:none; padding:0; }
+  .top, .actions, .servings button, .cook, .skeleton { display:none !important; }
+  .hero, .card, .made { box-shadow:none; }
+  .hero img { max-height:8cm; border-radius:10px; }
+  .hero .body { padding:.5rem 0 0; }
+  .servings { border:0; padding-top:0; }
+  .ing { padding:.3rem 0; break-inside:avoid; }
+  .ing .tick { border-width:1.5px; }
+  .steps { padding:.2rem 0 .2rem 1.6rem; }
+  .steps li { break-inside:avoid; }
+  h2 { color:var(--plum); margin-top:1.2rem; }
+  footer { margin-top:1.5rem; }
+  .made { padding:0; }
+  .made::after { content:" \00B7  github.com/sabourinj/Basil"; color:var(--muted); }
+}
+</style>
+</head>
+<body>
+<main id="app"><div class="skeleton" aria-label="Loading the recipe"></div></main>
+
+<div class="cook" id="cook" hidden role="dialog" aria-modal="true" aria-label="Cooking mode">
+  <div class="bar">
+    <button class="round" data-act="cook-close" title="Leave cooking mode (Esc)" aria-label="Leave cooking mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div class="title" id="cook-title"></div>
+    <button class="btn" data-act="cook-ings" id="cook-ings-btn" aria-expanded="false" style="background:rgba(255,255,255,.12);color:#fff">Ingredients</button>
+  </div>
+  <div class="progress"><i id="cook-progress"></i></div>
+  <div class="drawer" id="cook-drawer" hidden></div>
+  <div class="stage" aria-live="polite">
+    <div class="count" id="cook-count"></div>
+    <div class="text" id="cook-text"></div>
+  </div>
+  <div class="nav">
+    <button class="btn" data-act="cook-prev" id="cook-prev">Back</button>
+    <button class="btn primary" data-act="cook-next" id="cook-next">Next</button>
+  </div>
+</div>
+
+<script>
+(function ()
+{
+	'use strict';
+	// The link's last segment is its token; the recipe is at ../api/basil/shared/<token>
+	const token = decodeURIComponent(location.pathname.replace(/\/+$/, '').split('/').pop() || '');
+	const api = '../api/basil/shared/' + encodeURIComponent(token);
+	const BASIL = 'https://github.com/sabourinj/Basil';
+	const $ = (id) => document.getElementById(id);
+	const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+	const nf = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+	const tick = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+	const icons = {
+		cook: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3v7a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2V3M6 12v9M16 21V3c-2.2 0-4 2.5-4 6v4h4"/></svg>',
+		pdf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',
+		minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>',
+		plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>'
+	};
+
+	let recipe = null, servings = 1, step = 0, wakeLock = null;
+	const done = new Set();  // ingredients ticked off, by index
+
+	const madeWith = `
+		<footer>
+			<a class="made" href="${BASIL}" target="_blank" rel="noopener noreferrer"><img src="../logo.png" alt="">Made with <b>Basil</b></a>
+			<p>Basil keeps a household's pantry, meal plan, shopping and recipes on its own server. It's free and open source: <a href="${BASIL}" target="_blank" rel="noopener noreferrer">get it for your kitchen</a>.</p>
+		</footer>`;
+
+	function amountText(x)
+	{
+		if (x.amount_text) return x.amount_text;
+		const n = (parseFloat(x.amount) || 0) * servings / (recipe.servings || 1);
+		if (!n) return x.unit || '';
+		const unit = Math.abs(n - 1) < 1e-9 ? x.unit : (x.unit_plural || x.unit);
+		return `${nf.format(n)} ${unit || ''}`.trim();
+	}
+
+	function ingredientsHtml()
+	{
+		if (!recipe.ingredients.length) return '<div class="empty">No ingredients listed.</div>';
+		// As Basil's apps show them: the ungrouped first, then each group A to Z
+		const groups = new Map();
+		recipe.ingredients.forEach((x, i) =>
+		{
+			const g = x.group || '';
+			if (!groups.has(g)) groups.set(g, []);
+			groups.get(g).push([x, i]);
+		});
+		const sorted = [...groups.entries()].sort((a, b) => (!a[0] ? -1 : !b[0] ? 1 : a[0].localeCompare(b[0])));
+		return sorted.map(([g, xs]) => `${g ? `<h3>${esc(g)}</h3>` : ''}<ul class="ings">${xs.map(([x, i]) => `
+			<li class="ing ${done.has(i) ? 'done' : ''}" data-act="tick" data-i="${i}" tabindex="0" role="checkbox" aria-checked="${done.has(i)}">
+				<span class="tick">${tick}</span>
+				<span class="name">${esc(x.name)}${x.note ? `<small>${esc(x.note)}</small>` : ''}</span>
+				<span class="amt">${esc(amountText(x))}</span>
+			</li>`).join('')}</ul>`).join('');
+	}
+
+	function servingsWord(n) { return `${nf.format(n)} serving${n === 1 ? '' : 's'}`; }
+
+	function render()
+	{
+		const r = recipe;
+		document.title = `${r.name} · shared with Basil`;
+		$('app').innerHTML = `
+			<div class="top">
+				<a class="brand" href="${BASIL}" target="_blank" rel="noopener noreferrer" aria-label="Basil"><span>Basil</span><img src="../logo.png" alt=""></a>
+				<small>A recipe shared with you</small>
+			</div>
+			<article class="hero">
+				${r.picture ? `<img src="${esc(api)}/picture?size=1200" alt="" onerror="this.remove()">` : ''}
+				<div class="body">
+					<h1>${esc(r.name)}</h1>
+					<p class="sub">${esc(r.ingredients.length)} ingredient${r.ingredients.length === 1 ? '' : 's'}${r.steps.length ? ` · ${r.steps.length} step${r.steps.length === 1 ? '' : 's'}` : ''}</p>
+					<div class="actions">
+						${r.steps.length ? `<button class="btn primary" data-act="cook">${icons.cook}Start cooking</button>` : ''}
+						<button class="btn" data-act="print">${icons.pdf}Download PDF</button>
+					</div>
+					<div class="servings">
+						<div class="what"><b id="servings-n">${esc(servingsWord(servings))}</b><div class="muted" id="servings-note"></div></div>
+						<button class="round" data-act="servings" data-n="-1" aria-label="Fewer servings" ${servings > 1 ? '' : 'disabled'}>${icons.minus}</button>
+						<button class="round" data-act="servings" data-n="1" aria-label="More servings">${icons.plus}</button>
+					</div>
+				</div>
+			</article>
+			<h2>Ingredients</h2>
+			<div class="card" id="ings">${ingredientsHtml()}</div>
+			${r.steps.length ? `<h2>Instructions</h2><ol class="card steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
+			${madeWith}`;
+		drawServings();
+	}
+
+	function drawServings()
+	{
+		$('servings-n').textContent = servingsWord(servings);
+		$('servings-note').textContent = servings === recipe.servings ? 'Amounts below are for this many' : `The recipe is for ${nf.format(recipe.servings)}; amounts are scaled`;
+		document.querySelector('[data-act="servings"][data-n="-1"]').disabled = servings <= 1;
+		$('ings').innerHTML = ingredientsHtml();
+		if (!$('cook').hidden) $('cook-drawer').innerHTML = ingredientsHtml();
+	}
+
+	function notice(title, text)
+	{
+		document.title = 'Basil';
+		$('app').innerHTML = `<div class="notice"><h1>${esc(title)}</h1><p class="sub">${esc(text)}</p></div>${madeWith}`;
+	}
+
+	// ---------------------------------------------------------------- cooking mode
+
+	async function keepAwake()
+	{
+		try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); }
+		catch (e) { wakeLock = null; }
+	}
+
+	function openCook()
+	{
+		step = Math.min(step, recipe.steps.length - 1);
+		$('cook').hidden = false;
+		$('cook-title').textContent = recipe.name;
+		document.body.style.overflow = 'hidden';
+		drawStep();
+		keepAwake();
+		$('cook-next').focus();
+	}
+
+	function closeCook()
+	{
+		$('cook').hidden = true;
+		document.body.style.overflow = '';
+		if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+	}
+
+	function drawStep()
+	{
+		const n = recipe.steps.length;
+		$('cook-count').textContent = `Step ${step + 1} of ${n}`;
+		$('cook-text').textContent = recipe.steps[step];
+		$('cook-progress').style.width = `${((step + 1) / n) * 100}%`;
+		$('cook-prev').disabled = step === 0;
+		$('cook-next').textContent = step === n - 1 ? 'Done' : 'Next';
+	}
+
+	function go(by)
+	{
+		const n = recipe.steps.length;
+		if (by > 0 && step === n - 1) return closeCook();
+		step = Math.max(0, Math.min(n - 1, step + by));
+		drawStep();
+	}
+
+	document.addEventListener('visibilitychange', () => { if (!$('cook').hidden && document.visibilityState === 'visible') keepAwake(); });
+
+	// ---------------------------------------------------------------- events
+
+	function toggleTick(el)
+	{
+		const i = +el.dataset.i;
+		if (done.has(i)) done.delete(i); else done.add(i);
+		document.querySelectorAll(`.ing[data-i="${i}"]`).forEach((li) =>
+		{
+			li.classList.toggle('done', done.has(i));
+			li.setAttribute('aria-checked', String(done.has(i)));
+		});
+	}
+
+	document.addEventListener('click', (e) =>
+	{
+		const el = e.target.closest('[data-act]');
+		if (!el) return;
+		const act = el.dataset.act;
+		if (act === 'tick') toggleTick(el);
+		else if (act === 'servings') { servings = Math.max(1, servings + (+el.dataset.n)); drawServings(); }
+		else if (act === 'print') window.print();
+		else if (act === 'cook') openCook();
+		else if (act === 'cook-close') closeCook();
+		else if (act === 'cook-prev') go(-1);
+		else if (act === 'cook-next') go(1);
+		else if (act === 'cook-ings')
+		{
+			const d = $('cook-drawer');
+			d.hidden = !d.hidden;
+			if (!d.hidden) d.innerHTML = ingredientsHtml();
+			el.setAttribute('aria-expanded', String(!d.hidden));
+		}
+	});
+
+	document.addEventListener('keydown', (e) =>
+	{
+		if (!$('cook').hidden)
+		{
+			if (e.key === 'Escape') closeCook();
+			else if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); go(1); }
+			else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(-1); }
+			return;
+		}
+		const li = e.target.closest && e.target.closest('.ing');
+		if (li && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); toggleTick(li); }
+	});
+
+	// A swipe left or right turns the step
+	let touchX = null;
+	$('cook').addEventListener('touchstart', (e) => { touchX = e.touches[0].clientX; }, { passive: true });
+	$('cook').addEventListener('touchend', (e) =>
+	{
+		if (touchX == null) return;
+		const dx = e.changedTouches[0].clientX - touchX;
+		touchX = null;
+		if (Math.abs(dx) > 60 && !e.target.closest('.drawer')) go(dx < 0 ? 1 : -1);
+	});
+
+	// ---------------------------------------------------------------- load
+
+	fetch(api, { headers: { Accept: 'application/json' }, credentials: 'omit', cache: 'no-cache' })
+		.then((res) =>
+		{
+			if (res.status === 404) throw Object.assign(new Error('gone'), { gone: true });
+			if (!res.ok) throw new Error(res.statusText);
+			return res.json();
+		})
+		.then((r) =>
+		{
+			recipe = r;
+			recipe.servings = parseFloat(r.servings) || 1;
+			recipe.ingredients = r.ingredients || [];
+			recipe.steps = r.steps || [];
+			servings = recipe.servings;
+			render();
+		})
+		.catch((e) => e.gone
+			? notice('This recipe isn\u2019t shared anymore', 'The link may have been stopped, or mistyped. Ask whoever sent it for a new one.')
+			: notice('The recipe didn\u2019t load', 'Check your connection and try again.'));
+})();
+</script>
+</body>
+</html>
