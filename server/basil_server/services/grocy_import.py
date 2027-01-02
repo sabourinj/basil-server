@@ -69,6 +69,8 @@ CLEARED = TABLES + (
 	# After products and meal_plan, whose delete triggers fill the first (9036) and empty the second (9041):
 	# what Basil's own data remembered means nothing to grocy's
 	'basil_removed_products', 'basil_leftover_meals',
+	# Grocy has no sharing: imported recipes start unshared, and links to the recipes the import replaced stop working
+	'basil_recipe_shares',
 )
 
 # grocy's cache tables and the views they're filled from (as in grocy's migrations 225 and 226)

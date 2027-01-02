@@ -129,6 +129,14 @@
 	                                                              every recipe's (feature "recipe_amount_checks"; see
 	                                                              services/recipe_amounts.py)
 	POST /api/basil/recipes/amount-checks/{recipe_pos_id}         {"action": "fix" | "keep"} -> that recipe's checks
+	GET  /api/basil/recipes/{id}/share                            {"shared", "token", "path", "url"}: the recipe's public
+	                                                              link, if it has one (feature "recipe_share"; migration
+	                                                              9043, services/recipe_shares.py)
+	PUT  /api/basil/recipes/{id}/share                            shares it: the same link every time; DELETE stops
+	                                                              sharing, and the link stops working. Needs Edit on recipes
+	GET  /api/basil/shared/{token}                                no key: a shared recipe's card (name, servings,
+	                                                              ingredients, steps), for the page at /share/{token}
+	GET  /api/basil/shared/{token}/picture?size=                  no key: its picture
 """
 
 from __future__ import annotations
@@ -138,20 +146,21 @@ import re
 
 import httpx
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from ..apidoc import (BarcodeHit, BulkItems, ConfigVersion, Dashboard, DashboardInsights, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
 	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, PeoplePreview, RecipeFromIdea,
 	AmountCheckAction, AmountChecks,
 	ProductsReviewed, ProductsReviewedResult, RecentCount, RecentProducts, Activity, ChoreExecutionsDelete, ChoreExecutionsDeleted,
-	RecipeMade, RecipeRequest, RecipeRequests, RecipeSteps, RecipeStepsChange, SchoolMealKids,
+	RecipeMade, RecipeRequest, RecipeRequests, RecipeShare, RecipeSteps, RecipeStepsChange, SchoolMealKids, SharedRecipe,
 	SchoolMealKidsChange, SchoolMealShow, SchoolMealShown, Start, Views, doc, query)
 from ..context import Ctx
 from ..db import Database
 from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
 from ..services.chores import ChoresService
-from ..services import (activity, apikeys, bulk, catalogs, dashboard, dashboard_insights, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_steps,
+from ..services.files import FilesService, content_type
+from ..services import (activity, apikeys, bulk, catalogs, dashboard, dashboard_insights, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_shares, recipe_steps,
 	school_menus, userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
@@ -754,3 +763,79 @@ def recipe_amount_check_settle(recipe_pos_id: int, body: dict = Depends(json_bod
 	with ctx.db.transaction():
 		recipe_id = recipe_amounts.settle(ctx.db, recipe_pos_id, str(body.get('action') or ''))
 		return {'checks': recipe_amounts.checks(ctx.db, recipe_id)}
+
+
+# ------------------------------------------------------------------ recipe sharing
+
+@router.get('/recipes/{recipe_id}/share', **doc(RecipeShare, tag='Recipes', summary="A recipe's public link, if it has one", errors=(401, 403, 404)))
+def recipe_share_get(recipe_id: int, ctx: Ctx = Depends(get_ctx)):
+	"""Whether anyone with a link can see the recipe, and the link."""
+	ctx.require_module('recipes', 'view')
+	return recipe_shares.state(ctx.db, ctx.config, recipe_id)
+
+
+@router.put('/recipes/{recipe_id}/share', **doc(RecipeShare, tag='Recipes', summary='Share a recipe as a public link', errors=(401, 403, 404)))
+def recipe_share_put(recipe_id: int, ctx: Ctx = Depends(get_ctx)):
+	"""Gives the recipe a link anyone can open without signing in, showing its card: name, picture, servings,
+	ingredients and steps, nothing else of the household's. Sharing it again gives the same link."""
+	ctx.require_module('recipes', 'edit')
+	with ctx.db.transaction():
+		return recipe_shares.share(ctx.db, ctx.config, recipe_id, ctx.user_id)
+
+
+@router.delete('/recipes/{recipe_id}/share', **doc(RecipeShare, tag='Recipes', summary='Stop sharing a recipe', errors=(401, 403, 404)))
+def recipe_share_delete(recipe_id: int, ctx: Ctx = Depends(get_ctx)):
+	"""The link stops working for good: sharing again makes a new one."""
+	ctx.require_module('recipes', 'edit')
+	with ctx.db.transaction():
+		return recipe_shares.revoke(ctx.db, ctx.config, recipe_id)
+
+
+# No key for these two: the token in the link is what lets anyone see the one recipe it shares. Answers aren't
+# cached, so a link stops working as soon as sharing stops.
+PUBLIC_HEADERS = {'Cache-Control': 'no-cache', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex'}
+
+
+def _shared(request: Request, token: str):
+	db = Database(request.app.state.config.db_path)
+	try:
+		recipe = recipe_shares.recipe_for(db, token)
+		if recipe is None:
+			raise GrocyError('This recipe is not shared', 404)
+		return db, recipe
+	except Exception:
+		db.close()
+		raise
+
+
+@router.get('/shared/{token}', **doc(SharedRecipe, tag='Recipes', summary='A shared recipe, without a key', errors=(404,), no_auth=True))
+def shared_recipe(token: str, request: Request):
+	"""The card of the recipe this link shares, for anyone who has the link. 404 for a link that never was
+	one, or whose sharing stopped."""
+	db, recipe = _shared(request, token)
+	try:
+		return JSONResponse(recipe_shares.public(db, recipe), headers=PUBLIC_HEADERS)
+	finally:
+		db.close()
+
+
+@router.get('/shared/{token}/picture', **doc(tag='Recipes', summary="A shared recipe's picture, without a key", errors=(404,), no_auth=True,
+	media='image/*', params=[query('size', 'Fit it in a square this many pixels wide, 64 to 1600; the picture as stored without it', {'type': 'integer'})]))
+def shared_recipe_picture(token: str, request: Request, size: int | None = None):
+	db, recipe = _shared(request, token)
+	db.close()
+	name = recipe.get('picture_file_name')
+	if not name:
+		raise GrocyError('This recipe has no picture', 404)
+	files = FilesService(request.app.state.config.storage_path)
+	try:
+		if size:
+			px = max(64, min(1600, int(size)))
+			path = files.downscaled('recipepictures', name, px, px)
+		else:
+			path = files.path('recipepictures', name)
+	except GrocyError:
+		raise GrocyError('This recipe has no picture', 404)
+	if not path.exists():
+		raise GrocyError('This recipe has no picture', 404)
+	return FileResponse(path, media_type=content_type(path), headers=PUBLIC_HEADERS)

@@ -667,6 +667,32 @@ class RecipeStepsChange(Model):
 	steps: list[str] = Field(description='In order; blank ones are dropped, [] clears them')
 
 
+class RecipeShare(Model):
+	shared: bool = Field(description='Anyone with the link can see the recipe')
+	token: str | None = Field(description="The link's secret, a random UUID; null when not shared")
+	path: str | None = Field(description='The page on the server: /share/<token>; null when not shared')
+	url: str | None = Field(description="The whole link, at the server's public address (the admin page's Public address); "
+		'null when not shared or when the server has none: then the client puts the address it knows in front of path')
+
+
+class SharedIngredient(Model):
+	name: str
+	amount: float = Field(description="For the recipe's servings, in unit")
+	unit: str | None
+	unit_plural: str | None
+	amount_text: str | None = Field(description='Written to be read as it is ("a pinch"): shown instead of the amount, and never scaled')
+	note: str | None
+	group: str | None = Field(description='The ingredient group it is listed under; null for none')
+
+
+class SharedRecipe(Model):
+	name: str
+	servings: float = Field(description='What the amounts are for')
+	picture: bool = Field(description='It has a picture, at /basil/shared/{token}/picture')
+	ingredients: list[SharedIngredient]
+	steps: list[str] = Field(description='The instructions, in order, plain text')
+
+
 class RecipeRequest(Model):
 	recipe_id: int
 	count: int = Field(description='How many people asked for it; 0 for none')

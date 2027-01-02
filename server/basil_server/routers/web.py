@@ -1,5 +1,6 @@
 """The admin page at /: sign in, see the server's status, manage API keys and users. The database
-viewer at /database, which the admin page opens in its own tab.
+viewer at /database, which the admin page opens in its own tab. A shared recipe at /share/{token}, for anyone with
+the link (services/recipe_shares.py).
 
 It is one static file that talks to the API with relative URLs, so it works both at the
 server's own address and behind Home Assistant's ingress path. A client that asks for JSON
@@ -14,6 +15,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from ..config import VERSION
+from ..db import Database
+from ..services import recipe_shares
 
 WEB_DIR = Path(__file__).resolve().parent.parent / 'web'
 
@@ -56,3 +59,22 @@ def font(name: str):
 @router.get('/logo.png')
 def logo():
 	return FileResponse(WEB_DIR / 'logo.png', media_type='image/png', headers={'Cache-Control': 'max-age=86400'})
+
+
+@router.get('/share/{token}')
+def shared_recipe(token: str, request: Request):
+	"""A recipe shared as a public link (services/recipe_shares.py): its card and cooking mode, for anyone with
+	the link, no sign-in. The page reads the recipe from /api/basil/shared/{token}; a link that isn't (or is no
+	longer) a share still gets the page, which says so, with 404."""
+	db = Database(request.app.state.config.db_path)
+	try:
+		shared = recipe_shares.recipe_for(db, token) is not None
+	finally:
+		db.close()
+	return FileResponse(WEB_DIR / 'share.html', status_code=200 if shared else 404, media_type='text/html; charset=utf-8', headers={
+		'Cache-Control': 'no-cache',
+		'X-Frame-Options': 'SAMEORIGIN',
+		# The token is in the address: never send it on to the sites the page links to
+		'Referrer-Policy': 'no-referrer',
+		'X-Robots-Tag': 'noindex',
+	})
