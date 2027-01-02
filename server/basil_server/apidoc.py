@@ -228,7 +228,7 @@ class LookupAttribute(Model):
 
 
 class LookupSource(Model):
-	id: str = Field(description='books, music, vehicles, products, ...')
+	id: str = Field(description='books, music, vehicles, products, papers, movies')
 	name: str
 	code: str = Field(description='What the code is called: ISBN, Barcode, VIN')
 	hint: str
@@ -239,11 +239,20 @@ class LookupSources(Model):
 	sources: list[LookupSource]
 
 
+class Attribution(Model):
+	name: str
+	notice: str = Field(description='The sentence the database asks apps to show')
+	logo: str = Field(description="The address of the database's logo, to show with the notice")
+	url: str = Field(description="The database's site, for the logo to link to")
+
+
 class LookupResult(Model):
 	source: str
 	code: str
 	found_in: str | None = Field(description='The public database that knew the code')
 	values: dict[str, Any] = Field(description="Every attribute's id, '' when unknown")
+	attribution: Attribution | None = Field(None, description="When the answer uses TMDB's data: its logo and "
+		'notice, which its terms ask the app to show with it')
 
 
 class EntityRef(Model):
@@ -337,6 +346,7 @@ class Settings(Model):
 	"""Any may be left out; "" clears it."""
 	public_url: str | None = None
 	gemini_api_key: str | None = None
+	tmdb_api_key: str | None = Field(None, description='A TMDB API key or read access token, for the movies lookup')
 	barcode_providers: list[dict[str, Any]] | None = Field(None,
 		description='[{"id": "openfoodfacts", "on": true}, ...]: the catalogs\' order and switches')
 	barcode_lookup: bool | None = Field(None, description='From before 0.6.1: every catalog on or off')
@@ -348,6 +358,13 @@ class GeminiStatus(Model):
 	hint: str | None = Field(description="The key's last characters")
 	source: str | None
 	allowed_user_ids: list[int]
+
+
+class TmdbStatus(Model):
+	configured: bool
+	hint: str | None = Field(description="The key's last characters")
+	source: str | None = Field(description='settings (the admin page), environment (BASIL_TMDB_API_KEY) or null')
+	attribution: Attribution
 
 
 class Allowed(Model):
