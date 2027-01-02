@@ -133,3 +133,29 @@ def test_leftovers_dont_wait(api, product):
 	api.put(f'/objects/products/{bought}', {'leftover': 1})
 	assert _ids(api) == [] and api.get('/basil/products/recent/count') == {'count': 0}
 	assert leftover
+
+
+def test_produce_from_the_picker_doesnt_wait(api, product):
+	"""The produce picker makes a product named from the PLU list with its PLU as a barcode: nothing to look over."""
+	api.post('/basil/products/recent/reviewed', {'all': True})
+	bananas = _product(api, product, 'Bananas', description='PLU 4011')
+	api.post('/objects/product_barcodes', {'product_id': bananas, 'barcode': '4011', 'amount': 1})
+	organic = _product(api, product, 'Organic Bananas', description='PLU 94011')
+	api.post('/objects/product_barcodes', {'product_id': organic, 'barcode': '94011', 'amount': 1})
+	# Not PLU codes: a scanned barcode, a 5-digit code not starting with 9, 3 digits, letters
+	scanned = _product(api, product, 'Crackers')
+	api.post('/objects/product_barcodes', {'product_id': scanned, 'barcode': '0123456789012', 'amount': 1})
+	others = []
+	for code in ('84011', '401', '40a1'):
+		others.append(_product(api, product, f'Thing {code}'))
+		api.post('/objects/product_barcodes', {'product_id': others[-1], 'barcode': code, 'amount': 1})
+	got = api.get('/basil/products/recent')
+	assert sorted(i['id'] for i in got['items']) == sorted([scanned, *others]) and got['count'] == 4
+	assert api.get('/basil/products/recent/count') == {'count': 4}
+	# Given a PLU later, it drops off too
+	api.post('/objects/product_barcodes', {'product_id': scanned, 'barcode': '3107', 'amount': 1})
+	assert scanned not in _ids(api) and api.get('/basil/products/recent/count') == {'count': 3}
+	# Activity's entries for them don't need a look either
+	feed = {e['product_id']: e for e in api.get('/basil/activity?sources=products')['items']}
+	assert feed[bananas]['needs_review'] is False and feed[organic]['needs_review'] is False
+	assert feed[others[0]]['needs_review'] is True

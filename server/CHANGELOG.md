@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Produce from the produce picker no longer waits in To review** ([#81](https://github.com/sabourinj/Basil/issues/81)). A product the apps' produce picker makes, by name or by the PLU code on its sticker, is named from the PLU list and has its PLU as a barcode, so there's nothing to look over. `GET /api/basil/products/recent`, its count and Activity's `needs_review` now leave out any product with a PLU barcode (4 digits, or 5 starting with 9 for organic); one given a PLU later drops off too.
+
 ## 0.11.1
 
 - **A recipe imported from a PDF gets its dish photo too.** When Gemini says the finished dish is pictured in an imported PDF (a meal kit's recipe card, say), the apps send the PDF to the new `POST /api/basil/recipes/{id}/picture-from-pdf` (feature `recipe_pdf_picture`), which takes the largest photo embedded in it (or in one page, with `?page=N`), at most 1024 px, as the recipe's picture: a recipe card's dish photo is its biggest. A scanned PDF, one image a page, gives none. Uses pypdf, a new dependency.

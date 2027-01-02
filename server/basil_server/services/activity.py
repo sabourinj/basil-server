@@ -156,7 +156,7 @@ def _stock(db: Database, upto: str, n: int, locations: dict) -> list[dict]:
 
 def _products(db: Database, upto: str, n: int, groups: dict) -> list[dict]:
 	rows = db.query('''SELECT r.product_id, r.created AS at, r.created_by, r.created_via, r.reviewed, p.name, p.brand,
-			p.product_group_id, p.leftover
+			p.product_group_id, p.leftover, ''' + product_review.NOT_PRODUCE + ''' AS reviewable
 		FROM basil_product_review r JOIN products p ON p.id = r.product_id
 		WHERE COALESCE(p.no_own_stock, 0) = 0 AND r.created <= ?
 		ORDER BY r.created DESC, r.product_id DESC LIMIT ?''', [upto, n])
@@ -164,7 +164,7 @@ def _products(db: Database, upto: str, n: int, groups: dict) -> list[dict]:
 	for r in rows:
 		e = _entry('products', f'product:{r["product_id"]}', r['at'], f'Created {r["name"]}',
 			_join(r['brand'], groups.get(r['product_group_id'])), r['created_by'], product_id=r['product_id'],
-			needs_review=r['reviewed'] is None and not r['leftover'])
+			needs_review=r['reviewed'] is None and not r['leftover'] and bool(r['reviewable']))
 		e['via'] = r['created_via']
 		out.append(e)
 	return out
