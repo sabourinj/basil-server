@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
 <title>A recipe shared with Basil</title>
 <link rel="icon" href="assets/logo.png">
@@ -85,48 +86,133 @@ footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
             animation:shine 1.4s linear infinite; }
 @keyframes shine { to { background-position:-200% 0; } }
 
-/* Cooking mode: one step at a time, big, full screen */
-.cook { position:fixed; inset:0; z-index:10; background:var(--plum-2); color:#fff; display:flex; }
+/* Dark, when the phone or computer is: Basil Web's dark plum (its default), with the green accent. Paper stays light. */
+@media screen and (prefers-color-scheme:dark) {
+  :root { color-scheme:dark; --ink:#fbf6f9; --muted:rgba(251,246,249,.72); --line:rgba(255,255,255,.16); --mauve:#D9C3D4;
+          --paper:#5d3a50; --card:rgba(255,255,255,.08); --leaf:#a5d6a7; }
+  body { background:radial-gradient(120% 80% at 50% 0%, #5d3a50 0%, #422939 100%) fixed; }
+  a, .made b { color:#a5d6a7; }
+  .brand { color:var(--ink); }
+  .hero, .card, .made { box-shadow:none; }
+  .hero img { background:var(--card); }
+  .btn { background:rgba(255,255,255,.13); color:var(--ink); }
+  .btn.primary { background:#a5d6a7; color:#1f3d22; }
+  .round { background:var(--card); color:var(--ink); }
+  .ing .amt { color:#a5d6a7; }
+  .ing .tick svg { color:#1f3d22; }
+  .skeleton { background:linear-gradient(90deg, var(--card), rgba(255,255,255,.16), var(--card)); background-size:200% 100%; }
+}
+
+/* Cooking mode: Basil Web's (cook.js and basil.css there), in its dark plum, so the two look the same: one step at a
+   time, full screen, a numbered badge over the step, round Back and Next buttons with a dot per step between them,
+   a last slide to finish on, and the ingredients sliding up over the step */
+html.cooking, html.cooking body { overflow:hidden; }
+.cook { --bg:#5d3a50; --bg-deep:#422939; --surface:rgba(255,255,255,.08); --surface-2:rgba(255,255,255,.13);
+        --surface-solid:#6a4560; --sunken:rgba(0,0,0,.16); --border:rgba(255,255,255,.16); --border-strong:rgba(255,255,255,.7);
+        --text:#fbf6f9; --text-2:rgba(251,246,249,.72); --text-3:rgba(251,246,249,.5); --accent:#a5d6a7; --accent-ink:#1f3d22;
+        --radius-lg:20px; --radius-sm:10px; --ease:cubic-bezier(.2,.8,.2,1);
+        position:fixed; inset:0; z-index:10; display:grid; grid-template-rows:auto auto 1fr auto;
+        background:radial-gradient(120% 80% at 50% 0%, var(--bg) 0%, var(--bg-deep) 100%); color:var(--text);
+        opacity:0; transform:scale(.98); transition:opacity .2s var(--ease), transform .2s var(--ease);
+        overflow:hidden; touch-action:pan-y; user-select:none; -webkit-user-select:none; }
 .cook[hidden] { display:none; }
-.cook .main { flex:1; min-width:0; display:flex; flex-direction:column; position:relative;
-        padding:max(1rem, env(safe-area-inset-top)) 1.25rem max(1rem, env(safe-area-inset-bottom)); }
-/* The recipe's picture, as Basil Web's cooking mode has it: the left third, beside the steps, where there's room;
-   a slice behind the header on a phone, fading into the page */
-.cook .pic { display:none; }
-.cook .pic img { width:100%; height:100%; object-fit:cover; display:block; }
+.cook.open { opacity:1; transform:none; }
+.cook :where(button) { border:0; background:none; color:inherit; padding:0; }
+.cook svg.i { width:20px; height:20px; flex:none; fill:currentColor; }
+.cook svg.i.tiny { width:14px; height:14px; }
+.cook .muted { color:var(--text-2); }
+.cook .btn { height:46px; padding:0 20px; border-radius:23px; justify-content:center; gap:8px; font-weight:700;
+             border:1.5px solid var(--border); background:none; color:var(--text); transition:background .15s; }
+.cook .btn:hover { background:var(--surface); }
+.cook .btn.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
+.cook .btn.ghost { border-color:transparent; }
+.cook .btn:focus-visible, .cook-btn:focus-visible, .cook-round:focus-visible, .cook-dots button:focus-visible,
+.cook-ings li button:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+
+/* The recipe's picture: the left third, beside the steps, where there's room; a slice behind the header on a phone */
+.cook-pic { display:none; }
+.cook-pic img { width:100%; height:100%; object-fit:cover; display:block; }
 @media (min-width:760px) and (min-aspect-ratio:1/1) {
-  .cook.has-pic .pic { display:block; flex:0 0 33.333%; overflow:hidden; background:var(--plum); }
+  .cook.has-pic { grid-template-columns:minmax(0, 1fr) minmax(0, 2fr); }
+  .cook.has-pic > :not(.cook-pic) { grid-column:2; }
+  .cook.has-pic .cook-pic { display:block; grid-column:1; grid-row:1 / -1; overflow:hidden; background:var(--surface); }
 }
 @media not ((min-width:760px) and (min-aspect-ratio:1/1)) {
-  /* Half again as tall as the header and progress bar it sits behind, so the picture shows */
-  .cook.has-pic .pic { display:block; position:absolute; top:0; left:0; right:0; overflow:hidden;
-        height:calc(max(1rem, env(safe-area-inset-top)) + 6.5rem); }
-  .cook.has-pic .pic::after { content:''; position:absolute; inset:0;
-        background:linear-gradient(to bottom, rgba(0,0,0,.55) 0%, color-mix(in srgb, var(--plum-2) 60%, transparent) 45%, var(--plum-2) 100%); }
-  .cook.has-pic .progress { margin-bottom:2.25rem; }
+  .cook.has-pic > * { grid-column:1; }
+  .cook.has-pic > .cook-top { grid-row:1; }
+  .cook.has-pic > .cook-bar { grid-row:2; margin-bottom:calc(57px + max(0px, env(safe-area-inset-top, 0px) - 20px) / 2); }
+  .cook.has-pic > .cook-view { grid-row:3; }
+  .cook.has-pic > .cook-nav { grid-row:4; }
+  .cook.has-pic > .cook-top, .cook.has-pic > .cook-bar { position:relative; z-index:1; }
+  .cook.has-pic .cook-top { padding-top:max(20px, env(safe-area-inset-top)); }
+  .cook.has-pic .cook-pic { display:block; grid-row:1 / 3; grid-column:1; position:relative; overflow:hidden; min-height:0; }
+  .cook.has-pic .cook-pic > * { position:absolute; inset:0; }
+  .cook.has-pic .cook-pic::after { content:''; position:absolute; inset:0;
+    background:linear-gradient(to bottom, rgba(0,0,0,.55) 0%, color-mix(in srgb, var(--bg) 60%, transparent) 45%, var(--bg) 100%); }
 }
-.cook .bar { display:flex; align-items:center; gap:.75rem; }
-.cook .bar .title { flex:1; min-width:0; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:.85; }
-.cook .round { background:transparent; border-color:rgba(255,255,255,.25); color:#fff; }
-.cook .progress { height:4px; border-radius:2px; background:rgba(255,255,255,.15); margin:1rem 0 0; overflow:hidden; }
-.cook .progress i { display:block; height:100%; background:#fff; transition:width .25s; }
-.cook .stage { flex:1; display:flex; flex-direction:column; justify-content:center; max-width:44rem; width:100%; margin:0 auto; padding:1.5rem 0; overflow:auto; }
-.cook .count { text-transform:uppercase; letter-spacing:.1em; font-size:.8rem; font-weight:700; color:#D9C3D4; margin-bottom:.75rem; }
-.cook .text { font-size:clamp(1.35rem, 4.2vw, 2.1rem); line-height:1.4; font-weight:500; }
-.cook .nav { display:flex; gap:.75rem; max-width:44rem; width:100%; margin:0 auto; }
-.cook .nav .btn { flex:1; justify-content:center; padding:1rem; background:rgba(255,255,255,.12); color:#fff; }
-.cook .nav .btn.primary { background:#fff; color:var(--plum-2); }
-.cook .nav .btn:disabled { opacity:.35; cursor:default; }
-.cook .drawer { background:rgba(255,255,255,.08); border-radius:14px; margin-top:1rem; max-height:40vh; overflow:auto; }
-.cook .drawer[hidden] { display:none; }
-.cook .drawer .ing { color:#fff; }
-.cook .drawer .ing + .ing { border-color:rgba(255,255,255,.12); }
-.cook .drawer .ing .amt { color:#fff; }
-.cook .drawer .ing .name small, .cook .drawer .ing.done .name, .cook .drawer .ing.done .amt { color:#CDB8C8; }
-.cook .drawer .ing .tick { border-color:#CDB8C8; }
-.cook .drawer h3 { color:#CDB8C8; }
 
-@media (prefers-reduced-motion:reduce) { .skeleton { animation:none; } .cook .progress i { transition:none; } }
+.cook-top { display:flex; align-items:center; gap:12px;
+            padding:max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left)); }
+.cook-title { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; text-align:center; line-height:1.45; }
+.cook-title b { font-size:17px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cook-title span { font-size:14px; font-weight:700; color:var(--accent); font-variant-numeric:tabular-nums; }
+.cook .cook-btn { height:44px; min-width:44px; border-radius:22px; display:inline-flex; align-items:center; justify-content:center;
+                  gap:8px; background:var(--surface); border:1px solid var(--border); color:var(--text); font-weight:700; padding:0; }
+.cook .cook-btn.wide { padding:0 16px; }
+.cook .cook-btn:hover { background:var(--surface-2); }
+.cook-bar { height:4px; margin:0 max(16px, env(safe-area-inset-left)); border-radius:2px; background:var(--surface); overflow:hidden; }
+.cook-bar i { display:block; height:100%; background:var(--accent); border-radius:2px; transition:width .3s var(--ease); }
+.cook-view { overflow:hidden; position:relative; cursor:grab; }
+.cook-track { display:flex; height:100%; transition:transform .32s var(--ease); will-change:transform; }
+.cook-step { flex:0 0 100%; min-width:0; height:100%; overflow-y:auto; display:flex; flex-direction:column; align-items:center;
+             justify-content:center; gap:26px; padding:24px max(24px, 7vw); text-align:center; }
+.cook-n { width:72px; height:72px; flex:none; border-radius:50%; display:grid; place-items:center; font-size:34px; font-weight:800;
+          background:var(--accent); color:var(--accent-ink); box-shadow:0 8px 24px rgba(0,0,0,.18); }
+.cook-n svg.i { width:40px; height:40px; }
+.cook-step p { margin:0; max-width:30ch; font-size:clamp(26px, 4.4vw, 46px); line-height:1.3; font-weight:600; white-space:pre-wrap; text-wrap:balance; }
+.cook-step p.mid { max-width:38ch; font-size:clamp(22px, 3.4vw, 36px); }
+.cook-step p.long { max-width:52ch; font-size:clamp(19px, 2.6vw, 28px); text-align:left; }
+.cook-end { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; }
+.cook-nav { display:flex; align-items:center; justify-content:space-between; gap:16px;
+            padding:12px max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
+.cook .cook-round { width:64px; height:64px; flex:none; border-radius:50%; display:grid; place-items:center; background:var(--surface);
+                    border:1px solid var(--border); color:var(--text); transition:background .15s, opacity .15s; }
+.cook .cook-round svg.i { width:32px; height:32px; }
+.cook .cook-round.next { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
+.cook .cook-round:disabled { opacity:.25; cursor:default; }
+.cook-dots { flex:1; display:flex; flex-wrap:wrap; justify-content:center; gap:8px; min-width:0; }
+.cook .cook-dots button { width:10px; height:10px; padding:0; border-radius:5px; background:var(--border); transition:width .2s var(--ease), background .2s; }
+.cook .cook-dots button.past { background:var(--text-3); }
+.cook .cook-dots button.on { width:28px; background:var(--accent); }
+
+/* The ingredients slide up over the step */
+.cook-ings { position:absolute; left:0; right:0; bottom:0; max-height:78%; overflow-y:auto;
+             padding:16px max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+             background:var(--surface-solid); border-radius:var(--radius-lg) var(--radius-lg) 0 0; box-shadow:0 -10px 40px rgba(0,0,0,.3);
+             transform:translateY(102%); transition:transform .28s var(--ease); z-index:2; }
+.cook-ings.open { transform:none; }
+.cook-ings-head { max-width:720px; margin:0 auto 10px; display:flex; align-items:center; gap:10px; }
+.cook-ings-head b { font-size:20px; }
+.cook-ings-head .muted { flex:1; font-size:14px; }
+.cook-ings ul { list-style:none; margin:0 auto; padding:0; max-width:720px; display:grid; gap:6px; }
+.cook .cook-ings li button { width:100%; display:grid; grid-template-columns:30px 1fr auto; align-items:center; gap:12px; padding:12px 14px;
+                             border-radius:var(--radius-sm); background:var(--sunken); color:var(--text); text-align:left; font-size:18px; }
+.cook-ings .box { width:26px; height:26px; border-radius:8px; border:2px solid var(--border-strong); display:grid; place-items:center; color:transparent; }
+.cook-ings .what { display:flex; flex-direction:column; min-width:0; }
+.cook-ings small { color:var(--text-2); font-size:14px; }
+.cook-ings em { font-style:normal; font-weight:700; color:var(--accent); white-space:nowrap; }
+.cook-ings > p { max-width:720px; margin:0 auto; }
+.cook .cook-ings button.ticked { opacity:.55; }
+.cook-ings button.ticked b { text-decoration:line-through; }
+.cook-ings button.ticked .box { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
+@media (max-width:520px) {
+  .cook .cook-btn.wide span { display:none; }
+  .cook .cook-btn.wide { padding:0; width:44px; }
+  .cook .cook-round { width:56px; height:56px; }
+  .cook-n { width:60px; height:60px; font-size:28px; }
+}
+
+@media (prefers-reduced-motion:reduce) { .skeleton { animation:none; } .cook, .cook-track, .cook-ings, .cook-bar i { transition:none; } }
 
 /* Download PDF prints the card: everything to cook from, nothing to tap */
 @media print {
@@ -154,26 +240,7 @@ footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
 <body>
 <main id="app"><div class="skeleton" aria-label="Loading the recipe"></div></main>
 
-<div class="cook" id="cook" hidden role="dialog" aria-modal="true" aria-label="Cooking mode">
-  <div class="pic" id="cook-pic"></div>
-  <div class="main">
-  <div class="bar">
-    <button class="round" data-act="cook-close" title="Leave cooking mode (Esc)" aria-label="Leave cooking mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-    <div class="title" id="cook-title"></div>
-    <button class="btn" data-act="cook-ings" id="cook-ings-btn" aria-expanded="false" style="background:rgba(255,255,255,.12);color:#fff">Ingredients</button>
-  </div>
-  <div class="progress"><i id="cook-progress"></i></div>
-  <div class="drawer" id="cook-drawer" hidden></div>
-  <div class="stage" aria-live="polite">
-    <div class="count" id="cook-count"></div>
-    <div class="text" id="cook-text"></div>
-  </div>
-  <div class="nav">
-    <button class="btn" data-act="cook-prev" id="cook-prev">Back</button>
-    <button class="btn primary" data-act="cook-next" id="cook-next">Next</button>
-  </div>
-  </div>
-</div>
+<div class="cook" id="cook" hidden role="dialog" aria-modal="true" aria-label="Cooking mode"></div>
 
 <script>
 (function ()
@@ -194,7 +261,7 @@ footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
 		plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>'
 	};
 
-	let recipe = null, servings = 1, step = 0, wakeLock = null;
+	let recipe = null, servings = 1;
 	const done = new Set();  // ingredients ticked off, by index
 
 	const madeWith = `
@@ -273,7 +340,7 @@ footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
 		$('servings-note').textContent = servings === recipe.servings ? 'Amounts below are for this many' : `The recipe is for ${nf.format(recipe.servings)}; amounts are scaled`;
 		document.querySelector('[data-act="servings"][data-n="-1"]').disabled = servings <= 1;
 		$('ings').innerHTML = ingredientsHtml();
-		if (!$('cook').hidden) $('cook-drawer').innerHTML = ingredientsHtml();
+		drawCookIngredients();
 	}
 
 	function notice(title, text)
@@ -283,64 +350,212 @@ footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
 	}
 
 	// ---------------------------------------------------------------- cooking mode
+	// Basil Web's (cook.js there), so the two look and work the same: full screen, one step at a time, large, to
+	// swipe through (or the arrow keys, or the round buttons), a dot per step, a last slide to finish on, the
+	// ingredients a tap away, and the screen kept awake (Wake Lock) while it's open. Leaving full screen leaves it.
 
-	async function keepAwake()
+	let K = null, cookTimer = 0;  // the open cooking mode, if any
+	const mi = (d, cls) => `<svg class="i ${cls || ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+	const ci = {
+		x: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
+		list: 'M3 14h4v-4H3v4zm0 5h4v-4H3v4zM3 9h4V5H3v4zm5 5h13v-4H8v4zm0 5h13v-4H8v4zM8 5v4h13V5H8z',
+		check: 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
+		chevL: 'M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z',
+		chevR: 'M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z'
+	};
+
+	// The ingredients panel's list, ticks shared with the card's
+	function cookIngredientsHtml()
 	{
-		try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); }
-		catch (e) { wakeLock = null; }
+		if (!recipe.ingredients.length) return '<p class="muted">This recipe has no ingredients listed.</p>';
+		return `<ul>${recipe.ingredients.map((x, i) => `<li><button data-act="tick" data-i="${i}" class="${done.has(i) ? 'ticked' : ''}" role="checkbox" aria-checked="${done.has(i)}"><span class="box">${mi(ci.check, 'tiny')}</span>
+			<span class="what"><b>${esc(x.name)}</b>${x.note || x.group ? `<small>${esc([x.group, x.note].filter(Boolean).join(' · '))}</small>` : ''}</span><em>${esc(amountText(x))}</em></button></li>`).join('')}</ul>`;
+	}
+
+	function drawCookIngredients()
+	{
+		if (!K) return;
+		$('cook-ings-servings').textContent = `${servingsWord(servings)} · tap one to tick it off`;
+		$('cook-ings-list').innerHTML = cookIngredientsHtml();
 	}
 
 	function openCook()
 	{
-		step = Math.min(step, recipe.steps.length - 1);
-		$('cook').hidden = false;
-		$('cook-title').textContent = recipe.name;
-		showCookPicture();
-		document.body.style.overflow = 'hidden';
-		drawStep();
-		keepAwake();
-		$('cook-next').focus();
+		if (K || !recipe.steps.length) return;
+		// Full screen right away, while the tap still counts; it may be refused (an iPhone has none for a page),
+		// and cooking mode works without it
+		const root = document.documentElement;
+		const asked = !document.fullscreenElement && root.requestFullscreen
+			? root.requestFullscreen({ navigationUI: 'hide' }).then(() => true, () => false) : Promise.resolve(false);
+		const steps = recipe.steps;
+		const el = $('cook');
+		clearTimeout(cookTimer);
+		el.setAttribute('aria-label', `Cooking ${recipe.name}`);
+		el.classList.toggle('has-pic', !!recipe.picture);
+		el.classList.remove('open');
+		el.innerHTML = `
+			${recipe.picture ? '<div class="cook-pic"></div>' : ''}
+			<div class="cook-top">
+				<button class="cook-btn" data-act="cook-close" title="Leave cooking mode (Esc)" aria-label="Leave cooking mode">${mi(ci.x)}</button>
+				<div class="cook-title"><b>${esc(recipe.name)}</b><span id="cook-count" aria-live="polite"></span></div>
+				<button class="cook-btn wide" data-act="cook-ings" title="Ingredients (I)" aria-expanded="false">${mi(ci.list)}<span>Ingredients</span></button>
+			</div>
+			<div class="cook-bar"><i id="cook-progress"></i></div>
+			<div class="cook-view">
+				<div class="cook-track">
+					${steps.map((x, i) => `
+						<section class="cook-step" aria-label="Step ${i + 1} of ${steps.length}">
+							<div class="cook-n">${i + 1}</div>
+							<p class="${x.length > 320 ? 'long' : x.length > 160 ? 'mid' : ''}">${esc(x)}</p>
+						</section>`).join('')}
+					<section class="cook-step done" aria-label="Done">
+						<div class="cook-n">${mi(ci.check)}</div>
+						<p>Enjoy your ${esc(recipe.name)}!</p>
+						<div class="cook-end">
+							<button class="btn" data-act="cook-close">Close</button>
+							<button class="btn ghost" data-act="cook-first">Back to step 1</button>
+						</div>
+					</section>
+				</div>
+			</div>
+			<div class="cook-nav">
+				<button class="cook-round" data-act="cook-prev" title="Previous step (←)" aria-label="Previous step">${mi(ci.chevL)}</button>
+				<div class="cook-dots">${steps.map((_, i) => `<button data-act="cook-go" data-i="${i}" aria-label="Step ${i + 1}"></button>`).join('')}</div>
+				<button class="cook-round next" data-act="cook-next" title="Next step (→)" aria-label="Next step">${mi(ci.chevR)}</button>
+			</div>
+			<div class="cook-ings" aria-hidden="true">
+				<div class="cook-ings-head"><b>Ingredients</b><span class="muted" id="cook-ings-servings"></span>
+					<button class="cook-btn" data-act="cook-ings" aria-label="Close ingredients">${mi(ci.x)}</button></div>
+				<div id="cook-ings-list"></div>
+			</div>`;
+		// The picture the card already loaded, beside the steps (or behind the header on a phone)
+		const box = el.querySelector('.cook-pic');
+		if (box)
+		{
+			const img = new Image();
+			img.alt = '';
+			img.onerror = () => { box.remove(); el.classList.remove('has-pic'); };
+			img.src = api + '/picture?size=1200';
+			box.appendChild(img);
+		}
+		el.hidden = false;
+		root.classList.add('cooking');
+		K = { i: 0, last: steps.length, lock: null, full: false };
+		drawCookIngredients();
+		swipe(el.querySelector('.cook-view'));
+		go(0, true);
+		void el.offsetWidth;
+		el.classList.add('open');
+		asked.then((on) => { if (K && on && document.fullscreenElement) K.full = true; });
+		awake();
 	}
 
-	// Once per page: the picture the card already loaded, beside the steps (or behind the header on a phone)
-	function showCookPicture()
+	async function awake()
 	{
-		const box = $('cook-pic');
-		if (!recipe.picture || box.firstChild) return;
-		const img = new Image();
-		img.alt = '';
-		img.onerror = () => { img.remove(); $('cook').classList.remove('has-pic'); };
-		img.src = api + '/picture?size=1200';
-		box.appendChild(img);
-		$('cook').classList.add('has-pic');
+		if (!K || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+		try
+		{
+			const lock = await navigator.wakeLock.request('screen');
+			if (K) K.lock = lock;
+			else lock.release().catch(() => {});
+		}
+		catch (e) { /* not allowed here: the screen sleeps as usual */ }
 	}
 
 	function closeCook()
 	{
-		$('cook').hidden = true;
-		document.body.style.overflow = '';
-		if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+		if (!K) return;
+		const { lock, full } = K;
+		K = null;
+		if (lock) lock.release().catch(() => {});
+		if (full && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+		document.documentElement.classList.remove('cooking');
+		const el = $('cook');
+		el.classList.remove('open');
+		cookTimer = setTimeout(() => { el.hidden = true; el.innerHTML = ''; }, 220);
 	}
 
-	function drawStep()
+	function go(i, instant)
 	{
-		const n = recipe.steps.length;
-		$('cook-count').textContent = `Step ${step + 1} of ${n}`;
-		$('cook-text').textContent = recipe.steps[step];
-		$('cook-progress').style.width = `${((step + 1) / n) * 100}%`;
-		$('cook-prev').disabled = step === 0;
-		$('cook-next').textContent = step === n - 1 ? 'Done' : 'Next';
+		if (!K) return;
+		K.i = Math.max(0, Math.min(K.last, i));
+		const el = $('cook');
+		const track = el.querySelector('.cook-track');
+		track.style.transition = instant ? 'none' : '';
+		track.style.transform = `translateX(${-K.i * 100}%)`;
+		const end = K.i === K.last;
+		$('cook-count').textContent = end ? 'All done' : `Step ${K.i + 1} of ${K.last}`;
+		$('cook-progress').style.width = `${(Math.min(K.i + 1, K.last) / K.last) * 100}%`;
+		el.querySelectorAll('.cook-dots button').forEach((b, n) => { b.classList.toggle('on', n === K.i); b.classList.toggle('past', n < K.i); });
+		el.querySelector('[data-act="cook-prev"]').disabled = K.i === 0;
+		const next = el.querySelector('[data-act="cook-next"]');
+		next.disabled = end;
+		next.title = K.i === K.last - 1 ? 'Finish (→)' : 'Next step (→)';
+		el.querySelectorAll('.cook-step').forEach((s, n) => s.setAttribute('aria-hidden', n === K.i ? 'false' : 'true'));
 	}
 
-	function go(by)
+	function cookIngredients(show)
 	{
-		const n = recipe.steps.length;
-		if (by > 0 && step === n - 1) return closeCook();
-		step = Math.max(0, Math.min(n - 1, step + by));
-		drawStep();
+		if (!K) return;
+		const panel = $('cook').querySelector('.cook-ings');
+		const on = show == null ? !panel.classList.contains('open') : show;
+		panel.classList.toggle('open', on);
+		panel.setAttribute('aria-hidden', on ? 'false' : 'true');
+		$('cook').querySelectorAll('[data-act="cook-ings"]').forEach((b) => b.setAttribute('aria-expanded', on ? 'true' : 'false'));
 	}
 
-	document.addEventListener('visibilitychange', () => { if (!$('cook').hidden && document.visibilityState === 'visible') keepAwake(); });
+	// The step follows the finger, and goes on (or back) past a fifth of the width or with a flick
+	function swipe(view)
+	{
+		let x0 = null, y0 = 0, t0 = 0, dx = 0, sideways = null, id = null;
+		const track = view.querySelector('.cook-track');
+		view.addEventListener('pointerdown', (e) =>
+		{
+			if (e.pointerType === 'mouse' && e.button !== 0) return;
+			if (e.target.closest('button')) return;
+			x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); dx = 0; sideways = null; id = e.pointerId;
+		});
+		view.addEventListener('pointermove', (e) =>
+		{
+			if (x0 == null || e.pointerId !== id || !K) return;
+			dx = e.clientX - x0;
+			const dy = e.clientY - y0;
+			if (sideways == null && Math.abs(dx) + Math.abs(dy) > 8)
+			{
+				sideways = Math.abs(dx) > Math.abs(dy);
+				if (sideways) { view.setPointerCapture(id); track.style.transition = 'none'; }
+			}
+			if (!sideways) return;
+			// Held back past either end
+			const edge = (K.i === 0 && dx > 0) || (K.i === K.last && dx < 0);
+			track.style.transform = `translateX(calc(${-K.i * 100}% + ${edge ? dx / 3 : dx}px))`;
+		});
+		const end = (e) =>
+		{
+			if (x0 == null || e.pointerId !== id || !K) return;
+			const w = view.clientWidth || 1;
+			const fast = Math.abs(dx) / Math.max(1, performance.now() - t0) > 0.5 && Math.abs(dx) > 30;
+			if (sideways)
+			{
+				track.style.transition = '';
+				if (dx < -w / 5 || (fast && dx < 0)) go(K.i + 1);
+				else if (dx > w / 5 || (fast && dx > 0)) go(K.i - 1);
+				else go(K.i);
+			}
+			x0 = null; sideways = null;
+		};
+		view.addEventListener('pointerup', end);
+		view.addEventListener('pointercancel', end);
+	}
+
+	// The lock goes when the tab is hidden; it comes back with the tab
+	document.addEventListener('visibilitychange', () => { if (K && document.visibilityState === 'visible') awake(); });
+	document.addEventListener('fullscreenchange', () =>
+	{
+		if (!K) return;
+		if (document.fullscreenElement) K.full = true;
+		else if (K.full) { K.full = false; closeCook(); }  // Esc, or the browser's own way out of full screen
+	});
 
 	// ---------------------------------------------------------------- events
 
@@ -348,57 +563,51 @@ footer p { margin:.6rem auto 0; max-width:30rem; font-size:.82rem; }
 	{
 		const i = +el.dataset.i;
 		if (done.has(i)) done.delete(i); else done.add(i);
-		document.querySelectorAll(`.ing[data-i="${i}"]`).forEach((li) =>
+		const on = done.has(i);
+		document.querySelectorAll(`[data-act="tick"][data-i="${i}"]`).forEach((x) =>
 		{
-			li.classList.toggle('done', done.has(i));
-			li.setAttribute('aria-checked', String(done.has(i)));
+			x.classList.toggle(x.classList.contains('ing') ? 'done' : 'ticked', on);
+			x.setAttribute('aria-checked', String(on));
 		});
 	}
 
 	document.addEventListener('click', (e) =>
 	{
 		const el = e.target.closest('[data-act]');
-		if (!el) return;
+		if (!el || el.disabled) return;
 		const act = el.dataset.act;
 		if (act === 'tick') toggleTick(el);
 		else if (act === 'servings') { servings = Math.max(1, servings + (+el.dataset.n)); drawServings(); }
 		else if (act === 'print') window.print();
 		else if (act === 'cook') openCook();
+		else if (!K) return;
 		else if (act === 'cook-close') closeCook();
-		else if (act === 'cook-prev') go(-1);
-		else if (act === 'cook-next') go(1);
-		else if (act === 'cook-ings')
-		{
-			const d = $('cook-drawer');
-			d.hidden = !d.hidden;
-			if (!d.hidden) d.innerHTML = ingredientsHtml();
-			el.setAttribute('aria-expanded', String(!d.hidden));
-		}
+		else if (act === 'cook-prev') go(K.i - 1);
+		else if (act === 'cook-next') go(K.i + 1);
+		else if (act === 'cook-first') go(0);
+		else if (act === 'cook-go') go(parseInt(el.dataset.i, 10));
+		else if (act === 'cook-ings') cookIngredients();
 	});
 
 	document.addEventListener('keydown', (e) =>
 	{
-		if (!$('cook').hidden)
+		if (K)
 		{
-			if (e.key === 'Escape') closeCook();
-			else if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); go(1); }
-			else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(-1); }
+			const panelOpen = $('cook').querySelector('.cook-ings.open');
+			let used = true;
+			if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !panelOpen)) go(K.i + 1);
+			else if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(K.i - 1);
+			else if (e.key === 'Home') go(0);
+			else if (e.key === 'End') go(K.last);
+			else if (e.key === 'i' || e.key === 'I') cookIngredients();
+			else if (e.key === 'Escape') { if (panelOpen) cookIngredients(false); else closeCook(); }
+			else used = false;
+			if (used) { e.preventDefault(); e.stopPropagation(); }
 			return;
 		}
 		const li = e.target.closest && e.target.closest('.ing');
 		if (li && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); toggleTick(li); }
-	});
-
-	// A swipe left or right turns the step
-	let touchX = null;
-	$('cook').addEventListener('touchstart', (e) => { touchX = e.touches[0].clientX; }, { passive: true });
-	$('cook').addEventListener('touchend', (e) =>
-	{
-		if (touchX == null) return;
-		const dx = e.changedTouches[0].clientX - touchX;
-		touchX = null;
-		if (Math.abs(dx) > 60 && !e.target.closest('.drawer')) go(dx < 0 ? 1 : -1);
-	});
+	}, true);
 
 	// ---------------------------------------------------------------- load
 
