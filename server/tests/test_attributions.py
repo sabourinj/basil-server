@@ -54,6 +54,13 @@ def test_gemini_is_credited_while_the_server_has_a_key(api, config):
 	assert ids(api)[-1] == 'gemini'
 
 
+def test_movies_credit_tmdb_with_a_key_else_wikidata(api, config):
+	lookup_field(api, 'films', 'movies')
+	assert ids(api)[-1] == 'wikidata'
+	config.save_server_settings({'tmdb_api_key': 'a' * 32})
+	assert ids(api)[-1] == 'tmdb' and 'wikidata' not in ids(api)
+
+
 def test_school_menu_services_are_credited_once_each(api, config):
 	config.save_server_settings({'school_menus': [
 		{'service': 'mealviewer', 'school': 'One'}, {'service': 'mealviewer', 'school': 'Two'},

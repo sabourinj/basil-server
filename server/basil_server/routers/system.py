@@ -55,6 +55,8 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('nav_order', True),  # /api/basil/me/nav: each user's menu order (migration 9010)
 				('field_scan', True),  # userfields.scan_barcode (migration 9012)
 				('field_lookup', True),  # userfields.lookup and /api/basil/lookup (migration 9012)
+				# The admin saved a TMDB key: the movies lookup uses TMDB, whose logo and notice the apps' About shows
+				('tmdb', bool(ctx.config.tmdb_api_key)),
 				('field_log', True),  # userfields.log and /api/basil/field-log (migration 9024)
 				# custom fields of type "user": the ids of users; /api/basil/userfields/{id}/as-people
 				('user_fields', True),

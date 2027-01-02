@@ -82,7 +82,7 @@ def test_features_and_sources(api):
 	features = api.get('/system/info')['server']['features']
 	assert 'field_scan' in features and 'field_lookup' in features
 	sources = {s['id']: s for s in api.get('/basil/lookup')['sources']}
-	assert set(sources) == {'books', 'music', 'vehicles', 'products', 'papers'}
+	assert set(sources) == {'books', 'music', 'vehicles', 'products', 'papers', 'movies'}
 	assert {'id': 'cover', 'name': 'Cover', 'type': 'image'} in sources['books']['attributes']
 	assert sources['vehicles']['code'] == 'VIN'
 
@@ -162,7 +162,7 @@ def test_bad_codes_and_misses(api, databases):
 	assert r.status_code == 400
 	r = api._call('GET', '/basil/lookup/books/9781861972712')
 	assert r.status_code == 404 and 'No match' in r.json()['error_message']
-	r = api._call('GET', '/basil/lookup/movies/123456')
+	r = api._call('GET', '/basil/lookup/comics/123456')
 	assert r.status_code == 404
 
 
@@ -209,7 +209,7 @@ def test_a_field_keeps_its_scan_and_lookup_settings(api):
 	assert f['scan_barcode'] == 0 and f['lookup'] is None
 
 
-@pytest.mark.parametrize('bad', [{'source': 'movies'}, {'source': 'books', 'fill': {'isbn': 'x'}}, 'not json',
+@pytest.mark.parametrize('bad', [{'source': 'comics'}, {'source': 'books', 'fill': {'isbn': 'x'}}, 'not json',
 	{'source': 'books', 'fill': {'title': 3}}])
 def test_a_bad_lookup_setting_is_refused(api, bad):
 	r = api._call('POST', '/objects/userfields', json={'entity': 'products', 'name': 'x',

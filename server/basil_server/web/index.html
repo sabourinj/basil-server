@@ -316,6 +316,7 @@ details.fold > summary:hover h2, details.fold > summary:focus-visible h2 { color
 details.fold > summary:focus-visible { outline:2px solid #A5D6A7; outline-offset:-2px; }
 /* A line between parts of a card, like the ones between list items */
 .sep { border-top:1px solid #5D3A50; margin-top:.75rem; padding-top:.75rem; }
+.tmdb-credit img { vertical-align:middle; margin-right:.35rem; }
 /* The catalogs for unknown barcodes: drag one by its handle (or use the arrow keys on it) to reorder them */
 .providers { list-style:none; margin:.75rem 0 0; padding:0; }
 .providers li { display:flex; align-items:center; gap:.5rem; padding:.35rem 0; border-top:1px solid #5D3A50;
@@ -441,6 +442,20 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
       knows it. Drag a catalog by its handle, or use the arrow keys on the handle, to change the order. With every
       catalog off, unknown barcodes are added by hand. The server asks; the barcode is all it sends.</p>
     <ol class="providers" id="lookup-providers"></ol>
+    <h3 class="sub sep">Movies</h3>
+    <p class="hint">A custom list's Movies lookup finds a disc's title in these catalogs, then the film in Wikidata,
+      which needs no key. With a free TMDB key (themoviedb.org › Settings › API), it asks TMDB instead, which adds
+      posters and better matches. The key stays on this server.</p>
+    <form id="tmdb-form" autocomplete="off">
+      <span class="pw"><input id="tmdb-key" type="password" placeholder="TMDB API key or read access token"
+        autocomplete="off" spellcheck="false" aria-label="TMDB API key"><button type="button" class="show"
+        aria-label="Show key"></button></span>
+      <button class="secondary">Save</button>
+    </form>
+    <div class="row" id="tmdb-remove-row" hidden><button type="button" class="small secondary" id="tmdb-remove">Remove key</button></div>
+    <p class="hint" id="tmdb-status"></p>
+    <p class="hint tmdb-credit" id="tmdb-credit" hidden><a id="tmdb-link" target="_blank" rel="noopener"><img id="tmdb-logo"
+      alt="TMDB" height="12"></a> <span id="tmdb-notice"></span></p>
   </details>
 
   <details class="card fold" id="off-card" data-fold="off" hidden>
@@ -944,7 +959,7 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
     $('mqtt-card').hidden = !me.is_admin;
     $('school-card').hidden = !me.is_admin;
     $('devices-card').hidden = !me.is_admin;
-    if (me.is_admin) await Promise.all([loadGemini(), loadOff()]);
+    if (me.is_admin) await Promise.all([loadGemini(), loadTmdb(), loadOff()]);
     await Promise.all([me.is_admin ? loadUsers() : null, me.is_admin ? loadGrocyImport() : null,
       me.is_admin ? loadDatabase() : null, me.is_admin ? loadBackups() : null, me.is_admin ? loadMqtt() : null, me.is_admin ? loadDevices() : null,
       me.is_admin ? loadSchool() : null]);
@@ -1756,6 +1771,39 @@ h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
     if (!confirm('Remove the Gemini key? Basil apps without their own key lose their AI features.')) return;
     await saveGeminiKey('');
     flash('Gemini key removed.');
+  }));
+
+  // ------------------------------------------------------------ tmdb (the movies lookup)
+
+  async function loadTmdb() {
+    var t = await api('GET', 'admin/tmdb');
+    $('tmdb-remove-row').hidden = t.source !== 'settings';
+    $('tmdb-key').placeholder = t.configured ? 'Replace the key (' + t.hint + ')' : 'TMDB API key or read access token';
+    $('tmdb-status').textContent = !t.configured ? 'No key: movies are looked up in Wikidata.'
+      : t.source === 'environment' ? 'The key ending ' + t.hint + ' comes from BASIL_TMDB_API_KEY. A key saved here takes its place.'
+      : 'Key ' + t.hint + ' in use: movies are looked up in TMDB.';
+    // TMDB's terms: its logo and notice wherever its data is used
+    $('tmdb-credit').hidden = !t.configured;
+    $('tmdb-link').href = t.attribution.url;
+    $('tmdb-logo').src = t.attribution.logo;
+    $('tmdb-notice').textContent = t.attribution.notice;
+  }
+
+  $('tmdb-form').addEventListener('submit', action(async function () {
+    var key = $('tmdb-key').value.trim();
+    if (!key) return;
+    await api('PUT', 'admin/settings', { tmdb_api_key: key });
+    $('tmdb-key').value = '';
+    hidePasswords($('tmdb-form'));
+    await loadTmdb();
+    flash('TMDB key saved. Movie lookups use TMDB now.');
+  }));
+
+  $('tmdb-remove').addEventListener('click', action(async function () {
+    if (!confirm('Remove the TMDB key? Movie lookups go back to Wikidata, without posters.')) return;
+    await api('PUT', 'admin/settings', { tmdb_api_key: '' });
+    await loadTmdb();
+    flash('TMDB key removed.');
   }));
 
   // ------------------------------------------------------------ open food facts

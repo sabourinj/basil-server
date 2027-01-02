@@ -290,5 +290,19 @@ class Config:
 		return f'Basil/{VERSION} ({email})' if email else DEFAULT_USER_AGENT
 
 	@property
+	def tmdb_key_source(self) -> str | None:
+		"""Where the TMDB API key comes from: 'settings' (the admin page or basil-settings.json), 'environment', or None."""
+		if self.server_settings().get('tmdb_api_key'):
+			return 'settings'
+		if os.environ.get('BASIL_TMDB_API_KEY', '').strip():
+			return 'environment'
+		return None
+
+	@property
+	def tmdb_api_key(self) -> str | None:
+		"""The key the movies lookup sends to TMDB (services/field_lookup.py). Never sent to clients."""
+		return self.server_settings().get('tmdb_api_key') or os.environ.get('BASIL_TMDB_API_KEY', '').strip() or None
+
+	@property
 	def storage_path(self) -> Path:
 		return self.data_dir / 'storage'

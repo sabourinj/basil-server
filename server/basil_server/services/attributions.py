@@ -35,6 +35,9 @@ CREDITS = {
 	'vpic': {'what': 'Vehicle data', 'who': 'NHTSA vPIC, U.S. Department of Transportation', 'license': 'Public domain',
 		'url': 'https://vpic.nhtsa.dot.gov'},
 	'crossref': {'what': 'Paper data', 'who': 'Crossref', 'license': 'Open metadata', 'url': 'https://www.crossref.org'},
+	'tmdb': {'what': 'Movie data and posters', 'who': 'TMDB',
+		'license': 'This product uses the TMDB API but is not endorsed or certified by TMDB.', 'url': 'https://www.themoviedb.org'},
+	'wikidata': {'what': 'Movie data', 'who': 'Wikidata contributors', 'license': 'CC0', 'url': 'https://www.wikidata.org'},
 	'gemini': {'what': 'AI suggestions', 'who': 'Google Gemini', 'license': 'Gemini API terms', 'url': 'https://ai.google.dev'},
 }
 
@@ -46,6 +49,8 @@ LOOKUP_SOURCES = {
 	'vehicles': ('vpic',),
 	'papers': ('crossref',),
 	'products': (),
+	# Movies: TMDB while the admin has set a key, else Wikidata (see in_use)
+	'movies': ('tmdb', 'wikidata'),
 }
 
 # A school menu service -> its site. The menus are the school district's; a calendar link (ical) is the
@@ -77,7 +82,10 @@ def in_use(db, config) -> list[dict]:
 	used = lookups_in_use(db)
 	for source in field_lookup.SOURCES:
 		if source in used:
-			ids += [i for i in LOOKUP_SOURCES.get(source, ()) if i not in ids]
+			brings = LOOKUP_SOURCES.get(source, ())
+			if source == 'movies':
+				brings = ('tmdb',) if config.tmdb_api_key else ('wikidata',)
+			ids += [i for i in brings if i not in ids]
 	if config.gemini_api_key:
 		ids.append('gemini')
 	out = [{'id': i, **CREDITS[i]} for i in ids]

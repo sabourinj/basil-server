@@ -11,7 +11,7 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	GET    /api/admin/api-keys/{id}/qr?url=http://host:9283
 	                                      grocy's key QR code (`<url>/api|<key>`, as an SVG), which Basil scans;
 	                                      without url, it uses the public address
-	PUT    /api/admin/settings            {"public_url": "https://basil.example.org", "gemini_api_key": "...",
+	PUT    /api/admin/settings            {"public_url": "https://basil.example.org", "gemini_api_key": "...", "tmdb_api_key": "...",
 	                                       "barcode_providers": [{"id": "openfoodfacts", "on": true}, ...],
 	                                       "label_printer_webhook": "http://host:8000/print", "off_user_id": "...",
 	                                       "off_password": "...", "off_contact_email": "...", "off_staging": false}
@@ -20,6 +20,8 @@ these in its own web UI, so this server adds the routes (and `basil-server keys 
 	                                      0.6.1, turns every catalog on or off and keeps the order
 	POST   /api/admin/label-printer/test  prints a test label through the label printer webhook (ADMIN)
 	GET    /api/admin/gemini              whether there's a Gemini key (only its end), and who may use it (ADMIN)
+	GET    /api/admin/tmdb                whether there's a TMDB key for the movies lookup (only its end), and TMDB's
+	                                      logo and notice (ADMIN)
 	GET    /api/admin/off                 the Open Food Facts account (no password), contact email, staging switch and
 	                                      the User-Agent every call to OFF sends (ADMIN). PUT /api/admin/settings sets
 	                                      them: "off_user_id", "off_password", "off_contact_email", "off_staging"
@@ -74,7 +76,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
 from ..config import GROCY_API_VERSION, VERSION
-from ..apidoc import (AdminMe, Allowed, ApiKey, CreatedKey, DatabaseMetrics, Device, DeviceChange, GeminiStatus, GrocySource, OffAccount, OffSignIn,
+from ..apidoc import (AdminMe, Allowed, ApiKey, CreatedKey, DatabaseMetrics, Device, DeviceChange, GeminiStatus, TmdbStatus, GrocySource, OffAccount, OffSignIn,
 	ImportCheck, ImportJob, KeyRename, KeySecret, LabelData, Login, MqttChange, MqttSettings, MqttTested, NewKey, PairingCode,
 	PairingCodeRequest, PasswordChange, SchoolMenu, SchoolMenuChange, SchoolMenuSynced, SchoolMenuTypes, Session, Settings, UserModules,
 	UserModulesChange, doc, query)
@@ -82,7 +84,7 @@ from ..context import Ctx
 from ..db import Database
 from ..deps import SESSION_HEADER, get_ctx, json_body
 from ..errors import GrocyError
-from ..services import apikeys, backups, catalogs, devices, gemini, grocy_import, labels, module_access, mqtt, off_contribute, school_menus, sessions
+from ..services import apikeys, backups, catalogs, devices, field_lookup, gemini, grocy_import, labels, module_access, mqtt, off_contribute, school_menus, sessions
 from ..services.common import is_iso_datetime
 from ..services.users import find_by_username, verify_password
 
@@ -187,7 +189,7 @@ def me(request: Request, ctx: Ctx = Depends(get_ctx)):
 	}
 
 
-@router.put('/settings', **doc(None, body=Settings, status=204, tag='Server settings', summary='Public address, Gemini key, barcode catalogs, label printer, Open Food Facts account (ADMIN)'))
+@router.put('/settings', **doc(None, body=Settings, status=204, tag='Server settings', summary='Public address, Gemini and TMDB keys, barcode catalogs, label printer, Open Food Facts account (ADMIN)'))
 def save_settings(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 	ctx.require('ADMIN')
 	if 'public_url' in body:
@@ -198,6 +200,11 @@ def save_settings(body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
 		if key and not gemini.valid_key(key):
 			raise GrocyError("That doesn't look like a Gemini API key (from aistudio.google.com)")
 		ctx.config.save_server_settings({'gemini_api_key': key or None})
+	if 'tmdb_api_key' in body:
+		key = str(body.get('tmdb_api_key') or '').strip()
+		if key and not field_lookup.valid_tmdb_key(key):
+			raise GrocyError("That doesn't look like a TMDB API key or read access token (from themoviedb.org, Settings › API)")
+		ctx.config.save_server_settings({'tmdb_api_key': key or None})
 	if 'barcode_providers' in body:
 		try:
 			listed = catalogs.clean_providers(body['barcode_providers'])
@@ -304,6 +311,17 @@ def gemini_status(ctx: Ctx = Depends(get_ctx)):
 		'hint': gemini.hint(ctx.config.gemini_api_key),
 		'source': ctx.config.gemini_key_source,
 		'allowed_user_ids': [r['id'] for r in ctx.db.query('SELECT id FROM users WHERE ai_allowed = 1 ORDER BY id')],
+	}
+
+
+@router.get('/tmdb', **doc(TmdbStatus, tag='Server settings', summary="Whether there's a TMDB key for the movies lookup (ADMIN)", errors=(401, 403)))
+def tmdb_status(ctx: Ctx = Depends(get_ctx)):
+	ctx.require('ADMIN')
+	return {
+		'configured': bool(ctx.config.tmdb_api_key),
+		'hint': gemini.hint(ctx.config.tmdb_api_key),
+		'source': ctx.config.tmdb_key_source,
+		'attribution': field_lookup.TMDB_ATTRIBUTION,
 	}
 
 
