@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
 
 - **Cooking mode on the shared recipe page is Basil Web's.** It had its own plainer look (a "Step 1 of 4" label, Back and Next text buttons, a drawer of ingredients). It now looks and works like Basil Web's cooking mode: its dark plum, each step under a big numbered badge, round previous and next buttons with a dot per step between them (tap a dot to jump to it), a last "Enjoy your …!" slide, the step following your finger as you swipe, the ingredients sliding up over the step (ticks shared with the card), full screen where the browser allows it, and the same keys (arrows, Home, End, I, Esc).
 - **The shared recipe page goes dark with the phone or computer.** When the system is in dark mode, the card takes Basil Web's dark plum (the deep purple background, its surfaces and text, and the green accent on buttons and amounts). It stays light otherwise, and Download PDF always prints light.
