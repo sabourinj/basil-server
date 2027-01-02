@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A recipe imported from a PDF gets its dish photo too.** When Gemini says the finished dish is pictured in an imported PDF (a meal kit's recipe card, say), the apps send the PDF to the new `POST /api/basil/recipes/{id}/picture-from-pdf` (feature `recipe_pdf_picture`), which takes the largest photo embedded in it (or in one page, with `?page=N`), at most 1024 px, as the recipe's picture: a recipe card's dish photo is its biggest. A scanned PDF, one image a page, gives none. Uses pypdf, a new dependency.
+
 ## 0.11.0
 
 - **Cooking mode on the shared recipe page is Basil Web's.** It had its own plainer look (a "Step 1 of 4" label, Back and Next text buttons, a drawer of ingredients). It now looks and works like Basil Web's cooking mode: its dark plum, each step under a big numbered badge, round previous and next buttons with a dot per step between them (tap a dot to jump to it), a last "Enjoy your …!" slide, the step following your finger as you swipe, the ingredients sliding up over the step (ticks shared with the card), full screen where the browser allows it, and the same keys (arrows, Home, End, I, Esc).
