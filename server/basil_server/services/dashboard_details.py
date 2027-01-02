@@ -8,9 +8,12 @@ product detail behind the stock section's tiles, read from stock_log and the sto
 * stores: spending by store, in the period and the one before.
 * thrown_out: products thrown out, how often, what it cost, and how many days past their due date on average.
 * biggest_purchases: the period's largest single purchases.
-* buying_rhythm: products bought three or more times in the last 90 days: days between purchases, days since the
-  last.
+* buying_rhythm: what was bought on three or more days in the last 90: days between purchases, days since the
+  last, and how much is on hand now. A generic product's brands count as the generic product (Milk, not each
+  brand of milk), so switching brands isn't read as having stopped buying it.
 * on_hand: stock due in the next 7 days, past due, below its minimum, and sitting unused for 60 days or more.
+  Below its minimum is the shopping list's missing products (the stock_missing_products view), so a generic
+  product counts the stock of its brands, as Shop's missing products do.
 
 Numbers are rounded; lists are short, so the request stays small.
 """
@@ -160,20 +163,34 @@ def stock_details(db: Database, board: dict) -> dict:
 		'amount': _r(r['amount']), 'unit': r['unit'], 'cost': _r(float(r['amount'] or 0) * float(r['price'] or 0))}
 		for r in biggest if float(r['amount'] or 0) * float(r['price'] or 0) > 0]
 
+	# By generic product: a brand's purchases count as its generic product's
 	rhythm_from = (end_day - dt.timedelta(days=RHYTHM_DAYS - 1)).isoformat()
+	generic = {r['id']: r for r in db.query('SELECT id, name, parent_product_id FROM products')}
+	def top(pid):
+		parent = (generic.get(pid) or {}).get('parent_product_id')
+		return parent if parent in generic else pid
+	have: dict = defaultdict(float)
+	for r in db.query('SELECT product_id, SUM(amount) AS amount FROM stock GROUP BY product_id'):
+		have[top(r['product_id'])] += float(r['amount'] or 0)
 	days_by: dict = defaultdict(set)
-	rhythm_names = {}
+	rhythm_names, brands = {}, defaultdict(set)
 	for r in _bought(db, rhythm_from, end):
-		days_by[r['product_id']].add(r['day'][:10])
-		rhythm_names[r['product_id']] = r['product'] or 'A product'
+		key = top(r['product_id'])
+		days_by[key].add(r['day'][:10])
+		rhythm_names[key] = (generic.get(key) or {}).get('name') or r['product'] or 'A product'
+		if key != r['product_id'] and r['product']:
+			brands[key].add(r['product'])
 	buying_rhythm = []
 	for pid, ds in days_by.items():
 		ds = sorted(ds)
 		if len(ds) < 3:
 			continue
 		gaps = [_days(a, b) for a, b in zip(ds, ds[1:])]
-		buying_rhythm.append({'product': rhythm_names[pid], 'times': len(ds), 'every_days': _r(sum(gaps) / len(gaps), 1),
-			'days_since_last': _days(ds[-1], end)})
+		row = {'product': rhythm_names[pid], 'times': len(ds), 'every_days': _r(sum(gaps) / len(gaps), 1),
+			'days_since_last': _days(ds[-1], end), 'on_hand': _r(have[pid])}
+		if brands[pid]:
+			row['brands_bought'] = sorted(brands[pid])
+		buying_rhythm.append(row)
 	buying_rhythm.sort(key=lambda b: -b['times'])
 
 	return {
@@ -216,10 +233,8 @@ def on_hand(db: Database, today: dt.date) -> dict:
 	sitting_unused = sorted(({**u, 'amount': _r(u['amount']), 'value': _r(u['value'])} for u in unused.values()),
 		key=lambda u: -u['value'])[:8]
 
-	below_min = [{'product': r['name'], 'have': _r(r['have']), 'minimum': _r(r['min_stock_amount'])} for r in db.query(
-		'''SELECT p.name, p.min_stock_amount, COALESCE((SELECT SUM(amount) FROM stock WHERE product_id = p.id), 0) AS have
-		FROM products p WHERE p.active = 1 AND p.min_stock_amount > 0
-			AND COALESCE((SELECT SUM(amount) FROM stock WHERE product_id = p.id), 0) < p.min_stock_amount
-		ORDER BY p.name COLLATE NOCASE LIMIT 10''')]
+	# The shopping list's missing products: a generic product counts its brands' stock, as grocy does
+	below_min = [{'product': r['name'], 'short_by': _r(r['amount_missing'])}
+		for r in db.query('SELECT name, amount_missing FROM stock_missing_products ORDER BY name COLLATE NOCASE LIMIT 10')]
 	return {'due_in_7_days': due_soon[:10], 'past_due': past_due[:8], 'sitting_unused_60_days': sitting_unused,
 		'below_minimum': below_min}

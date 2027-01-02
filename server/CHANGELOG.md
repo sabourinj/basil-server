@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Dashboard Insights understand generic products** ([#72](https://github.com/sabourinj/Basil/issues/72)). A generic product with a minimum (Distilled Water, say) was called out of stock while its brands were on the shelf, and one brand of milk was "due for a restock" right after another brand was bought. What Insights reads below the minimum is now the shopping list's missing products, which count a generic product's brands, and how often something is bought counts its brands together, with what's on hand now.
+
 ## 0.10.1
 
 - **The admin page's Status no longer says Healthy while backups fail.** A last backup that wasn't copied to the cloud target (an expired Google Drive connection, say) is a warning, one that wasn't saved at all needs attention, and no backup for more than twice the schedule's interval (plus a day) is a warning. Each says why, from the backup's own message.

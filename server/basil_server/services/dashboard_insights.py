@@ -53,6 +53,8 @@ Rules:
 - Use only what's given. Never invent a number, product, store or person. Round sensibly. A null value means
   there was nothing to work it out from, not zero.
 - tone is "good" for good news, "bad" for a problem or cost to fix, "neutral" for a tip or plain observation.
+- A generic product (like Milk) covers its brands: below_minimum and buying_rhythm count all its brands together.
+  Don't call one brand out of stock or due for a restock while its generic product has some.
 - Money is in the given currency; prices are per the given unit. Percents are already percentages.
 - With too little data to say anything useful beyond the screen, write one neutral insight saying so.'''
 

@@ -205,4 +205,41 @@ def test_details_dig_into_products_prices_stores_and_whats_on_hand(api, config):
 	hand = details['on_hand']
 	assert any(i['product'] == 'Yogurt' and i['days_left'] == 2 and i['amount'] == 3 for i in hand['due_in_7_days'])
 	assert any(i['product'] == 'Coffee' for i in hand['sitting_unused_60_days'])  # bought 200 days ago, never used
-	assert hand['below_minimum'] == [{'product': 'Rice', 'have': 0, 'minimum': 2}]
+	assert hand['below_minimum'] == [{'product': 'Rice', 'short_by': 2}]
+
+
+def test_details_count_a_generic_products_brands(api, config):
+	"""A generic product with a minimum isn't below it while its brands are in stock, and buying brands in turn
+	is one rhythm for the generic product, with what's on hand (sabourinj/Basil#72)"""
+	from basil_server.db import Database
+	from basil_server.services import dashboard, dashboard_details
+	loc = api.get('/objects/locations')[0]['id']
+	qu = api.get('/objects/quantity_units')[0]['id']
+
+	def product(name, **more):
+		return api.post('/objects/products', {'name': name, 'location_id': loc, 'qu_id_purchase': qu, 'qu_id_stock': qu, **more})['created_object_id']
+
+	def buy(pid, day, amount=1):
+		api.post(f'/stock/products/{pid}/add', {'amount': amount, 'price': 1, 'purchased_date': _day(day), 'best_before_date': '2999-12-31'})
+
+	water = product('Distilled Water', min_stock_amount=2)
+	buy(product('Refreshe Distilled Water', parent_product_id=water), -3, amount=3)
+	soap = product('Soap', min_stock_amount=2)
+	buy(product('Bar Soap', parent_product_id=soap), -3, amount=1)
+	milk = product('Milk')
+	kirkland = product('Kirkland Milk', parent_product_id=milk)
+	other = product('Other Milk', parent_product_id=milk)
+	for d in (-40, -26, -12):
+		buy(kirkland, d)
+	buy(other, -2)
+
+	details = dashboard_details.stock_details(Database(config.db_path), {**dashboard.period(30), 'currency': 'USD'})
+
+	below = {b['product']: b for b in details['on_hand']['below_minimum']}
+	assert 'Distilled Water' not in below
+	assert below['Soap'] == {'product': 'Soap', 'short_by': 1}
+	rhythm = {b['product']: b for b in details['buying_rhythm']}
+	assert 'Kirkland Milk' not in rhythm
+	assert rhythm['Milk']['times'] == 4 and rhythm['Milk']['days_since_last'] == 2
+	assert rhythm['Milk']['brands_bought'] == ['Kirkland Milk', 'Other Milk']
+	assert rhythm['Milk']['on_hand'] == 4
