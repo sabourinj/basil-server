@@ -1,9 +1,11 @@
 """Pairing Basil Capture devices, their settings and heartbeats, and the MQTT broker they get
 (migration 9004, services/devices.py and services/mqtt.py)."""
 
+import os
 import socket
 import struct
 import threading
+import time
 
 import pytest
 
@@ -185,6 +187,9 @@ def test_a_device_can_act_as_another_user(client, admin, api):
 def test_heartbeat_is_recorded_without_touching_the_change_time(client, admin, config):
 	paired = pair(client, admin)
 	device = Api(client, paired['api_key'])
+	device.get('/basil/devices/me/config')  # Its key's first use, recorded
+	# An hour back, so a heartbeat that moved the change time can't hide in the same second
+	os.utime(config.db_path, (time.time(), time.time() - 3600))
 	before = device.get('/system/db-changed-time')
 	device.post('/basil/devices/me/heartbeat', {'version': '1.3', 'scanner_connected': True, 'queue_depth': 2,
 		'last_scan': '2026-12-19 10:00:00', 'last_result': 'success', 'junk': {'x': 1}})
@@ -193,6 +198,19 @@ def test_heartbeat_is_recorded_without_touching_the_change_time(client, admin, c
 	assert listed['version'] == '1.3'
 	assert listed['status'] == {'scanner_connected': True, 'queue_depth': 2, 'last_scan': '2026-12-19 10:00:00',
 		'last_result': 'success'}
+
+
+def test_restoring_the_change_time_inside_a_transaction_waits_for_the_commit(config):
+	db = Database(config.db_path)
+	try:
+		os.utime(config.db_path, (time.time(), time.time() - 3600))
+		before = db.changed_time()
+		with db.transaction():
+			db.execute("CREATE TABLE change_time_probe (x)")
+			db.restore_changed_time(before)
+		assert db.changed_time() == before
+	finally:
+		db.close()
 
 
 def test_a_heartbeat_tells_the_admin_page_where_the_device_s_page_is(client, admin):

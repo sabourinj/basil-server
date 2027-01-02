@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A device's heartbeat no longer makes the apps reload.** Its write was committed after the database file's modification time had been put back, so `/system/db-changed-time` moved whenever a heartbeat came in a later second than the last real change, and every app polling it reloaded. Putting the time back inside a transaction now waits for the commit ([sabourinj/Basil#51](https://github.com/sabourinj/Basil/issues/51)).
+
 ## 0.9.0
 
 - **Movies lookup.** A custom field can look a movie up by its disc's barcode or by a typed title (`GET /api/basil/lookup/movies/{barcode or title}`). A barcode goes to the barcode catalogs (UPCitemdb knows DVDs and Blu-rays best); the shop's title is cleaned up ("The Matrix [10th Anniversary] [Blu-ray] [1999]" is The Matrix, Blu-ray, 1999) and looked up in TMDB when the admin has saved a TMDB key, or else in Wikidata, which needs none, matching on the year when there is one. It fills title, year, format, director, cast (the first five billed), runtime, genre, studio, cover (TMDB's poster, else the catalog's photo), the IMDb ID and a link to its IMDb page. An answer built on TMDB's data carries an `attribution` (TMDB's logo and notice), which TMDB's terms ask apps to show.
