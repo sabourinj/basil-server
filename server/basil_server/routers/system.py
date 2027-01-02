@@ -103,6 +103,8 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				# /api/basil/off/products/{id}: share a product with Open Food Facts from Activity review, only once the
 				# admin set up the server's OFF account (migration 9044, services/off_contribute.py)
 				('off_contribute', off_contribute.configured(ctx.config)),
+				# /api/basil/attributions: the outside sources in use, for Settings › About › Attributions
+				('attributions', True),
 				('act_as', True),  # admins' BASIL-ACT-AS header; /api/admin/me says acting_by
 				('module_access', True),  # /api/basil/me/modules; levels set on the admin page's Users card
 				# Mine, between View and Edit, on Chores and custom entities; /api/basil/me/modules?mine=1 (migration 9038)

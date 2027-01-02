@@ -212,6 +212,20 @@ class BulkItems(Model):
 
 # ---------------------------------------------------------------- /api/basil: lookups and items
 
+class Attribution(Model):
+	id: str = Field(description='The source: a barcode catalog (openfoodfacts), a lookup database (musicbrainz), gemini, or menus-<service>')
+	what: str = Field(description='What Basil has from it: "Product data and pictures"')
+	who: str = Field(description='Who to credit: "Open Food Facts contributors"')
+	license: str = Field(description='Its licence or terms, short: "ODbL · photos CC BY-SA"')
+	url: str = Field(description='Its site, to link')
+
+
+class Attributions(Model):
+	attributions: list[Attribution] = Field(description='The sources in use on this server, for Settings › About › '
+		'Attributions: barcode catalogs that are on, lookup databases a custom field uses, Gemini while the server '
+		'has a key, and school menu services a school uses')
+
+
 class BarcodeHit(Model):
 	source: str = Field(description='openfoodfacts, openproductsfacts or upcitemdb')
 	name: str
