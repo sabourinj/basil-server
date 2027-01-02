@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..db import Database, uniqid
 from ..errors import GrocyError
-from . import labels, product_review, variable_measure
+from . import gs1, labels, product_review, variable_measure
 from .common import EPSILON, days_from_today, now, php_bool, today
 
 TRANSACTION_TYPE_CONSUME = 'consume'
@@ -174,6 +174,12 @@ class StockService:
 			except ValueError:
 				raise GrocyError('Invalid Grocycode')
 		row = self.db.one('SELECT product_id FROM product_barcodes WHERE barcode = ? COLLATE NOCASE', [barcode])
+		gtin = gs1.gtin_of(barcode) if row is None else None
+		if gtin is not None:
+			# A GS1 QR or Data Matrix code: the product whose barcode is its GTIN, in any of the forms it's stored in
+			forms = gs1.barcode_forms(gtin)
+			row = self.db.one(f"SELECT product_id FROM product_barcodes WHERE barcode IN ({','.join('?' * len(forms))}) ORDER BY id LIMIT 1", forms)
+			barcode = gtin
 		if row is None:
 			# A store label (deli, meat counter): another package of the same item
 			row = variable_measure.find(self.db, barcode)
