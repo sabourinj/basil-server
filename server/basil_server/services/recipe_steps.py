@@ -14,7 +14,7 @@ import html
 import re
 
 from ..errors import GrocyError
-from . import product_review
+from . import product_review, recipe_text_ingredients
 
 MAX_STEPS = 100
 MAX_STEP = 4000
@@ -142,29 +142,48 @@ def _forms(name: str) -> set[str]:
 	return out
 
 
+def _generic_ids(products: list[dict]) -> set:
+	"""The generic products (grocy's parents): ones an active product has as its parent, or that keep no stock of
+	their own."""
+	out = {p['parent_product_id'] for p in products if p.get('parent_product_id') and p.get('active') != 0}
+	return out | {p['id'] for p in products if str(p.get('no_own_stock') or 0) == '1'}
+
+
 def find_product(products: list[dict], name: str, stock_item: str = '') -> dict | None:
 	"""The household's product for an ingredient: the stock item the model named, else one with the
 	ingredient's name (singular or plural), else the one product whose name ends with it ("spinach" in
-	"Baby spinach"), an active one first."""
+	"Baby spinach"), an active one first and a generic one before a brand. A brand is linked through its generic
+	product ("Large Brown Eggs" is Eggs), so every brand's stock counts for the recipe."""
+	generic = _generic_ids(products)
+	by_id = {p['id']: p for p in products}
+
 	def pick(hits):
-		hits = sorted(hits, key=lambda p: (p.get('active') == 0, p['id']))
+		hits = sorted(hits, key=lambda p: (p.get('active') == 0, p['id'] not in generic, p['id']))
 		return hits[0] if hits else None
+
+	def up(p):
+		parent = by_id.get(p.get('parent_product_id')) if p else None
+		return parent if parent and parent.get('active') != 0 else p
 
 	by_name: dict[str, list[dict]] = {}
 	for p in products:
 		by_name.setdefault(_norm(p['name']), []).append(p)
 	for want in (stock_item, name):
 		if want and _norm(want) in by_name:
-			return pick(by_name[_norm(want)])
+			return up(pick(by_name[_norm(want)]))
 	for want in (stock_item, name):
 		if not want:
 			continue
 		for form in _forms(want):
 			if form in by_name:
-				return pick(by_name[form])
+				return up(pick(by_name[form]))
 	forms = _forms(name) if name else set()
 	ends = [p for p in products if p.get('active') != 0 and any(_norm(p['name']).endswith(' ' + f) for f in forms)]
-	return ends[0] if len(ends) == 1 else None
+	if len(ends) > 1:
+		# Brands of one generic product ("Kirkland eggs", "Organic eggs") are that product
+		parents = {up(p)['id'] for p in ends}
+		ends = [by_id[parents.pop()]] if len(parents) == 1 else ends
+	return up(ends[0]) if len(ends) == 1 else None
 
 
 def find_unit(units: list[dict], unit: str) -> dict | None:
@@ -295,8 +314,11 @@ def create_recipe(ctx, body: dict) -> dict:
 	An ingredient no product matches becomes a new product (in the user's default location and unit),
 	so it shows as missing and can go on the shopping list; a pantry staple ("from": "staple") or water
 	that matches none is left out, as the household always has it. A user who may not add products gets
-	those left out too. -> {"created_object_id", "ingredients": [{"name", "product_id", "product_name",
-	"created", "skipped"}]}"""
+	those left out too. With "create_products": false (a recipe imported from a photo or file), no product is
+	made: an ingredient no product matches is kept as a text-only ingredient (recipe_text_ingredients).
+	A count no unit converts ("6 tortillas" of a product kept in packs) reads as written, "6 tortillas", and
+	checks only that one pack is in stock. -> {"created_object_id", "ingredients": [{"name", "product_id",
+	"product_name", "created", "skipped", "text"}]}"""
 	db = ctx.db
 	name = str(body.get('name') or '').strip()
 	if not name:
@@ -307,8 +329,11 @@ def create_recipe(ctx, body: dict) -> dict:
 	steps = clean(body.get('steps', []))
 	ingredients = _ingredients(body)
 	may_add_products = ctx.users.module_level('stock') in ('edit', 'manage')
+	create_products = body.get('create_products', True)
+	if not isinstance(create_products, bool):
+		raise GrocyError('create_products must be true or false')
 
-	products = db.query('SELECT id, name, active, qu_id_stock, qu_id_consume FROM products')
+	products = db.query('SELECT id, name, active, qu_id_stock, qu_id_consume, parent_product_id, no_own_stock FROM products')
 	units = db.query('SELECT id, name, name_plural FROM quantity_units WHERE active = 1')
 	units_by_id = {u['id']: u for u in units}
 	recipe_id = db.insert('recipes', {'name': name[:200], 'base_servings': servings, 'desired_servings': servings, 'type': 'normal'})
@@ -316,16 +341,23 @@ def create_recipe(ctx, body: dict) -> dict:
 	write(db, recipe_id, steps)
 
 	out = []
+	text_only = []
 	for g in ingredients:
 		product = find_product(products, g['name'], g['stock_item'])
 		unit = find_unit(units, g['unit'])
 		created = False
 		if product is None:
-			if g['from'] == 'staple' or _norm(g['name']) in NEVER or not may_add_products:
-				out.append({'name': g['name'], 'product_id': None, 'product_name': None, 'created': False, 'skipped': True})
+			if g['from'] == 'staple' or _norm(g['name']) in NEVER or (create_products and not may_add_products):
+				out.append({'name': g['name'], 'product_id': None, 'product_name': None, 'created': False, 'skipped': True, 'text': False})
+				continue
+			if not create_products:
+				text_only.append({'name': g['name'][:recipe_text_ingredients.MAX_NAME],
+					'amount_text': _amount_text(g['amount'], g['unit'])[:recipe_text_ingredients.MAX_AMOUNT] or None,
+					'note': g['note'] or None})
+				out.append({'name': g['name'], 'product_id': None, 'product_name': None, 'created': False, 'skipped': False, 'text': True})
 				continue
 			product_id = _new_product(ctx, g['name'], unit, count=not g['unit'])
-			product = db.one('SELECT id, name, active, qu_id_stock, qu_id_consume FROM products WHERE id = ?', [product_id])
+			product = db.one('SELECT id, name, active, qu_id_stock, qu_id_consume, parent_product_id, no_own_stock FROM products WHERE id = ?', [product_id])
 			products.append(product)
 			created = True
 
@@ -351,8 +383,12 @@ def create_recipe(ctx, body: dict) -> dict:
 			# A unit this product doesn't convert to ("2 cloves", "a pinch"): only check some is in stock, one
 			# of its own unit (what goes on the shopping list when there's none), and show the amount as the
 			# recipe gives it
+			# A count with no unit reads with the ingredient's own word, "6 tortillas", rather than a bare 6
+			label = _amount_text(g['amount'], g['unit'] or (g['name'] if amount is not None else ''))
 			row.update({'amount': 1, 'qu_id': product['qu_id_stock'], 'only_check_single_unit_in_stock': 1,
-				'variable_amount': _amount_text(g['amount'], g['unit']) or None})
+				'variable_amount': label[:recipe_text_ingredients.MAX_AMOUNT] or None})
 		db.insert('recipes_pos', row)
-		out.append({'name': g['name'], 'product_id': product['id'], 'product_name': product['name'], 'created': created, 'skipped': False})
+		out.append({'name': g['name'], 'product_id': product['id'], 'product_name': product['name'], 'created': created, 'skipped': False, 'text': False})
+	if text_only:
+		recipe_text_ingredients.write(db, recipe_id, text_only)
 	return {'created_object_id': recipe_id, 'ingredients': out}

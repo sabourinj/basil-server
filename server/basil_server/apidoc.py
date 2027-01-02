@@ -726,6 +726,16 @@ class RecipeStepsChange(Model):
 	steps: list[str] = Field(description='In order; blank ones are dropped, [] clears them')
 
 
+class TextIngredient(Model):
+	name: str = Field(description='The food, as written, e.g. "tortillas"')
+	amount_text: str | None = Field(None, description='How much, as written, e.g. "6" or "2 cloves"; null when none')
+	note: str | None = Field(None, description='The rest of the line, e.g. "warmed"')
+
+
+class TextIngredients(Model):
+	ingredients: list[TextIngredient] = Field(description='In order: ingredients linked to no product, so no stock is checked for them')
+
+
 class RecipeShare(Model):
 	shared: bool = Field(description='Anyone with the link can see the recipe')
 	token: str | None = Field(description="The link's secret, a random UUID; null when not shared")
@@ -959,6 +969,8 @@ class RecipeFromIdea(Model):
 	servings: float = Field(1, description='How many the amounts are for')
 	steps: list[str] = Field(default_factory=list)
 	ingredients: list[IdeaIngredient] = Field(default_factory=list)
+	create_products: bool = Field(True, description='false: make no product; an ingredient no product matches is kept as a '
+		'text-only ingredient (/recipes/{id}/text-ingredients). For a recipe imported from a photo or file')
 
 
 class MadeIngredient(Model):
@@ -967,6 +979,7 @@ class MadeIngredient(Model):
 	product_name: str | None
 	created: bool = Field(description='A new product was made for it')
 	skipped: bool = Field(description='Left out: a staple or water no product matches, or a new one the user may not add')
+	text: bool = Field(description='Kept as a text-only ingredient: no product matches and create_products was false')
 
 
 class RecipeMade(Model):

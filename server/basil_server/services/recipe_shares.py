@@ -14,7 +14,7 @@ from __future__ import annotations
 import uuid
 
 from ..errors import GrocyError
-from . import recipe_steps
+from . import recipe_steps, recipe_text_ingredients
 
 # The page at the server's own address; the public address (Config.public_url) goes in front of it
 PAGE = '/share/'
@@ -103,6 +103,10 @@ def public(db, recipe: dict) -> dict:
 			'note': (r['note'] or '').strip() or None,
 			'group': (r['ingredient_group'] or '').strip() or None,
 		})
+	# Text-only ingredients (9045), after the stocked ones: as written, never scaled
+	for g in recipe_text_ingredients.read(db, recipe['id'])['ingredients']:
+		ingredients.append({'name': g['name'], 'amount': 0.0, 'unit': None, 'unit_plural': None,
+			'amount_text': g['amount_text'], 'note': g['note'], 'group': None})
 	try:
 		servings = float(recipe.get('base_servings') or 1) or 1.0
 	except (TypeError, ValueError):

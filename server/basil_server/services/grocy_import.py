@@ -72,6 +72,8 @@ CLEARED = TABLES + (
 	'basil_removed_products', 'basil_leftover_meals', 'basil_purchase_list_items',
 	# Grocy has no sharing: imported recipes start unshared, and links to the recipes the import replaced stop working
 	'basil_recipe_shares',
+	# Grocy's ingredients are all products': imported recipes have no text-only ones (9045)
+	'basil_recipe_text_ingredients',
 	# Grocy has no such data: nothing imported was shared with Open Food Facts, so every product is offered again
 	'basil_off_contributions',
 )

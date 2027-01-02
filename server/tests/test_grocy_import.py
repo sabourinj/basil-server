@@ -212,6 +212,8 @@ def test_import_from_grocy(grocy, client, config):
 	# A recipe shared as a public link (migration 9043)
 	shared_id = admin.post('/objects/recipes', {'name': 'Shared soup', 'base_servings': 2, 'type': 'normal'})['created_object_id']
 	old_token = admin.put(f'/basil/recipes/{shared_id}/share', expect=200)['token']
+	# ...with a text-only ingredient (migration 9045)
+	admin.put(f'/basil/recipes/{shared_id}/text-ingredients', {'ingredients': [{'name': 'bay leaf'}]}, expect=200)
 
 	info = admin.post('/admin/grocy-import/check', body)
 	assert info['url'] == 'http://grocy.test'
@@ -339,6 +341,8 @@ def test_import_from_grocy(grocy, client, config):
 	assert con.execute('SELECT COUNT(*) FROM basil_purchase_list_items').fetchone()[0] == 0
 	# Grocy has no sharing: imported recipes start unshared, and the link shared before stops working
 	assert con.execute('SELECT COUNT(*) FROM basil_recipe_shares').fetchone()[0] == 0
+	# Grocy's ingredients are all products': nothing imported is text-only
+	assert con.execute('SELECT COUNT(*) FROM basil_recipe_text_ingredients').fetchone()[0] == 0
 	# Grocy has no Open Food Facts record: nothing imported counts as shared, so the milk is offered again
 	assert con.execute('SELECT COUNT(*) FROM basil_off_contributions').fetchone()[0] == 0
 	con.close()

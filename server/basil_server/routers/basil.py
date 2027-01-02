@@ -105,7 +105,13 @@
 	POST /api/basil/recipes                                       {"name", "servings", "steps", "ingredients": [{"name",
 	                                                              "amount", "unit", "stock_item", "from", "note"}]}: a new
 	                                                              recipe from a meal idea, its ingredients matched to
-	                                                              products -> {"created_object_id", "ingredients"}
+	                                                              products, a brand's through its generic product;
+	                                                              "create_products": false makes none and keeps the rest
+	                                                              as text-only -> {"created_object_id", "ingredients"}
+	GET  /api/basil/recipes/{id}/text-ingredients                 {"ingredients": [{"name", "amount_text", "note"}]}: the
+	                                                              recipe's ingredients linked to no product (feature
+	                                                              "recipe_text_ingredients"); PUT saves the list
+	                                                              (see services/recipe_text_ingredients.py)
 	GET  /api/basil/products/recent                               {"count", "items": [{"id", "name", "brand", "product_group_id",
 	                                                              "location_id", "picture_file_name", "active", "created",
 	                                                              "created_by", "created_by_name", "created_via"}]}: Recently
@@ -161,7 +167,7 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from ..apidoc import (Attributions, BarcodeHit, BulkItems, ConfigVersion, Dashboard, DashboardInsights, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
+from ..apidoc import (Attributions, TextIngredients, BarcodeHit, BulkItems, ConfigVersion, Dashboard, DashboardInsights, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
 	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, PeoplePreview, RecipeFromIdea,
 	AmountCheckAction, AmountChecks, OffDecline, OffDeclined, OffPreview, OffSend, OffSent,
 	ProductsReviewed, ProductsReviewedResult, RecentCount, RecentProducts, Activity, ChoreExecutionsDelete, ChoreExecutionsDeleted,
@@ -173,7 +179,7 @@ from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
 from ..services.chores import ChoresService
 from ..services.files import FilesService, content_type
-from ..services import (activity, apikeys, attributions, bulk, catalogs, dashboard, dashboard_insights, devices, field_log, field_lookup, gemini, gs1, item_codes, labels, module_access, off_contribute, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_shares, recipe_steps,
+from ..services import (activity, apikeys, attributions, bulk, catalogs, dashboard, dashboard_insights, devices, field_log, field_lookup, gemini, gs1, item_codes, labels, module_access, off_contribute, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_shares, recipe_text_ingredients, recipe_steps,
 	school_menus, userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
@@ -799,6 +805,27 @@ def recipe_steps_put(recipe_id: int, body: dict = Depends(json_body), ctx: Ctx =
 	steps = recipe_steps.clean(body.get('steps'))
 	with ctx.db.transaction():
 		return recipe_steps.write(ctx.db, recipe_id, steps)
+
+
+@router.get('/recipes/{recipe_id}/text-ingredients', **doc(TextIngredients, tag='Recipes',
+	summary="A recipe's text-only ingredients, linked to no product", errors=(401, 403, 404)))
+def recipe_text_ingredients_get(recipe_id: int, ctx: Ctx = Depends(get_ctx)):
+	"""The ingredients written in the recipe that no product stands for (one imported from a photo or file keeps
+	here what the household has none of). No stock is checked for them."""
+	if not module_access.at_least(ctx.users.module_level('recipes'), 'view'):
+		ctx.require_module('meal_plan', 'view')  # the meal plan can open its recipes
+	return recipe_text_ingredients.read(ctx.db, recipe_id)
+
+
+@router.put('/recipes/{recipe_id}/text-ingredients', **doc(TextIngredients, body=TextIngredients, tag='Recipes',
+	summary='Save them', errors=(400, 401, 403, 404)))
+def recipe_text_ingredients_put(recipe_id: int, body: dict = Depends(json_body), ctx: Ctx = Depends(get_ctx)):
+	"""Replaces the list, in order, blank names dropped; [] clears it. Linking one to a product is adding an
+	ingredient row for it (/objects/recipes_pos) and saving the list without it."""
+	ctx.require_module('recipes', 'edit')
+	items = recipe_text_ingredients.clean(body.get('ingredients'))
+	with ctx.db.transaction():
+		return recipe_text_ingredients.write(ctx.db, recipe_id, items)
 
 
 @router.post('/recipes', **doc(RecipeMade, body=RecipeFromIdea, tag='Recipes', summary='A new recipe from a meal idea, its ingredients matched to products',
