@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The admin page's Status no longer says Healthy while backups fail.** A last backup that wasn't copied to the cloud target (an expired Google Drive connection, say) is a warning, one that wasn't saved at all needs attention, and no backup for more than twice the schedule's interval (plus a day) is a warning. Each says why, from the backup's own message.
+
 ## 0.10.0
 
 - **A device's heartbeat no longer makes the apps reload.** Its write was committed after the database file's modification time had been put back, so `/system/db-changed-time` moved whenever a heartbeat came in a later second than the last real change, and every app polling it reloaded. Putting the time back inside a transaction now waits for the commit ([sabourinj/Basil#51](https://github.com/sabourinj/Basil/issues/51)).
