@@ -7,6 +7,9 @@
 	GET  /api/basil/barcode-lookup/{barcode}                      what Open Food Facts, Open Products Facts or
 	                                                              UPCitemdb know about a barcode
 	                                                              (feature "barcode_lookup": any catalog on; see services/catalogs.py)
+	GET  /api/basil/attributions                                  {"attributions": [{"id", "what", "who", "license", "url"}]}:
+	                                                              the outside sources in use, to credit (feature
+	                                                              "attributions"; see services/attributions.py)
 	GET  /api/basil/lookup                                        {"sources": [{"id", "name", "code", "hint", "attributes":
 	                                                              [{"id", "name", "type"}]}]}: the public databases a
 	                                                              custom field can look its code up in (feature "field_lookup")
@@ -148,7 +151,7 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from ..apidoc import (BarcodeHit, BulkItems, ConfigVersion, Dashboard, DashboardInsights, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
+from ..apidoc import (Attributions, BarcodeHit, BulkItems, ConfigVersion, Dashboard, DashboardInsights, DeviceConfig, FieldLog, FieldLogAdd, FieldLogAdded, FieldLogRemoved, Heartbeat, HiddenSchoolMeals, ItemByCode, ItemCode, ItemCodeSet,
 	KeyName, KeyRenamed, LabelData, LookupResult, LookupSources, MeOptions, Modules, Nav, Paired, PairRequest, PeoplePreview, RecipeFromIdea,
 	AmountCheckAction, AmountChecks,
 	ProductsReviewed, ProductsReviewedResult, RecentCount, RecentProducts, Activity, ChoreExecutionsDelete, ChoreExecutionsDeleted,
@@ -160,7 +163,7 @@ from ..deps import API_KEY_HEADER, get_ctx, json_body
 from ..errors import GrocyError
 from ..services.chores import ChoresService
 from ..services.files import FilesService, content_type
-from ..services import (activity, apikeys, bulk, catalogs, dashboard, dashboard_insights, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_shares, recipe_steps,
+from ..services import (activity, apikeys, attributions, bulk, catalogs, dashboard, dashboard_insights, devices, field_log, field_lookup, gemini, item_codes, labels, module_access, people_field, preferences, product_review, recipe_amounts, recipe_requests, recipe_shares, recipe_steps,
 	school_menus, userfields, variable_measure)
 
 log = logging.getLogger('basil_server')
@@ -241,6 +244,11 @@ def barcode_lookup(barcode: str, request: Request, ctx: Ctx = Depends(get_ctx)):
 		return _error(502, "The server couldn't reach " + (' or '.join(names) if len(names) < 3
 			else ', '.join(names[:-1]) + ' or ' + names[-1]) + '.')
 	return _error(404, f'No catalog knows {code}.')
+
+
+@router.get('/attributions', **doc(Attributions, tag='Lookups', summary='The outside sources in use, to credit', errors=(401,)))
+def attributions_in_use(ctx: Ctx = Depends(get_ctx)):
+	return {'attributions': attributions.in_use(ctx.db, ctx.config)}
 
 
 @router.get('/lookup', **doc(LookupSources, tag='Lookups', summary='The public databases a custom field can look its code up in', errors=(401,)))

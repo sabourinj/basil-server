@@ -100,6 +100,8 @@ def system_info(request: Request, ctx: Ctx = Depends(get_ctx)):
 				('recipe_requests', True),
 				# /api/basil/recipes/{id}/share, and /share/{token}: a recipe anyone with the link can see (migration 9043)
 				('recipe_share', True),
+				# /api/basil/attributions: the outside sources in use, for Settings › About › Attributions
+				('attributions', True),
 				('act_as', True),  # admins' BASIL-ACT-AS header; /api/admin/me says acting_by
 				('module_access', True),  # /api/basil/me/modules; levels set on the admin page's Users card
 				# Mine, between View and Edit, on Chores and custom entities; /api/basil/me/modules?mine=1 (migration 9038)
