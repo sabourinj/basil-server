@@ -48,8 +48,13 @@ def record(ctx, product_id) -> None:
 # A parent product (no_own_stock) is a heading over its children, made to group them, never scanned or
 # bought itself: there's nothing to look over, so it never waits. One made a parent later drops off, and
 # comes back, if still not looked over, should it stop being one.
-# A leftover is made from a meal, named after it and deleted once it's eaten: nothing to look over either
-WAITS = 'r.reviewed IS NULL AND COALESCE(p.no_own_stock, 0) = 0 AND COALESCE(p.leftover, 0) = 0'
+# A leftover is made from a meal, named after it and deleted once it's eaten: nothing to look over either.
+# Nor is produce from the apps' produce picker (by name or the PLU code on its sticker): it's named from the
+# IFPS list and has its PLU as a barcode, 4 digits or 9 and 4 for organic (web's produce.js reads PLU
+# barcodes the same way). Any product with such a barcode is produce; one given a PLU later drops off too.
+PLU = "(b.barcode GLOB '[0-9][0-9][0-9][0-9]' OR b.barcode GLOB '9[0-9][0-9][0-9][0-9]')"
+NOT_PRODUCE = f'NOT EXISTS (SELECT 1 FROM product_barcodes b WHERE b.product_id = p.id AND {PLU})'
+WAITS = f'r.reviewed IS NULL AND COALESCE(p.no_own_stock, 0) = 0 AND COALESCE(p.leftover, 0) = 0 AND {NOT_PRODUCE}'
 
 
 def count(db: Database) -> int:
